@@ -9,14 +9,23 @@ export interface Move {
   way: "in" | "out";
   to: number;
   /** The stop it is certain to reach; how far past it, up to `to`, only the
-   *  chip's counters could tell. `to` when absent. */
+   *  chip's counters could tell. `to` when absent, 0 where it may stay in a register. */
   sure?: number;
+  /** Not followed: it may go anywhere, or nowhere. */
+  lost?: boolean;
   what: string;
+  /** All of it in words, where the source alone was read. */
+  said?: string;
+  /** It goes there for what was there before: the line that had it first, and
+   *  whether the change made it so. */
+  again?: { at: string; new: boolean };
 }
 
 export interface Chip {
   id: string;
   name: string;
+  /** What ran there, and on how much, where a size sweep told it. */
+  told?: { kernel: string; device: string; size: string };
   /** Where data can stand, nearest first: ["chip", "L2", "memory"]. */
   stops: string[];
   /** How long the code took before, in ms, and on what. Absent until measured. */
@@ -30,7 +39,7 @@ export interface Result {
   state: "timed" | "wrong" | "measuring" | "none";
   /** The share of the time it saves; less than 0 when it takes longer. */
   saved?: number;
-  /** Where 95 of 100 repeats of the measurement would put it. */
+  /** Where at least 95 of 100 repeats of the measurement would put it. */
   range?: [number, number];
   /** Turns taken against the code before, while it is measured. */
   turns?: [number, number];
@@ -81,9 +90,12 @@ export function movesOf(version: Version, hunk: { header: string; lines: string[
 }
 
 export const percent = (share: number) => `${(Math.abs(share) * 100).toFixed(Math.abs(share) < 0.2 ? 1 : 0)}%`;
-export const ms = (n: number) => `${n.toFixed(n < 1 ? 2 : 1)} ms`;
+export const ms = (n: number) => `${n.toFixed(n < 0.1 ? 3 : n < 1 ? 2 : 1)} ms`;
+
+/** Its runs lie on both sides of the code before: no difference they can tell. */
+export const isSame = (r: Result) => r.state === "timed" && !!r.range && r.range[0] <= 0 && r.range[1] >= 0;
 
 const chosen = new Map<string, string>();
 /** The version a review opens on: the one picked in the conversation. */
-export const choose = (task: string, version: string) => void chosen.set(task, version);
+export const choose = (task: string, version?: string) => void (version ? chosen.set(task, version) : chosen.delete(task));
 export const chosenOf = (task: string) => chosen.get(task);

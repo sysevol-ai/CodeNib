@@ -20,7 +20,7 @@ export interface ProjectChoice {
 
 const SHOWN = 6;
 
-/** The project a new thread is about, in the bar below it. *to* says so for
+/** The project a new thread is about, under its box. *to* says so for
  *  one that is not in the app yet. */
 export function ProjectPick({
   repo,

@@ -21,7 +21,7 @@ import { Choice, Pick } from "./WhereBar";
 
 /** A folder as the person would type it. */
 const short = (path: string) => path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
-const lastName = (repo: { name: string }) => repo.name.split("/").pop() ?? repo.name;
+export const lastName = (repo: { name: string }) => repo.name.split("/").pop() ?? repo.name;
 
 /** Where a project goes on a machine that does not have it, unless the person
  *  says otherwise: where this Mac puts the ones it clones. */
@@ -56,7 +56,7 @@ export function stuck(repo: RepoView, repos: RepoView[], alias: string): string 
   return `${name} has no origin to clone it from${alias ? ", and this Mac has no copy to send" : ""}.`;
 }
 
-/** The machines a thread can run on, in the bar beside its project. */
+/** The machines a thread can run on, beside its project. */
 export function MachinePick({ repo, to, onMachine, box, disabled }: { repo: string; to?: Place; onMachine: (machine: Machine) => void; box?: RefObject<HTMLElement | null>; disabled?: boolean }) {
   const { repos, hosts, refreshHosts, probeHost, refreshRepos } = useStore();
   const here = repos.find((r) => r.path === repo);

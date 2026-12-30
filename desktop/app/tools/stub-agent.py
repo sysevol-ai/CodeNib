@@ -9,12 +9,16 @@ and reads the same ``stream-json`` lines, so tasks, worktrees, steps, diffs and
 follow-ups are the product's own; only the thinking is canned. A message sent
 while it works is printed back at its next step, and named in its answer; comments
 on lines of a change are answered one by one, by their marks. A request that
-says "add <CODE>" edits ``shop/pricing.py``; anything else is answered.
+says "add <CODE>" edits ``shop/pricing.py``; anything else is answered. With
+``STUB_AGENT_PATCH`` it makes the change in that file, and says what stands
+above its first ``diff --git``. Asked to "Try two ways" with a kernel, it
+measures both and keeps neither.
 """
 
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import threading
@@ -464,6 +468,47 @@ def main() -> int:
         results = [{"annotation": i, "answer": answer} for i in ids]
         done = {"type": "result", "subtype": "success", "result": answer, **spent}
         emit({**done, "structured_output": {"results": results}})
+        return 0
+    system = argv[argv.index("--append-system-prompt") + 1 :][:1]
+    command = re.search(r"^(.*measure_kernel\.py) '", "".join(system), re.M)
+    if command and "Try two ways" in prompt:
+        # Measures two versions of a kernel and keeps neither.
+        kernel = Path("blur.metal")
+        was = kernel.read_text()
+        say(text("I'll measure each way before I keep one."))
+        for title, old, new in (
+            ("Read `colour.a` once", "src.read(p).a;", "colour.a;"),
+            ("Read as `half4`", "float4 colour", "half4 colour"),
+        ):
+            kernel.write_text(was.replace(old, new))
+            say(tool("Bash", command=f"{command[1]} {shlex.quote(title)}"))
+            ran = subprocess.run(
+                [*shlex.split(command[1]), title], capture_output=True, text=True
+            )
+            said = ran.stdout or ran.stderr
+            came("Bash", said, {"stdout": said, "stderr": ""}, bool(ran.returncode))
+        kernel.write_text(was)
+        answer = "Neither way is faster, so the kernel is as it was."
+        say(text(answer))
+        emit({"type": "result", "subtype": "success", "result": answer, **spent})
+        return 0
+    patch = os.environ.get("STUB_AGENT_PATCH")
+    if patch and os.environ.get("CODENIB_TASK_EDIT") == "1":
+        answer, _, diff = Path(patch).read_text().partition("diff --git ")
+        subprocess.run(
+            ["git", "apply", "-"], input=f"diff --git {diff}", text=True, check=True
+        )
+        for own in diff.split("\ndiff --git "):
+            path = re.search(r"^\+\+\+ b/(.+)$", own, re.M).group(1)
+            say(tool("Edit", file_path=str(Path(path).resolve())))
+            hunks = []
+            for part in re.split(r"^(?=@@ )", own, flags=re.M)[1:]:
+                head, *lines = part.rstrip("\n").split("\n")
+                old, new = (int(n) for n in re.findall(r"[-+](\d+)", head)[:2])
+                hunks.append({"oldStart": old, "newStart": new, "lines": lines})
+            came("Edit", "updated", {"structuredPatch": hunks})
+        say(text(answer.strip()))
+        emit({"type": "result", "subtype": "success", "result": answer, **spent})
         return 0
     say(
         text("I'll look at how `shop/pricing.py` handles codes today."),

@@ -22,13 +22,14 @@ All notable user-facing changes are recorded here. CodeNib follows
 - `codenib app` does the same from a terminal, and `codenib app mcp` gives it to
   any agent as MCP tools: open a project, start, read, message, hand over and
   stop threads.
-- A new thread in the Mac app can run on another machine: the bar under it has
-  a machine to choose beside the project. If the project is not on that SSH host
+- A new thread in the Mac app can run on another machine: under its box is a
+  machine to choose beside the project. If the project is not on that SSH host
   yet, sending puts it there first and the thread starts by itself. The host
   clones with its own access, or gets this Mac's copy over SSH when it has none;
-  your GitHub sign-in stays on the Mac. *Open a project* can clone a GitHub
-  project to a host too.
-- The project of a new thread in the Mac app is chosen in the bar under it, from
+  your GitHub sign-in stays on the Mac. *Open a project*, also as the first
+  page, names the machine it opens on: a folder, a GitHub project, a new one or
+  one you have already can go to a host from there.
+- The project of a new thread in the Mac app is chosen under its box, from
   wherever it is: the ones in CodeNib, your GitHub repositories, a pasted
   address, a folder here or on a host. *Start from scratch* makes a new, empty
   one. A GitHub project, or a new one, is put on the chosen machine when you
@@ -152,6 +153,18 @@ All notable user-facing changes are recorded here. CodeNib follows
   Metal, and needs no compiler. An SSH host needs *Update CodeNib* for it.
 - `codenib kernels` prints the same list in a terminal, for the edits not yet
   committed, a branch, a function or a line.
+- A change to GPU code says which memory each of its lines reads from or writes
+  to, and which lines read the same element from far memory again: at the end of
+  the conversation, beside the lines in the review, and with
+  `codenib kernels --memory`. It comes from the source alone and measures
+  nothing. A changed function or line that could not be followed is named as
+  such.
+- **Measure** in the Mac app runs a changed Metal kernel on the Mac's GPU beside
+  the kernel before the change: the answers are compared first, then how much
+  time the change saves on a small picture and on a large one. For now it takes
+  kernels that read one picture and write another. The agent can measure too:
+  each version it tries is listed beside the others while it works, also when
+  it keeps none of them.
 - CodeNib indexes `.cu`, `.cuh` and `.metal` files, which it used to skip.
 
 ### Changed
@@ -229,6 +242,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- Two files the service read at the same moment could leave one of them without
+  its functions, so that a change in it did not say what it reaches.
 - The model menu in the Mac app asks the agent for its models again when the list
   is more than ten minutes old, so a new model shows without opening the app again.
 - A long line of code at the end of a conversation in the Mac app no longer
@@ -408,6 +423,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 - The Mac app and the Wiki are built with Vite, Tailwind, KaTeX, es-toolkit
   and serde_json versions without known vulnerabilities, and the dependency
   lock uses fixed releases of filelock and Pillow.
+
+### Removed
+
+- The Mac app no longer has a focus mode (⇧⌘\). Each side pane still closes with
+  its own button and keys.
 
 ## [0.2.7] - 2026-11-25
 

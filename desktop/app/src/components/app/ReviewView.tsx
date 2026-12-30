@@ -19,12 +19,14 @@ import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle } from "@/li
 import { mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { besideOf, isKernelCode } from "@/lib/dataPath";
 import { choose, chosenOf, hunksOf, movesOf, trialsOf, type Move } from "@/lib/trials";
 import { seekStep } from "@/lib/wrote";
 import { Behaviours } from "./Behaviours";
 import { Near } from "./Near";
 import { pulledWords, type Pulled } from "./ChangedFiles";
 import { CodeLine } from "./CodeLines";
+import { useDataPaths } from "./FarReads";
 import { useLineNotes } from "./LineNotes";
 import { Markdown } from "./markdown";
 import { StatusMark } from "./StatusMark";
@@ -64,6 +66,7 @@ export function HunkDiff({
   under,
   beside,
   stops,
+  again = 0,
   bare,
 }: {
   hunk: Pick<Hunk, "header" | "lines" | "path">;
@@ -72,6 +75,8 @@ export function HunkDiff({
   under?: (index: number) => React.ReactNode;
   /** What each line moves through the chip, and where data can stand there. */
   beside?: Move[][];
+  /** How long the places are that had something first, in this file. */
+  again?: number;
   stops?: string[];
   /** Its header is shown elsewhere. */
   bare?: boolean;
@@ -82,10 +87,12 @@ export function HunkDiff({
     for (let i = 0; i < rows.length; i += CHUNK) parts.push(rows.slice(i, i + CHUNK));
     return parts;
   }, [hunk.header, hunk.lines]);
+  // Room for each word over its line, and for the longest place named.
+  const room = { "--stops": stops?.length, "--word": Math.max(0, ...(stops?.slice(1).map((s) => s.length) ?? [])), "--again": again };
   return (
-    <pre className={cn("diff", beside && "has-path")}>
+    <pre className={cn("diff", beside && "has-path", again > 0 && "has-again")} style={beside && (room as React.CSSProperties)}>
       <code>
-        {beside && <DataPathHead stops={stops ?? []} />}
+        {beside && <DataPathHead stops={stops ?? []} again={again > 0} />}
         {!bare && (
           <span className="diff-row is-meta">
             <span className="diff-n" aria-hidden="true" />
@@ -264,10 +271,25 @@ export function ReviewView({
   // was tried, to read beside it.
   const trials = trialsOf(task);
   const [picked, setPicked] = useState(() => chosenOf(taskId));
-  const version = trials?.versions.find((v) => v.id === (picked ?? trials.now)) ?? trials?.versions[0];
+  // None of them once the agent went on with the code: then the change itself.
+  const version = trials?.versions.find((v) => v.id === (picked ?? trials.now));
   const other = version && version.id !== trials?.now ? version : undefined;
   const now = trials ? trials.versions.findIndex((v) => v.id === trials.now) + 1 : 0;
   const stops = trials?.chips[0]?.stops;
+
+  // Kernel code says beside each line which memory it goes to.
+  const told = !!version && Object.keys(version.moves).length > 0;
+  const kernels = !told && !!task?.worktree && files.some((f) => isKernelCode(f.path));
+  const paths = useDataPaths(repo, kernels && settled ? base : null, task?.finished);
+  const beside = useMemo(() => {
+    const by = new Map<string, { moves: Move[][]; stops: string[]; again: number }>();
+    for (const f of files) {
+      const own = f.own.filter((h) => !h.pulled);
+      const found = besideOf(paths, f.path, own);
+      if (found) own.forEach((h, i) => by.set(h.id, { moves: found.marks[i]!, stops: found.stops, again: found.again }));
+    }
+    return by;
+  }, [files, paths]);
 
   // The keys act on the first open hunk that can be read.
   const next = unseen.flatMap((f) => f.own).find((h) => h.state === "open");
@@ -345,8 +367,9 @@ export function ReviewView({
           <HunkDiff
             hunk={hunk}
             bare
-            beside={version && !other && hunk.path === version.path ? movesOf(version, hunk) : undefined}
-            stops={stops}
+            beside={told ? (!other && hunk.path === version.path ? movesOf(version, hunk) : undefined) : beside.get(hunk.id)?.moves}
+            stops={told ? stops : beside.get(hunk.id)?.stops}
+            again={told ? 0 : beside.get(hunk.id)?.again}
             {...notes.on(hunk)}
           />
         </div>
@@ -395,9 +418,15 @@ export function ReviewView({
         </div>
         <h2 className="review-title">{task ? taskTitle(task, annotations) : "A change"}</h2>
         <p className="review-sub">
-          {agentName(task?.agent)} changed{" "}
-          {hunks ? `${files.length} ${files.length === 1 ? "file" : "files"}` : "files"} in a separate worktree. Your working
-          tree stays as it is until you apply.
+          {hunks?.length === 0 && trials ? (
+            `${agentName(task?.agent)} kept none of the versions it tried. The code is as it was.`
+          ) : (
+            <>
+              {agentName(task?.agent)} changed{" "}
+              {hunks ? `${files.length} ${files.length === 1 ? "file" : "files"}` : "files"} in a separate worktree. Your working
+              tree stays as it is until you apply.
+            </>
+          )}
           {isDocPage(asked?.on.page) && (
             <>
               {" "}
@@ -431,7 +460,7 @@ export function ReviewView({
             .
           </p>
         )}
-        {summary && !version && (
+        {summary && !version?.why && (
           <div className="note-text note-md review-summary">
             <Markdown text={summary.text} />
           </div>
@@ -474,19 +503,23 @@ export function ReviewView({
         )}
       </div>
 
-      {trials && version && (
+      {trials && (
         <>
           <Versions
             trials={trials}
-            picked={version.id}
+            picked={version?.id}
             onPick={(v) => {
-              choose(taskId, v);
-              setPicked(v);
+              // The one in view, chosen again, gives the change back.
+              const next = v === picked ? undefined : v;
+              choose(taskId, next);
+              setPicked(next);
             }}
           />
-          <p className="review-sub vs-why">
-            <Named text={version.why} />
-          </p>
+          {version?.why && (
+            <p className="review-sub vs-why">
+              <Named text={version.why} />
+            </p>
+          )}
         </>
       )}
       {other && (
@@ -497,14 +530,14 @@ export function ReviewView({
           </div>
           {hunksOf(other.diff).map((h) => (
             <div key={h.header} className="rv-hunk">
-              <HunkDiff hunk={{ ...h, path: other.path }} bare beside={movesOf(other, h)} stops={stops} />
+              <HunkDiff hunk={{ ...h, path: other.path }} bare beside={told ? movesOf(other, h) : undefined} stops={stops} />
             </div>
           ))}
         </section>
       )}
 
       {hunks === null && <p className="empty-wait">Reading the change…</p>}
-      {hunks?.length === 0 && <p className="empty-wait">This task changed no code.</p>}
+      {hunks?.length === 0 && !trials && <p className="empty-wait">This task changed no code.</p>}
       {pulled && (
         <p className="rv-count">
           Also pulled in: {pulledWords(pulled)}, which come along when you merge.{" "}

@@ -1,15 +1,13 @@
 // The window's side panes: the sidebar, next to it the task a file or page was
 // opened from, and on the right what the work is about (its docs and files).
-// Each closes on its own; with all closed the window is just the code or the
-// page (focus mode). They are remembered across launches. The task's open
+// Each closes on its own, and is remembered across launches. The task's open
 // state is the agent panel's (lib/agent).
 
 import { useSyncExternalStore } from "react";
-import { closeAgent, isAgentOpen, showAgent, useAgent } from "./agent";
+import { closeAgent } from "./agent";
 
 const LEFT = "codenib.sidebar-hidden";
 const RIGHT = "codenib.context-hidden";
-const BEFORE_FOCUS = "codenib.before-focus";
 
 let sidebarShown = localStorage.getItem(LEFT) !== "yes";
 let contextShown = localStorage.getItem(RIGHT) !== "yes";
@@ -117,32 +115,4 @@ export function useChangesOpen(): boolean {
     },
     () => changesOpen,
   );
-}
-
-/** Whether every pane is closed. */
-export function useFocusMode(): boolean {
-  return !useSidebarShown() && !useAgent().open && !useContextShown();
-}
-
-/** Close the panes, or open again the ones that were open before. */
-export function toggleFocus() {
-  const agentOpen = isAgentOpen();
-  if (sidebarShown || agentOpen || (roomy && contextShown)) {
-    keep(BEFORE_FOCUS, JSON.stringify({ left: sidebarShown, right: agentOpen, context: contextShown }));
-    setContextShown(false);
-    setSidebarShown(false);
-    closeAgent();
-    return;
-  }
-  let before = { left: true, right: true, context: true };
-  try {
-    before = { ...before, ...(JSON.parse(localStorage.getItem(BEFORE_FOCUS) ?? "null") ?? {}) };
-  } catch {
-    // Both, then.
-  }
-  // Leaving focus mode always brings something back.
-  if (!before.left && !before.right && !before.context) before = { left: true, right: true, context: true };
-  setSidebarShown(before.left);
-  setContextShown(before.context);
-  if (before.right) showAgent();
 }
