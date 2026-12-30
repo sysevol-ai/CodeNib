@@ -165,6 +165,13 @@ only a run on the chip can tell. **Measure** at the end of a conversation runs
 the changed Metal kernel on the Mac's GPU beside the kernel as it was before,
 and says how much of the time the change saves.
 
+It takes about a minute and a half. Each version runs by itself, with a rest
+before it, because a heavy kernel can leave the GPU slow for a second.
+
+Reading an element once instead of twice is not always faster. Keeping many
+values until they are needed again can cost more than reading them again, so
+measure before you keep such a change.
+
 - **The answers come first.** Both versions get the same picture. If the
   results differ by more than rounding, the window says so and gives no time.
 - **Two sizes are shown:** the one where a pixel was cheapest before the
