@@ -504,9 +504,24 @@ button.dp-cell:hover,
 
 /* ---------- over sizes: the sweep ---------- */
 .sw {
-  margin-top: 36px;
+  margin-top: 20px;
+}
+
+.dp-section {
+  margin-top: 44px;
   padding-top: 24px;
   border-top: 1px solid var(--line-soft);
+}
+
+.dp-section h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.dp-section p {
+  margin: 4px 0 0;
 }
 
 .sw-head {
@@ -880,4 +895,55 @@ button.dp-cell:hover,
 
 .sw-busy {
   font-size: 13px;
+}
+
+/* The instrument: readings in a row above the plot, parted by hairlines, and
+   a plot read off both of its axes. */
+.sw-one > .sw-readings {
+  gap: 10px 0;
+  margin: 14px 0 4px;
+}
+
+.sw-one > .sw-readings > div {
+  padding: 0 32px;
+  border-left: 1px solid var(--line-soft);
+}
+
+.sw-one > .sw-readings > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.sw-tick,
+.sw-read-words {
+  font-family: var(--code-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-axis {
+  stroke: var(--line-strong);
+}
+
+.sw-mark {
+  fill: var(--nib);
+}
+
+.sw-read {
+  fill: var(--raised);
+  stroke: var(--line);
+}
+
+.sw-read-words {
+  fill: var(--ink);
+  font-size: 13px;
+}
+
+.sw-chart:focus-visible {
+  outline: 1px solid var(--nib);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.sw-chart:focus:not(:focus-visible) {
+  outline: none;
 }

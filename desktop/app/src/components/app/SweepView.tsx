@@ -6,7 +6,7 @@ import { bytesOf, nsOf, rangeReadings, sweepAgainst, sweepReadings, sweepSays, t
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-const TALL = 260;
+const TALL = 320;
 const PAD = { left: 52, right: 16, top: 26, bottom: 34 };
 
 /** A round number at or above the largest time, and four steps up to it. */
@@ -43,6 +43,8 @@ function Chart({
   const [over, setOver] = useState<number | null>(null);
   // A drag under way, from the point it began at to the one under the pointer.
   const [drag, setDrag] = useState<[number, number] | null>(null);
+  // Where a range picked with the keys began.
+  const anchor = useRef(0);
   const clip = useId();
   useLayoutEffect(() => {
     const el = box.current;
@@ -92,10 +94,26 @@ function Chart({
       className="sw-chart"
       ref={box}
       data-picks={onPick ? "yes" : undefined}
+      tabIndex={onPick ? 0 : undefined}
+      onKeyDown={(e) => {
+        if (!onPick || !chosen.points.length) return;
+        if (e.key === "Escape" && picked) return onPick(null);
+        const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+        if (!by) return;
+        e.preventDefault();
+        const was = over ?? (by > 0 ? -1 : chosen.points.length);
+        const next = Math.max(0, Math.min(chosen.points.length - 1, was + by));
+        // With Shift the range grows from where the keys set out.
+        if (!e.shiftKey) anchor.current = next;
+        else onPick(anchor.current === next ? null : [Math.min(anchor.current, next), Math.max(anchor.current, next)]);
+        setOver(next);
+      }}
+      onBlur={() => setOver(null)}
       onPointerDown={(e) => {
         if (!onPick || e.button || !chosen.points.length || (e.target as HTMLElement).closest(".sw-legend")) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         const at = nearest(e.clientX, e.currentTarget);
+        anchor.current = at;
         setDrag([at, at]);
       }}
       onPointerMove={(e) => {
@@ -126,10 +144,14 @@ function Chart({
           ns for one {chosen.element}
         </text>
         {sizes.map((s) => (
-          <text key={s} className="sw-tick" x={x(s)} y={TALL - 12} textAnchor="middle">
-            {bytesOf(s)}
-          </text>
+          <g key={s}>
+            <line className="sw-grid" x1={x(s)} x2={x(s)} y1={PAD.top} y2={TALL - PAD.bottom} />
+            <text className="sw-tick" x={x(s)} y={TALL - 12} textAnchor="middle">
+              {bytesOf(s)}
+            </text>
+          </g>
         ))}
+        <line className="sw-axis" x1={PAD.left} x2={wide - PAD.right} y1={TALL - PAD.bottom} y2={TALL - PAD.bottom} />
         {step && (
           <g>
             <rect className="sw-step" x={x(step.from)} width={Math.max(1, x(step.to) - x(step.from))} y={PAD.top} height={TALL - PAD.top - PAD.bottom} />
@@ -161,12 +183,25 @@ function Chart({
         {/* How far the runs of each size lie apart, behind the best of them. */}
         {chosen.points.length > 1 && <path className="sw-reach" d={`${line(chosen.points.map((p) => [x(p.bytes), y(p.ns.worst)]))} ${line([...chosen.points].reverse().map((p) => [x(p.bytes), y(p.ns.best)])).replace("M", "L")} Z`} />}
         {chosen.points.length > 1 && <path className="sw-line" d={line(chosen.points.map((p) => [x(p.bytes), y(p.ns.best)]))} />}
-        {reach && chosen.points.map((p) => <circle key={p.bytes} className="sw-dot sw-came" cx={x(p.bytes)} cy={y(p.ns.best)} r={3} />)}
+        {/* Every size measured is a mark on the line: the line between is drawn, not measured. */}
+        {chosen.points.map((p) => (
+          <circle key={p.bytes} className={reach ? "sw-dot sw-came" : "sw-mark"} cx={x(p.bytes)} cy={y(p.ns.best)} r={reach ? 3 : 2} />
+        ))}
         </g>
         {at && (
           <g>
             <line className="sw-cross" x1={x(at.bytes)} x2={x(at.bytes)} y1={PAD.top} y2={TALL - PAD.bottom} />
-            {at.ns.best <= ticks[4] && <circle className="sw-dot" cx={x(at.bytes)} cy={y(at.ns.best)} r={4} />}
+            {at.ns.best <= ticks[4] && (
+              <>
+                <line className="sw-cross" x1={PAD.left} x2={wide - PAD.right} y1={y(at.ns.best)} y2={y(at.ns.best)} />
+                <circle className="sw-dot" cx={x(at.bytes)} cy={y(at.ns.best)} r={4} />
+                {/* Read off both axes, as on a scope. */}
+                <rect className="sw-read" x={0} y={y(at.ns.best) - 10} width={PAD.left - 4} height={20} rx={3} />
+                <text className="sw-read-words" x={PAD.left - 8} y={y(at.ns.best) + 4} textAnchor="end">
+                  {at.ns.best.toFixed(3)}
+                </text>
+              </>
+            )}
           </g>
         )}
       </svg>
@@ -309,7 +344,6 @@ function Live({ live }: { live: Sweeping }) {
         {live.name}
         <span className="dp-quiet">{live.file} · measuring now</span>
       </h3>
-      <Chart versions={[sweep]} chosen={sweep} sizes={sizes.length ? sizes : undefined} />
       <dl className="sw-readings">
         <div>
           <dd className="mono">
@@ -331,6 +365,7 @@ function Live({ live }: { live: Sweeping }) {
           </div>
         )}
       </dl>
+      <Chart versions={[sweep]} chosen={sweep} sizes={sizes.length ? sizes : undefined} />
     </article>
   );
 }
@@ -456,15 +491,14 @@ export function SweepView({ repo, sweeps, onRan }: { repo: string; sweeps: Swept
                   {chosen.file ? ` · ${chosen.file}` : ""}
                 </span>
               </h3>
+              <Readings readings={range ? rangeReadings(chosen, others, inRange[0].bytes, inRange[inRange.length - 1].bytes) : sweepReadings(chosen)} />
               <Chart versions={c.versions} chosen={chosen} picked={range} onPick={(r) => setRanges((was) => ({ ...was, [key]: r }))} />
               {range ? (
                 <>
-                  <Readings readings={rangeReadings(chosen, others, inRange[0].bytes, inRange[inRange.length - 1].bytes)} />
                   <Picked chosen={chosen} others={others} points={inRange} onClear={() => setRanges((was) => ({ ...was, [key]: null }))} />
                 </>
               ) : (
                 <>
-                  <Readings readings={sweepReadings(chosen)} />
                   <ul className="sw-says">
                     {sweepSays(chosen).map((line) => (
                       <li key={line}>{line}</li>
