@@ -631,6 +631,7 @@ window, and quicker than a terminal with a profiler. Delta has nothing for it.
   | | The window | The terminal |
   | --- | --- | --- |
   | Why it is slow, before any edit | after 19 s, 38 s | not told |
+  | First version timed, its answer right | 5 min 22 s, 1 min 15 s | 3 min 37 s, 4 min 3 s |
   | To the end | 7 min 15 s, 4 min 44 s | 5 min 2 s, 9 min 21 s |
   | Of it, lost to dead connections | not known, 2 min 5 s | 1 min 24 s, 3 min 55 s |
   | Cost | $0.58, $0.63 | $0.56, $0.48 |
@@ -644,6 +645,11 @@ window, and quicker than a terminal with a profiler. Delta has nothing for it.
   it said the version was no faster and offered to take it back. The window's
   words were right both times. One small kernel, with little to win (moving the
   data takes 0.8 of 0.95 ms).
+- **What was in the way.** Most of a run is the agent thinking and writing, not
+  measuring. In the second window run the version that stayed was the first one,
+  and the person had to wait three and a half minutes more to keep it. *Keep* is
+  there now as soon as a version was measured, and ends the agent's turn. With a
+  stand-in agent it takes 7 s from the click; not yet tried with a real one.
 - **The first run in the window was wrong.** It ended on "31% saved" for a version
   that is 6 to 7% slower.
 - **The clock was wrong on a Mac.** To keep the GPU from slowing down,
