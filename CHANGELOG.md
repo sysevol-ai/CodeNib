@@ -243,6 +243,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   git just as a part ended; the edits in the submodule were then left out and
   nothing said so. Where git cannot read a submodule at all, the thread now says
   so and its folder stays, with the edits in it.
+- A thread that only answered a question in a large project no longer shows
+  thousands of deleted lines when it ends. Its temporary folder was read while
+  it was being removed, and the desktop app kept that as the last word.
 - The Mac app no longer reports a lost connection for a drop that the agent's
   first new try mends, and takes the line back as soon as the agent goes on
   instead of at its next step. It says when the computer was asleep rather than
