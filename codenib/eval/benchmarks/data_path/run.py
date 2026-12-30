@@ -109,7 +109,8 @@ def about(measured: Dict[str, Any], file: str) -> str:
             + (f" and keep the error within {limit}" if limit is not None else "")
             + ". Say which part of the path the change aims at before you make it.",
             f"When it is measured again, write the result to {FOLDER}/ as"
-            f' {Path(file).name} is written, with "from": "{name}", so the two'
+            f" {Path(file).name} is written,"
+            f' with "from": {json.dumps(name)}, so the two'
             " stand beside each other.",
         ]
     )
