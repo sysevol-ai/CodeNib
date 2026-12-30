@@ -103,6 +103,8 @@ import { StepLetter } from "./StepLetter";
 import { SessionBar, useSession } from "./SessionBar";
 import { joinPictures, splitPictures } from "@/lib/pictures";
 import { TaskWhere, taskEnv } from "./TaskList";
+import { FarReads, useDataPaths } from "./FarReads";
+import { Measure, useMeasured } from "./Measure";
 import { Kernels, useKernels } from "./Kernels";
 import { modelLabel } from "@/lib/taskModel";
 import { answersOf, AskCard, useAnswer, type Answer } from "./AskCard";
@@ -110,6 +112,7 @@ import { SettingPicks, useNextSettings, useTaskSettings } from "./ModelPick";
 import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
 import { highlightCommand } from "@/lib/highlight";
 import { choose, trialsOf } from "@/lib/trials";
+import { isKernelCode } from "@/lib/dataPath";
 import { foldTurn, foldTurns, readingAt, useTalkPlan } from "@/lib/talkPlan";
 import { firstLine, Folding, FoldMark, TalkContents } from "./TalkContents";
 import { RunningHead } from "./RunningHead";
@@ -468,11 +471,14 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /** A command from where it does something: past what it exports and `cd`s. */
 const pastSetup = (command: string) =>
-  command.replace(/^\s*(?:(?:export(?:\s+\w+=(?:"[^"]*"|'[^']*'|[^\s;&"']*))+|cd\s+(?:"[^"]*"|'[^']*'|[^\s;&]+))\s*(?:;|&&|\n)\s*)+(?=\S)/, "");
+  named(command).replace(/^\s*(?:(?:export(?:\s+\w+=(?:"[^"]*"|'[^']*'|[^\s;&"']*))+|cd\s+(?:"[^"]*"|'[^']*'|[^\s;&]+))\s*(?:;|&&|\n)\s*)+(?=\S)/, "");
+
+/** CodeNib's own command that measures a kernel, without where it is kept. */
+const named = (command: string) => command.replace(/\S+(?: -I)? \S*\/measure_kernel\.py(?= )/, "measure");
 
 /** A command the agent ran, coloured as in an editor. */
 function Command({ text }: { text: string }) {
-  const html = useMemo(() => highlightCommand(text), [text]);
+  const html = useMemo(() => highlightCommand(named(text)), [text]);
   return <Coloured className="mono hljs tp-command" html={html} />;
 }
 
@@ -1966,6 +1972,16 @@ export function TaskView({
     task?.kind === "change" && task.worktree && files?.length && !running ? base : null,
     events.filter((e) => e.kind === "edit").length,
   );
+  const paths = useDataPaths(
+    repo,
+    task?.kind === "change" && task.worktree && !running && files?.some((f) => isKernelCode(f.path)) ? base : null,
+    task?.finished,
+  );
+  const measured = useMeasured(
+    repo,
+    task?.kind === "change" && task.worktree && !running && files?.some((f) => f.path.endsWith(".metal")) ? base : null,
+    task?.finished,
+  );
   const wrongDocs = useLeftBehind(
     repo,
     task?.kind === "change" && task.worktree && files?.length && !running ? base : null,
@@ -2666,8 +2682,18 @@ export function TaskView({
                     }}
                   />
                 )}
+                {!running && task.status === "needs_review" && base && (
+                  <Measure
+                    kernels={measured}
+                    repo={repo}
+                    base={base}
+                    title={events.reduce((said, e) => (e.kind === "you" && e.text ? e.text : said), first?.text ?? "")}
+                    again={!!trials?.now}
+                  />
+                )}
                 {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} repo={repo} />}
                 {!running && task.status === "needs_review" && <Kernels reach={kernels} onOpen={readFile} />}
+                {!running && task.status === "needs_review" && <FarReads paths={paths} onOpen={readFile} />}
                 {!running && task.status === "needs_review" && (
                   <Impact
                     places={reach}

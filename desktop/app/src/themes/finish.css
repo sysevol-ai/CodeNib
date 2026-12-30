@@ -243,7 +243,8 @@
 
 /* ---------- bars ---------- */
 .toolbar,
-.window-main > .toolbar {
+.window-main > .toolbar,
+.agent-panel .ag-head {
   height: 36px;
   background: var(--well);
   border-bottom-color: var(--line-soft);
@@ -810,7 +811,7 @@ input:is([type="radio"], [type="checkbox"]) {
   margin-left: 24px;
 }
 
-/* Where and how it runs, in the bar every page of the app ends in. */
+/* How it runs, in the bar every page of the app ends in. */
 .start .composer-row {
   position: absolute;
   inset: auto 0 0;
@@ -824,11 +825,12 @@ input:is([type="radio"], [type="checkbox"]) {
   background: var(--sheet);
 }
 
+/* Where it runs, right under the words: its icon starts where they do. */
 .start .where-bar {
-  flex: 0 1 auto;
   flex-wrap: nowrap;
+  max-width: 836px;
   min-width: 0;
-  margin: 0;
+  margin: 0 0 0 16px;
 }
 
 .start .composer-hint {
@@ -856,16 +858,16 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* A narrow window keeps the choices and drops the words that repeat. */
 @container start (max-width: 760px) {
-  .start .wb-chev,
+  .start .composer-hint .wb-chev,
   .start .crew-pick:not([aria-pressed="true"]) {
     font-size: 0;
   }
 
-  .start .wb-chev {
+  .start .composer-hint .wb-chev {
     display: none;
   }
 
-  .start .wb-label {
+  .start .composer-hint .wb-label {
     max-width: 120px;
   }
 }
@@ -943,11 +945,11 @@ input:is([type="radio"], [type="checkbox"]) {
     gap: 0;
   }
 
-  .start .wb-pick {
+  .start .composer-hint .wb-pick {
     padding: 0 6px;
   }
 
-  .start .wb-label {
+  .start .composer-hint .wb-label {
     max-width: 150px;
   }
 }
@@ -1471,7 +1473,12 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* What the person writes looks as it will once it is sent. */
 .start .nt-form .nt-box textarea {
+  min-height: 44px;
   padding-top: 0;
+}
+
+.start .start-opening {
+  margin-top: 12px;
 }
 
 .start .nt-box::before {
@@ -1590,10 +1597,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .agent-panel[data-wide] .ag-head {
-  height: 36px;
   padding: 0 14px;
-  background: var(--well);
-  border-bottom-color: var(--line-soft);
 }
 
 .agent-panel[data-wide] .ag-title {
@@ -2133,6 +2137,38 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .tp-kernels [data-unused] :is(.tp-impact-code, .tp-kernels-builds) {
   color: var(--muted-ink);
+}
+
+/* What is read from far memory again: the line that had it, then whether the
+   change made it so, which is the one to look at. */
+.tp-far {
+  container-type: inline-size;
+}
+
+.tp-far-first {
+  flex: none;
+  color: var(--muted-ink);
+}
+
+.tp-far-new {
+  flex: none;
+  margin-left: auto;
+  color: var(--warn);
+}
+
+.tp-far [data-new] > svg {
+  color: var(--warn);
+}
+
+.tp-far-new + .tp-impact-at {
+  margin-left: 0;
+}
+
+/* In a narrow window its line is enough: most are in the file it changed. */
+@container (max-width: 520px) {
+  .tp-far-file {
+    display: none;
+  }
 }
 
 .tp-impact-doc {
@@ -2955,17 +2991,6 @@ input:is([type="radio"], [type="checkbox"]) {
   position: relative;
 }
 
-/* Beside a conversation in a small window, the way back is never pushed out. */
-.toolbar {
-  container: bar / inline-size;
-}
-
-@container bar (max-width: 520px) {
-  .toolbar-tools > .is-focus {
-    display: none;
-  }
-}
-
 /* ---------- a file added to a message ---------- */
 .added-file {
   display: inline-flex;
@@ -3207,7 +3232,8 @@ input:is([type="radio"], [type="checkbox"]) {
 .op-to {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
+  white-space: nowrap;
   padding: 6px 16px;
   border-top: 1px solid var(--line-soft);
   font-size: 13px;
@@ -3271,7 +3297,7 @@ input:is([type="radio"], [type="checkbox"]) {
   justify-self: end;
 }
 
-/* The same, opened from the bar under a new thread. */
+/* The same, opened under a new thread's box. */
 .wb-projects {
   width: 460px;
   max-width: calc(100vw - 32px);

@@ -13,7 +13,6 @@ import {
   Keyboard,
   ListTree,
   MessageCircleQuestion,
-  Maximize,
   PanelLeft,
   MessageSquare,
   Plus,
@@ -36,7 +35,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { choosePython, isPython } from "@/lib/environment";
 import { rankBy } from "@/lib/fileMatch";
 import { askAgent, closeAgent, isAgentOpen, showAgent } from "@/lib/agent";
-import { toggleFocus, toggleSidebar } from "@/lib/panes";
+import { toggleSidebar } from "@/lib/panes";
 import type { RepoView } from "@/lib/backend";
 import { placeName, projectsOnce, THIS_MAC } from "@/lib/machines";
 import { agentName, ago, recentThreads, taskNeed, taskTitle } from "@/lib/model";
@@ -252,14 +251,6 @@ export function CommandPalette() {
       icon: <MessageSquare />,
       keys: ["⌥", "⌘", "\\"],
       run: () => (isAgentOpen() ? closeAgent() : showAgent()),
-    },
-    {
-      id: "focus",
-      title: "Focus mode: hide both side panes",
-      words: "zen distraction free code only",
-      icon: <Maximize />,
-      keys: ["⇧", "⌘", "\\"],
-      run: () => toggleFocus(),
     },
     ...(here
       ? [

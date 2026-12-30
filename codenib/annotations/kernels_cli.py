@@ -133,6 +133,100 @@ def told(found: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def moved(found: Mapping[str, Any]) -> str:
+    """The memory each line goes to, a table for each function that changed."""
+
+    listed = found["functions"]
+    if not listed:
+        return "No kernel was seen to run it, so its memory is not known."
+    parts = []
+    for fn in listed:
+        again: Dict[Any, List[str]] = {}
+        for one in fn["again"]:
+            first = one["first"]
+            at = f"line {first['line']}"
+            if first["path"] != fn["path"]:
+                at = f"{first['path']}:{first['line']}"
+            did = "wrote it" if first["way"] == "out" else "read it before"
+            said = f"{at} {did}" + (", new" if one.get("new") else "")
+            again.setdefault((one["line"], one["what"]), []).append(said)
+        rows = [
+            (
+                str(line["line"]),
+                "writes" if move["way"] == "out" else "reads",
+                " or ".join(move["memory"]),
+                _cut(move["what"]),
+                "; ".join(
+                    again.get((line["line"], move["what"]), [])
+                    if move["way"] == "in"
+                    else []
+                ),
+            )
+            for line in fn["lines"]
+            for move in line["moves"]
+        ]
+        wide = [max((len(row[i]) for row in rows), default=0) for i in range(4)]
+        head = f"{fn['name']}  {fn['path']}:{fn['line']}"
+        table = [
+            f"  {row[0]:>{wide[0]}}  {row[1]:<{wide[1]}}  {row[2]:<{wide[2]}}  "
+            f"{row[3]:<{wide[3]}}  {row[4]}".rstrip()
+            for row in rows
+        ]
+        parts.append("\n".join([head, *table, *(f"  {one}" for one in _left(fn))]))
+    for one in found["gone"]:
+        parts.append(f"{one['name']} no longer {gone(one)}")
+    return "\n\n".join(parts)
+
+
+def _left(fn: Mapping[str, Any]) -> List[str]:
+    """What is not known of a function, so that no silence is taken for an
+    answer: a line that is not told goes to memory unless this says nothing."""
+
+    if fn["followed"]:
+        return [] if fn["lines"] else ["No line of it was seen to go to memory."]
+    if not fn["kernels"]:
+        why = (
+            "Not followed from the kernels that run it"
+            if fn["missed"]
+            else "No kernel was seen to run it"
+        )
+        only = ": only what it names itself." if fn["lines"] else ""
+        return [why + (only or ", so its memory is not known.")]
+    left = []
+    if fn["unread"]:
+        lines = "line" if len(fn["unread"]) == 1 else "lines"
+        left.append(f"Not followed to the end: {lines} {_runs(fn['unread'])}")
+    if fn["missed"]:
+        some, more = fn["missed"][:4], len(fn["missed"]) - 4
+        others = f" and {more} more" if more > 0 else ""
+        left.append(f"Not followed from {', '.join(some)}{others}")
+    return left
+
+
+def _runs(numbers: List[int]) -> str:
+    """``4, 7-9``: lines in order, those next to each other as one."""
+
+    runs: List[List[int]] = []
+    for number in numbers:
+        if runs and number == runs[-1][1] + 1:
+            runs[-1][1] = number
+        else:
+            runs.append([number, number])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
+def gone(one: Mapping[str, Any]) -> str:
+    """A repeated read that a change took out."""
+
+    if one["way"] == "out":
+        return f"reads {one['what']} back from {one['memory']} memory"
+    return f"reads {one['what']} from {one['memory']} memory again"
+
+
+def _cut(text: str, most: int = 60) -> str:
+    return text if len(text) <= most else text[: most - 1] + "\u2026"
+
+
 @contextmanager
 def _quiet() -> Iterator[None]:
     """Keep CodeNib's own log lines out of the list."""
@@ -155,6 +249,7 @@ def _run(args: argparse.Namespace) -> int:
 
 def _list(args: argparse.Namespace) -> int:
     from ..memory.symbols import _chunker
+    from .data_path import data_path
     from .kernels import has_kernels, kernels
 
     folder = Path(args.repo).expanduser().resolve()
@@ -171,12 +266,17 @@ def _list(args: argparse.Namespace) -> int:
         _asked(root, folder, args.place) if args.place else _changed(root, args.since)
     )
     found = kernels(root, hunks)
+    memory = data_path(root, hunks, reached=found) if args.memory else None
+    if memory is not None:
+        found["memory"] = memory
     if args.json:
         print(json.dumps(found, indent=2))
     elif not hunks:
         print("Nothing has changed. Name a function or a line, or use --since.")
     else:
         print(told(found))
+        if memory is not None:
+            print("\n" + moved(memory))
     return 0
 
 
@@ -204,6 +304,11 @@ def add_kernels_parser(subparsers) -> None:
         metavar="REV",
         default="",
         help="everything changed since this branch or commit, such as origin/main",
+    )
+    parser.add_argument(
+        "--memory",
+        action="store_true",
+        help="also say which memory each line of the changed functions goes to",
     )
     parser.add_argument("--json", action="store_true", help="print the list as JSON")
     parser.set_defaults(handler=_run)

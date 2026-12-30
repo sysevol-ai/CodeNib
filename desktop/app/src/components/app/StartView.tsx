@@ -7,7 +7,7 @@ import { Opening, Welcome } from "./Screens";
 import { Toolbar } from "./Toolbar";
 
 /** A repository before anything in it is chosen: an empty page to write the
- *  task on, with where and how it runs in the bar below. Its tasks, docs and
+ *  task on, with where it runs under the words and how in the bar below. Its tasks, docs and
  *  files are in the sidebar; work starts from what should happen. */
 export function StartScreen({ repo }: { repo: string }) {
   const { repos, data, open } = useStore();

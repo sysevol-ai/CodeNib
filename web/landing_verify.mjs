@@ -6,7 +6,9 @@ import fs from "node:fs/promises";
 import { chromium } from "playwright";
 import evidence from "../landing/assets/explore/requests.js";
 
-const base = process.argv[2] || "http://127.0.0.1:7894";
+const site = (process.argv[2] || "http://127.0.0.1:7894").replace(/\/$/, "");
+// The Wiki's page; the homepage leads with the Mac app (checked at the end).
+const base = `${site}/wiki`;
 const output = process.argv[3] || "/tmp/codenib-question-first";
 await fs.mkdir(output, { recursive: true });
 const browser = await chromium.launch();
@@ -34,7 +36,7 @@ try {
       if (new URL(request.url()).origin !== new URL(base).origin) remote.push(request.url());
     });
     page.on("response", response => { if (response.status() >= 400) failed.push(response.url()); });
-    await page.goto(base, { waitUntil: "networkidle" });
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
     const explorer = page.locator("codenib-explorer");
     await explorer.locator(".node").first().waitFor();
     // The point field replaces its stand-in, and draws from bundled data.
@@ -42,7 +44,7 @@ try {
     await page.locator("#codenib-hero-field .nf-area:not(.is-hidden)").first().waitFor();
     assert.equal(await page.locator("#codenib-hero-field .stage-map-preview").count(), 0);
     await page.evaluate(() => document.fonts.ready);
-    assert.equal(await page.title(), "CodeNib: Understand Unfamiliar Code with Evidence.");
+    assert.equal(await page.title(), "CodeNib Wiki: Understand Unfamiliar Code with Evidence.");
     assert.equal(await page.locator(".stage-ctas .btn-primary").count(), 1);
     assert.equal(await page.locator(".stage input").count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -190,13 +192,13 @@ try {
     assert.equal(new URL(submitted).searchParams.get("repo"), "https://github.com/psf/requests");
     assert.deepEqual(remote, [submitted]); // Only the explicit Wiki handoff is remote.
     remote.length = 0;
-    await page.goto(base, { waitUntil: "networkidle" });
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await revealPage(page);
     await page.screenshot({ path: `${output}/landing-${width}.png`, fullPage: true });
     const pageBackground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     for (const path of ["/blogs/", "/blogs/contextbench-500-tasks/", "/blogs/thread-context-for-coding-agents/"]) {
-      await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
-      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), pageBackground, `${path} must share the homepage's background`);
+      await page.goto(`${site}${path}`, { waitUntil: "networkidle" });
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), pageBackground, `${path} must share the Wiki page's background`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     }
     assert.deepEqual(errors, []);
@@ -212,7 +214,7 @@ try {
   const moving = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   moving.setDefaultTimeout(10000);
   const player = await moving.newPage();
-  await player.goto(base, { waitUntil: "networkidle" });
+  await player.goto(`${base}/`, { waitUntil: "networkidle" });
   const guard = player.locator("[data-guard]");
   assert.equal(await guard.locator("li.is-reached").count(), 0, "the guard figure waits to be reached");
   await guard.scrollIntoViewIfNeeded();
@@ -239,7 +241,7 @@ try {
   const noJs = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
   noJs.setDefaultTimeout(10000);
   const fallback = await noJs.newPage();
-  await fallback.goto(base);
+  await fallback.goto(`${base}/`);
   assert.ok(await fallback.getByRole("link", { name: "Read the exact source on GitHub" }).isVisible());
   assert.ok(await fallback.getByRole("textbox", { name: "Public GitHub repository" }).isVisible());
   assert.equal(await fallback.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -264,7 +266,7 @@ try {
       return route.fulfill({ status: 204 });
     });
     const page = await context.newPage();
-    await page.goto(base, { waitUntil: "networkidle" });
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.locator('[data-example-task="impact"]').click();
     assert.equal(events.filter(event => event.event === "example_source_open").length, 0);
     await page.locator('codenib-explorer [data-node="2"]').click();
@@ -287,6 +289,46 @@ try {
     }
     await context.close();
   }
+  // The homepage leads with the Mac app; the Wiki is one link away, and a link
+  // shared to one of the Wiki's old sections on this page still reaches it.
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+    context.setDefaultTimeout(10000);
+    const page = await context.newPage(), errors = [], remote = [], failed = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("request", request => {
+      if (new URL(request.url()).origin !== new URL(site).origin) remote.push(request.url());
+    });
+    page.on("response", response => { if (response.status() >= 400) failed.push(response.url()); });
+    await page.goto(`${site}/`, { waitUntil: "networkidle" });
+    await revealPage(page);
+    assert.equal(await page.title(), "CodeNib: Agents Write the Code. You Decide.");
+    const download = page.locator(".hero-ctas .btn-primary");
+    assert.equal(await download.count(), 1);
+    assert.match(await download.getAttribute("href"), /github\.com\/sysevol-ai\/CodeNib\/releases\?q=/);
+    assert.equal(await page.locator('header a[href="/wiki/"]').count(), 1, "the Wiki is in the header");
+    assert.ok(await page.locator('main a[href="/wiki/"]').count() >= 1, "and in the page");
+    const broken = await page.evaluate(() => [...document.images].filter(image => !image.complete || !image.naturalWidth).map(image => image.src));
+    assert.deepEqual(broken, []);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    const small = await page.evaluate(() => [...document.querySelectorAll("main *, header *, footer *")]
+      .filter(node => node.offsetParent && [...node.childNodes].some(child => child.nodeType === 3 && child.textContent.trim())
+        && parseFloat(getComputedStyle(node).fontSize) < 13).map(node => node.textContent.trim().slice(0, 40)));
+    assert.deepEqual(small, [], "no text under 13px");
+    await page.screenshot({ path: `${output}/home-${width}.png`, fullPage: true });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(remote, []);
+    assert.deepEqual(failed, []);
+    await context.close();
+    console.log(`Verified the homepage at ${width}px.`);
+  }
+  const moved = await browser.newPage();
+  await moved.goto(`${site}/#requests-auth`, { waitUntil: "networkidle" });
+  assert.equal(new URL(moved.url()).pathname + new URL(moved.url()).hash, "/wiki/#requests-auth");
+  await moved.goto(`${site}/#questions`, { waitUntil: "networkidle" });
+  assert.equal(new URL(moved.url()).pathname, "/", "the homepage keeps its own sections");
+  await moved.close();
+
   await fs.writeFile(`${output}/acceptance.json`, JSON.stringify(reports, null, 2));
   console.log(JSON.stringify({ reports, noJavaScript: true, events: "source inspection, own repository, agent setup, deduplication, DNT and GPC pass" }, null, 2));
 } finally {
