@@ -9,9 +9,8 @@
   spends waiting for data.
 - **Least time.** Reading every input and writing every output once, on this
   chip, with nothing computed. A version cannot do much better than that.
-- **By line.** A thousand times a second, which line it is on: once as it is,
-  once with its data close by. NVIDIA's GPUs tell themselves which instruction
-  each of their cores is on, and what it waits for.
+- **By line.** Many times a second, which line it is on: once as it is, once
+  with its data close by. NVIDIA's GPUs tell it of themselves.
 
 Nothing here is read off the code or taken from a data sheet.
 """
@@ -122,27 +121,22 @@ def _placed(text: str, asked: Sequence[int], tree: Path) -> Dict[int, Place]:
     return found
 
 
-def _spent(
-    looked: Dict[str, Any], library: Path, tree: Path
-) -> Tuple[Counter, Counter, int]:
-    """How many samples each line has, how many of them wait for memory where
-    the chip says so, and how many there are in all."""
+def _spent(looked: Dict[str, Any], library: Path, tree: Path) -> Tuple[Counter, int]:
+    """How many samples each line has, and how many there are in all."""
 
     counted: Counter = Counter()
-    waits: Counter = Counter()
     for row in (looked.get("places") or "").splitlines():
-        n, waiting, line, name = row.split(" ", 3)
+        n, line, name = row.split(" ", 2)
         path = Path(os.path.normpath(name))
         inside = path.is_relative_to(tree.resolve()) and int(line)
         at = (
             (path.relative_to(tree.resolve()).as_posix(), int(line)) if inside else None
         )
         counted[at] += int(n)
-        waits[at] += int(waiting)
     frames = looked.get("frames") or []
     if frames:
         counted.update(_lines(library, frames, looked["base"], tree))
-    return counted, waits, sum(counted.values())
+    return counted, sum(counted.values())
 
 
 def see(launch: Launch, root: Path, library: Path, tree: Path) -> Sight:
@@ -172,19 +166,27 @@ def see(launch: Launch, root: Path, library: Path, tree: Path) -> Sight:
     except RunError as exc:
         looked = {"unsampled": str(exc)}
     sight.unseen = looked.get("unsampled") or ""
-    counted, waits, every = _spent(looked, library, tree)
+    counted, every = _spent(looked, library, tree)
     if not every:
         return sight
     share = {at: n / every for at, n in counted.items()}
-    waiting = {at: n / every for at, n in waits.items()}
-    if not waits and sight.waiting is not None:
+    waiting: Dict[Optional[Place], float] = {}
+    if near is not None and sight.waiting is not None:
+        close, all_close = {}, 0
+        if sight.waiting >= LEAST_WAITING:
+            try:
+                looked = run(near=True, samples=long)
+                close, all_close = _spent(looked, library, tree)
+            except RunError:
+                pass  # the lines still stand, without what they wait
         # With its data close by, a line keeps the time it computes for.
-        waiting = dict.fromkeys(share, 0.0)
-        if near and sight.waiting >= LEAST_WAITING:
-            close, _, all_close = _spent(run(near=True, samples=long), library, tree)
-            for at in share if all_close else ():
-                left = close.get(at, 0) / all_close * near / ms
-                waiting[at] = max(0.0, share[at] - left)
+        for at in share if all_close or sight.waiting < LEAST_WAITING else ():
+            left = close.get(at, 0) / all_close * near / ms if all_close else share[at]
+            waiting[at] = max(0.0, share[at] - left)
+        # The lines wait no longer than the whole does.
+        over = sum(waiting.values()) / sight.waiting if sight.waiting else 1.0
+        if over > 1:
+            waiting = {at: part / over for at, part in waiting.items()}
     for at, part in sorted(share.items(), key=lambda x: -x[1]):
         if at and part >= LEAST_SHARE:
             row: Dict[str, Any] = {"path": at[0], "line": at[1]}

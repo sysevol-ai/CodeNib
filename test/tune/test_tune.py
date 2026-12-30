@@ -191,6 +191,27 @@ def test_a_chip_that_may_not_be_sampled_still_gives_the_time(tmp_path, monkeypat
     assert "not known: sampling: not allowed" in lens.words(sight, tmp_path)
 
 
+def test_the_lines_of_a_gpu_wait_no_longer_than_the_whole(tmp_path, monkeypatch):
+    far = f"600 1 {tmp_path}/f.cu\n300 2 {tmp_path}/f.cu\n100 0 ?\n"
+    near = f"100 1 {tmp_path}/f.cu\n800 2 {tmp_path}/f.cu\n100 0 ?\n"
+
+    def start(asked):
+        close = bool(asked.get("near"))
+        done = {"chip": "H100", "ms": [5.0 if close else 10.0], "touch": [1.0]}
+        return {**done, "places": near if close else far}
+
+    monkeypatch.setattr(lens, "start", start)
+    (tmp_path / "f.cu").write_text("load\nadd\n")
+    asked = launch.Launch("f", "f.cu", "cuda", {"n": 1}, ())
+    first, second = lens.see(asked, tmp_path, tmp_path / "k.so", tmp_path).lines
+    # Close by, line 1 goes from 60% to 5% of the time before. Line 2 seems to
+    # take longer, which is noise, so the three shares would pass the half that
+    # the whole waits; they are brought down to it.
+    assert (first["line"], first["share"]) == (1, 0.6)
+    assert first["waiting"] == pytest.approx(0.55 * 0.5 / 0.6, abs=0.001)
+    assert (second["line"], second["waiting"]) == (2, 0.0)
+
+
 def test_the_guide_shows_a_launch_that_is_taken(project, capsys):
     (project / "src" / "softmax.c").write_text("")
     assert launch.read(json.loads(cli.EXAMPLE), project).function == "softmax"

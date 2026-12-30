@@ -65,7 +65,8 @@ static int near_pages(void **out, size_t bytes) {
 
 #ifdef CN_CUPTI
 /* The GPU notes, every few thousand cycles, which instruction each of its
- * cores stands on, and why it does not go on. */
+ * cores stands on. It also says why a thread does not go on; that is not used
+ * here: many threads wait while others work, so it is no share of the time. */
 #include <cupti.h>
 #include <cupti_pcsampling.h>
 
@@ -130,16 +131,6 @@ static int start_sampling(CUcontext ctx) {
   CUpti_PCSamplingConfigurationInfoParams all = {CUpti_PCSamplingConfigurationInfoParamsSize, NULL, ctx, 4, set};
   return bad(cuptiPCSamplingSetConfigurationAttribute(&all), "sampling") ? -1 : 0;
 }
-/* These wait for the GPU's memory; the others for the arithmetic, for each
- * other, or for what stands on the chip. */
-static int for_memory(uint32_t index) {
-  static const char *const waits[] = {"long_scoreboard", "lsu_throttle", "tex_throttle", "membar", "imc_miss"};
-  for (size_t k = 0; k < reasons; k++)
-    if (whys[k] == index)
-      for (const char *w : waits)
-        if (strstr(why[k], w)) return 1;
-  return 0;
-}
 static int end_sampling(CUcontext ctx) {
   CUpti_PCSamplingDisableParams off = {CUpti_PCSamplingDisableParamsSize, NULL, ctx};
   if (bad(cudaDeviceSynchronize(), "GPU") || bad(cuptiPCSamplingDisable(&off), "sampling")) return -1;
@@ -147,16 +138,14 @@ static int end_sampling(CUcontext ctx) {
   FILE *out = open_memstream(&places, &room);
   for (size_t k = 0; k < found.totalNumPcs && k < MOST_PCS; k++) {
     const CUpti_PCSamplingPCData *pc = &found.pPcData[k];
-    unsigned long samples = 0, waiting = 0;
+    unsigned long samples = 0;
     for (size_t j = 0; j < pc->stallReasonCount; j++) {
       const CUpti_PCSamplingStallReason *r = &pc->stallReason[j];
       /* "not_issued" counts a part of the others a second time. */
       const char *name = "";
       for (size_t i = 0; i < reasons; i++)
         if (whys[i] == r->pcSamplingStallReasonIndex) name = why[i];
-      if (strstr(name, "not_issued")) continue;
-      samples += r->samples;
-      if (for_memory(r->pcSamplingStallReasonIndex)) waiting += r->samples;
+      if (!strstr(name, "not_issued")) samples += r->samples;
     }
     for (int c = 0; samples && c < cubins; c++) {
       if (cubin[c].crc != pc->cubinCrc) continue;
@@ -164,9 +153,9 @@ static int end_sampling(CUcontext ctx) {
       p.cubin = cubin[c].bytes, p.cubinSize = cubin[c].size;
       p.functionName = pc->functionName, p.pcOffset = pc->pcOffset;
       if (cuptiGetSassToSourceCorrelation(&p) == CUPTI_SUCCESS && p.fileName)
-        fprintf(out, "%lu %lu %u %s/%s\n", samples, waiting, p.lineNumber, p.dirName ? p.dirName : "", p.fileName);
+        fprintf(out, "%lu %u %s/%s\n", samples, p.lineNumber, p.dirName ? p.dirName : "", p.fileName);
       else
-        fprintf(out, "%lu %lu 0 ?\n", samples, waiting);
+        fprintf(out, "%lu 0 ?\n", samples);
       free(p.fileName), free(p.dirName);
       break;
     }
