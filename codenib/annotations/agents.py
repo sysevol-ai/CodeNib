@@ -423,17 +423,17 @@ def agent_env(cwd: Optional[Path] = None) -> Dict[str, str]:
 
 
 def _last_json_object(text: str) -> Optional[Dict[str, Any]]:
+    """The last object that stands by itself, not one inside another."""
+
     decoder = json.JSONDecoder()
     found = None
-    for index, char in enumerate(text):
-        if char != "{":
-            continue
+    index = text.find("{")
+    while index >= 0:
         try:
-            value, _ = decoder.raw_decode(text[index:])
+            found, end = decoder.raw_decode(text, index)
         except ValueError:
-            continue
-        if isinstance(value, dict):
-            found = value
+            end = index + 1
+        index = text.find("{", end)
     return found
 
 

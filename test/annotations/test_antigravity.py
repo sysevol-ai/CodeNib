@@ -457,3 +457,12 @@ def test_the_app_itself_gets_its_tools_and_no_sandbox(
     assert agent._argv(tree, True)[-1] == "acp" and len(agent._argv(tree, True)) == 2
     assert agent._may(own, tree, True, False) is True
     assert agent._servers()[0]["name"] == "codenib"
+
+
+@pytest.mark.parametrize("before", ["", "Looked at {it}.\n\n", '{"draft": 1}\n'])
+def test_a_result_is_read_whole_and_not_an_object_inside_it(before):
+    from codenib.annotations.agents import _structured
+
+    result = {"results": [{"annotation": "A", "answer": "yes", "on": {"line": 3}}]}
+    said = f"{before}```json\n{json.dumps(result, indent=1)}\n```"
+    assert _structured(said) == result
