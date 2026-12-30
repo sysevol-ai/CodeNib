@@ -50,13 +50,16 @@ The person watches each step in the app, and picks the version to keep.
 
 3. Edit the kernel, one idea at a time, then
    {me} try "What you changed" "Why it should help, from what was measured"
-   Checks the answer on new data, then takes turns with the code before. It
-   says what the change saves and what it moved. Let that choose the next idea.
+   Checks the answer on new data, then takes turns with the code before and
+   with the best version so far. It says what the change saves, whether it
+   beats the best, and what it moved. Let that choose the next idea.
    {me} use N   puts version N back in the worktree; 0 is the code before.
 
-4. Stop when the ideas run out or little is left above the least time. End on
-   the best version ({me} use N), and tell the person in a few sentences what
-   held the kernel up, what worked, what did not, and what is left.
+4. A first gain is seldom the last: look at the lines that lead now, and go on
+   from the best version. Stop after two ideas in a row that do not beat it, or
+   when little is left above the least time. End on the best version
+   ({me} use N), and tell the person in a few sentences what held the kernel
+   up, what worked, what did not, and what is left.
 
 Do not time anything yourself, and do not run this from a script.
 """

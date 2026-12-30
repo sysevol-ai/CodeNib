@@ -15,6 +15,7 @@ says "add <CODE>" edits ``shop/pricing.py``; anything else is answered.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import threading
@@ -216,6 +217,57 @@ def hand_out(emit, pause, pricing, allowed):
     ]
     came("sub-1", told, tool_use_result={"status": "completed", "content": told})
     came("sub-2", "The notes agree with the code.")
+
+
+KERNEL = """\
+void scale(const float *x, float *y, int n) {
+  for (int i = 0; i < n; i++) {
+    float v = 0;
+    for (int k = 0; k < 48; k++) v += x[i] * 0.125f;
+    y[i] = v;
+  }
+}
+"""
+
+
+def make_faster(say, tool, came):
+    """A kernel, what holds it up, a wrong version and a faster one: CodeNib
+    measures them all, as it does for a real agent."""
+
+    cli = Path(__file__).resolve().parents[3] / "codenib" / "tune" / "cli.py"
+    source, launch = Path("fast/scale.c"), Path(".codenib/scale.json")
+    for path in (source, launch):
+        path.parent.mkdir(exist_ok=True)
+    source.write_text(KERNEL)
+    data = {"type": "float", "count": "n"}
+    given = {
+        "function": "scale",
+        "file": str(source),
+        "sizes": {"n": 400000},
+        "also": [{"n": 7}],
+        "args": [
+            {"name": "x", **data, "fill": {"uniform": [-1, 1]}},
+            {"name": "y", **data, "role": "out"},
+            {"name": "n", "type": "int", "value": "n"},
+        ],
+        "flags": ["-O2", "-ffp-contract=off"],
+        "tolerance": {"relative": 1e-4, "absolute": 1e-6},
+    }
+    launch.write_text(json.dumps(given))
+
+    def me(*words):
+        said = shlex.join(["tune", *words])
+        say(tool("Bash", command=said))
+        argv = [sys.executable, "-I", str(cli), *words]
+        done = subprocess.run(argv, capture_output=True, text=True, check=False)
+        came("Bash", done.stdout, {"stdout": done.stdout, "stderr": done.stderr})
+
+    me("start", str(launch))
+    source.write_text(KERNEL.replace("k++", "k += 6"))
+    me("try", "Skip five additions of six", "The loop adds the same number 48 times")
+    source.write_text(KERNEL.replace("k++", "k += 6").replace("0.125f", "0.75f"))
+    me("try", "Add six at once", "The same sum in 8 additions instead of 48")
+    return "`scale` adds six at once now, in `fast/scale.c:4`."
 
 
 def main() -> int:
@@ -503,7 +555,9 @@ def main() -> int:
             )
         time.sleep(pause)
         think(pause * 4)
-    if code and os.environ.get("CODENIB_TASK_EDIT") == "1":
+    if "kernel faster" in prompt:
+        answer = make_faster(say, tool, came)
+    elif code and os.environ.get("CODENIB_TASK_EDIT") == "1":
         name = code.group(1).upper()
         body = pricing.read_text()
         rule = '    if code == "NAME":\n        return total * 0.9\n'.replace(

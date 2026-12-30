@@ -60,9 +60,9 @@
   width: 100%;
   height: 30px;
   display: grid;
-  grid-template-columns: 14px minmax(0, 5fr) minmax(0, 6fr) 64px 60px;
+  grid-template-columns: 14px 16px minmax(0, 6fr) minmax(0, 5fr) 60px 56px;
   align-items: center;
-  column-gap: 10px;
+  column-gap: 8px;
   padding: 0 8px 0 6px;
   text-align: left;
   color: var(--ink-2);
@@ -90,6 +90,12 @@
   border-radius: 50%;
 }
 
+.vs-id {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
 .vs-title {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -111,7 +117,8 @@
   color: var(--muted-ink);
 }
 
-.vs-row[data-verdict="faster"] .vs-saved {
+/* Green for the ones that were a step ahead of the best until then. */
+.vs-row[data-verdict="faster"]:not([data-over="same"], [data-over="slower"]) .vs-saved {
   color: var(--ok);
 }
 
@@ -213,7 +220,7 @@
   min-width: 0;
   height: 26px;
   display: grid;
-  grid-template-columns: 40px 32px minmax(0, 1fr);
+  grid-template-columns: 40px 48px 32px minmax(0, 1fr);
   align-items: center;
   column-gap: 10px;
   text-align: left;
@@ -223,6 +230,26 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
+}
+
+.vs-part {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+.vs-part > i {
+  flex-basis: 0;
+  background: var(--ink-2);
+}
+
+.vs-part > .is-waiting {
+  background: var(--line-strong);
+}
+
+.vs-part > .is-rest {
+  background: none;
 }
 
 .vs-n,

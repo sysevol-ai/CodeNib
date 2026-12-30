@@ -17,6 +17,7 @@ from __future__ import annotations
 import ctypes
 import importlib.util
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -87,9 +88,12 @@ class Failed(RuntimeError):
 class Kernel:
     def __init__(self, order: Dict[str, Any], near: bool = False) -> None:
         self.order, self.data = order, order["data"]
+        if order.get("samples"):  # a GPU's kernels are noted as they load
+            os.environ["CN_SAMPLES"] = "1"
         self.lib = lib = ctypes.CDLL(order["library"])
         lib.cn_run.restype = lib.cn_touch.restype = ctypes.c_double
         lib.cn_chip.restype = lib.cn_error.restype = ctypes.c_char_p
+        lib.cn_places.restype = ctypes.c_char_p
         sizes = list(order["sizes"].values())
         self.bytes = [
             _at(a["count"], order["sizes"]) * np.dtype(a["dtype"]).itemsize
@@ -110,10 +114,14 @@ class Kernel:
 
     def put(self, given: List[Any]) -> None:
         for i, (arg, values) in enumerate(zip(self.data, given, strict=True)):
+            bad = 0
             if values is not None:
-                self.lib.cn_put(i, values.ctypes.data_as(ctypes.c_void_p))
+                bad = self.lib.cn_put(i, values.ctypes.data_as(ctypes.c_void_p))
             elif arg["role"] == "out":
-                self.lib.cn_fill(i, 0x7F if arg["dtype"].startswith("float") else 0xA5)
+                byte = 0x7F if arg["dtype"].startswith("float") else 0xA5
+                bad = self.lib.cn_fill(i, byte)
+            if bad:
+                raise Failed(self.lib.cn_error().decode(errors="replace"))
 
     def run(self) -> float:
         ms = self.lib.cn_run()
@@ -194,6 +202,7 @@ def work(order: Dict[str, Any]) -> Dict[str, Any]:
     if order.get("samples"):
         done["frames"] = samples(kernel, sets[0], order["samples"])
         done["base"] = base_of(order["library"], kernel.lib.cn_run)
+        done["places"] = kernel.lib.cn_places().decode(errors="replace")
     return done
 
 

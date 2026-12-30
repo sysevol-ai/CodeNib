@@ -38,6 +38,7 @@ static int fail(const char *what) {
 }
 const char *cn_error(void) { return said; }
 int cn_can_near(void) { return 1; }
+const char *cn_places(void) { return ""; }
 
 static double now(void) {
   struct timespec t;

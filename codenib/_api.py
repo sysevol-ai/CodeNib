@@ -23,7 +23,8 @@ from __future__ import annotations
 #: agent tries to reach the model again, and a drop mended at once is no step.
 #: 5: comments on the lines of a change, kept with the notes
 #: (``kind: comment``) and answered one by one. 6: the GPU kernels a change is
-#: compiled into (tasks/{id}/kernels).
-API_LEVEL = 6
+#: compiled into (tasks/{id}/kernels). 7: the versions of a kernel measured in
+#: a thread, and keeping one (tasks/{id}/versions/{version}/keep).
+API_LEVEL = 7
 
 __all__ = ["API_LEVEL"]

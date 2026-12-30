@@ -255,6 +255,32 @@ changed, the code elsewhere that uses the functions it edited, the docs about
 that code, and your notes on it. In the files below, a mark shows what the
 agent has read or changed, and where it is now.
 
+### Make a kernel faster
+
+In a project with C, C++, CUDA or Metal code, ask for a function to be made
+faster: *Make `cdist_euclidean` faster; we call it with 1,000 by 1,000 points.*
+The conversation then ends in a sheet that fills as the work goes on.
+
+- **Why it is slow.** Before anything is changed, CodeNib runs the kernel and
+  shows how much of its time is computing and how much is waiting for memory,
+  the lines that take it, and the least it could take: moving its data once,
+  with nothing computed.
+- **Each version.** The agent tries one idea at a time. A bar on the same scale
+  shows what each one takes, with the share it saves. A version whose answer
+  is off is marked wrong and not timed.
+- **Your turn.** The arrow beside a line puts that line in your message, so
+  that you can say what to try there. **Keep** makes a version the change; it
+  is measured once more first. **Go back** returns to the code before.
+
+CodeNib does the measuring, not the agent. The old and the new code take turns
+on data neither has seen, and a gain counts only when it shows in nearly every
+turn. What counts as the right answer is fixed before the first version.
+
+The numbers hold for the machine the project is on, and for the sizes named
+above the sheet. C and C++ need a compiler there, CUDA needs `nvcc` and a GPU,
+and Metal a Mac. The split into computing and waiting is not measured on Metal,
+and the time by line is measured for C and C++ only.
+
 In a project with GPU kernels (CUDA or Metal), a finished change also says which
 kernels it ends up in. One function in a shared header can be built into
 several, and a change that speeds up one may slow down another, so this is the

@@ -33,6 +33,9 @@ int cn_can_near(void);
 int cn_sample(int on);
 /* Up to `most` frames, `depth` to a sample, 0 where there are fewer. */
 int cn_samples(void **frames, int most, int depth);
+/* Where a chip names the lines itself: "samples waiting line file\n" for
+ * each, `waiting` of them for memory. "" where it gives frames. */
+const char *cn_places(void);
 
 #ifdef __cplusplus
 }

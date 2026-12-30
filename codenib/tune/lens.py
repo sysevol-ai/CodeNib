@@ -9,7 +9,9 @@
   spends waiting for data.
 - **Least time.** Reading every input and writing every output once, on this
   chip, with nothing computed. A version cannot do much better than that.
-- **By line.** A thousand times a second, which line it is on.
+- **By line.** A thousand times a second, which line it is on: once as it is,
+  once with its data close by. NVIDIA's GPUs tell themselves which instruction
+  each of their cores is on, and what it waits for.
 
 Nothing here is read off the code or taken from a data sheet.
 """
@@ -32,6 +34,9 @@ from .launch import Launch
 
 #: Under it, a share of the time is not told from none.
 LEAST_SHARE = 0.02
+#: Under it, no second look is taken for which line waits.
+LEAST_WAITING = 0.05
+LOOKS = 3
 
 
 @dataclass
@@ -42,9 +47,9 @@ class Sight:
     near: Optional[float] = None
     #: Moving its data once and nothing else.
     least: Optional[float] = None
-    #: ``{"path", "line", "share"}``, the greatest share first.
+    #: ``{"path", "line", "share", "waiting"}``, the greatest share first;
+    #: ``waiting`` is the part of the share that waits for memory.
     lines: List[Dict[str, Any]] = field(default_factory=list)
-    samples: int = 0
 
     @property
     def waiting(self) -> Optional[float]:
@@ -115,6 +120,29 @@ def _placed(text: str, asked: Sequence[int], tree: Path) -> Dict[int, Place]:
     return found
 
 
+def _spent(
+    looked: Dict[str, Any], library: Path, tree: Path
+) -> Tuple[Counter, Counter, int]:
+    """How many samples each line has, how many of them wait for memory where
+    the chip says so, and how many there are in all."""
+
+    counted: Counter = Counter()
+    waits: Counter = Counter()
+    for row in (looked.get("places") or "").splitlines():
+        n, waiting, line, name = row.split(" ", 3)
+        path = Path(os.path.normpath(name))
+        inside = path.is_relative_to(tree.resolve()) and int(line)
+        at = (
+            (path.relative_to(tree.resolve()).as_posix(), int(line)) if inside else None
+        )
+        counted[at] += int(n)
+        waits[at] += int(waiting)
+    frames = looked.get("frames") or []
+    if frames:
+        counted.update(_lines(library, frames, looked["base"], tree))
+    return counted, waits, sum(counted.values())
+
+
 def see(launch: Launch, root: Path, library: Path, tree: Path) -> Sight:
     """Look at one version, built from ``tree``."""
 
@@ -122,27 +150,41 @@ def see(launch: Launch, root: Path, library: Path, tree: Path) -> Sight:
         seed = secrets.randbits(48)
         return start(order(launch, root, library, seed=seed, **more))
 
-    far = [run(touch=True), run(touch=True)]
-    ms = statistics.median(t for r in far for t in r["ms"])
-    least = statistics.median(t for r in far for t in r.get("touch", [])) or None
-    near: Optional[float] = None
-    try:
-        close = [run(near=True), run(near=True)]
-        near = statistics.median(t for r in close for t in r["ms"])
-    except RunError:
-        pass  # this chip, or this much data, cannot be asked that way
+    # One after the other, so that a busy moment falls on both; the turn in
+    # the middle is the one believed.
+    far, shares = [], []
+    for _ in range(LOOKS):
+        far.append(run(touch=True))
+        try:
+            close = statistics.median(run(near=True)["ms"])
+        except RunError:
+            continue  # this chip, or this much data, cannot be asked that way
+        shares.append(close / statistics.median(far[-1]["ms"]))
+    ms = statistics.median(statistics.median(r["ms"]) for r in far)
+    least = min(statistics.median(r["touch"]) for r in far)
+    near = statistics.median(shares) * ms if shares else None
     sight = Sight(far[0]["chip"], ms, near, least)
-    looked = run(samples=max(400.0, min(4000.0, ms * 20)))
-    frames = looked.get("frames") or []
-    if frames:
-        on = _lines(library, frames, looked["base"], tree)
-        sight.samples = len(on)
-        counted = Counter(n for n in on if n)
-        sight.lines = [
-            {"path": p[0], "line": p[1], "share": round(c / len(on), 3)}
-            for p, c in counted.most_common()
-            if c / len(on) >= LEAST_SHARE
-        ]
+    long = max(400.0, min(4000.0, ms * 20))
+    counted, waits, every = _spent(run(samples=long), library, tree)
+    if not every:
+        return sight
+    share = {at: n / every for at, n in counted.items()}
+    waiting = {at: n / every for at, n in waits.items()}
+    if not waits and sight.waiting is not None:
+        # With its data close by, a line keeps the time it computes for.
+        waiting = dict.fromkeys(share, 0.0)
+        if near and sight.waiting >= LEAST_WAITING:
+            close, _, all_close = _spent(run(near=True, samples=long), library, tree)
+            for at in share if all_close else ():
+                left = close.get(at, 0) / all_close * near / ms
+                waiting[at] = max(0.0, share[at] - left)
+    for at, part in sorted(share.items(), key=lambda x: -x[1]):
+        if at and part >= LEAST_SHARE:
+            row: Dict[str, Any] = {"path": at[0], "line": at[1]}
+            row["share"] = round(part, 3)
+            if at in waiting:
+                row["waiting"] = round(min(part, waiting[at]), 3)
+            sight.lines.append(row)
     return sight
 
 
@@ -163,6 +205,11 @@ def by_line(sight: Sight, tree: Path, most: int) -> List[str]:
 
     return [
         f"  {row['share']:>4.0%}  {row['path']}:{row['line']}  {row['text'][:90]}"
+        + (
+            f"  ({row['waiting'] / row['share']:.0%} of it waiting for memory)"
+            if row.get("waiting", 0) >= LEAST_SHARE
+            else ""
+        )
         for row in texts(sight, tree)[:most]
     ]
 

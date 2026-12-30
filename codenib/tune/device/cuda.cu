@@ -8,6 +8,7 @@
 #include <cuda_runtime.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 extern "C" void cn_call(void **buffers, const long *sizes);
@@ -31,7 +32,6 @@ static int bad(CUresult e, const char *what) {
 }
 extern "C" const char *cn_error(void) { return said; }
 extern "C" int cn_can_near(void) { return 1; }
-extern "C" int cn_sample(int) { return -1; }
 extern "C" int cn_samples(void **, int, int) { return 0; }
 extern "C" const char *cn_chip(void) {
   static cudaDeviceProp p;
@@ -62,8 +62,131 @@ static int near_pages(void **out, size_t bytes) {
   return 0;
 }
 
+#ifdef CN_CUPTI
+/* The GPU notes, every few thousand cycles, which instruction each of its
+ * cores stands on, and why it does not go on. */
+#include <cupti.h>
+#include <cupti_pcsampling.h>
+
+enum { MOST_CUBINS = 16, MOST_PCS = 16384, MOST_WHYS = 256, NAME = 128 };
+static struct { uint64_t crc; size_t size; void *bytes; } cubin[MOST_CUBINS];
+static int cubins;
+static char why[MOST_WHYS][NAME];
+static uint32_t whys[MOST_WHYS];
+static size_t reasons;
+static CUpti_PCSamplingData found;
+static char *places;
+
+static int bad(CUptiResult e, const char *what) {
+  const char *words = "";
+  if (e != CUPTI_SUCCESS) cuptiGetResultString(e, &words), snprintf(said, sizeof said, "%s: %s", what, words);
+  return e != CUPTI_SUCCESS;
+}
+static void CUPTIAPI on_module(void *, CUpti_CallbackDomain, CUpti_CallbackId id, const CUpti_CallbackData *data) {
+  if (id != CUPTI_CBID_RESOURCE_MODULE_LOADED || cubins == MOST_CUBINS) return;
+  const CUpti_ResourceData *r = (const CUpti_ResourceData *)data;
+  const CUpti_ModuleResourceData *m = (const CUpti_ModuleResourceData *)r->resourceDescriptor;
+  void *bytes = malloc(m->cubinSize);
+  memcpy(bytes, m->pCubin, m->cubinSize);
+  CUpti_GetCubinCrcParams p = {CUpti_GetCubinCrcParamsSize};
+  p.cubin = bytes, p.cubinSize = m->cubinSize;
+  if (cuptiGetCubinCrc(&p) != CUPTI_SUCCESS) return free(bytes);
+  cubin[cubins].crc = p.cubinCrc, cubin[cubins].size = m->cubinSize, cubin[cubins++].bytes = bytes;
+}
+/* The kernels are noted as they are loaded, so this comes before any runs. */
+static int watch(void) {
+  CUpti_SubscriberHandle me;
+  return bad(cuptiSubscribe(&me, (CUpti_CallbackFunc)on_module, NULL), "sampling") ||
+         bad(cuptiEnableCallback(1, me, CUPTI_CB_DOMAIN_RESOURCE, CUPTI_CBID_RESOURCE_MODULE_LOADED), "sampling");
+}
+static int start_sampling(CUcontext ctx) {
+  CUpti_PCSamplingEnableParams on = {CUpti_PCSamplingEnableParamsSize, NULL, ctx};
+  if (bad(cuptiPCSamplingEnable(&on), "sampling")) return -1;
+  CUpti_PCSamplingGetNumStallReasonsParams many = {CUpti_PCSamplingGetNumStallReasonsParamsSize, NULL, ctx, &reasons};
+  if (bad(cuptiPCSamplingGetNumStallReasons(&many), "sampling") || reasons > MOST_WHYS) return -1;
+  char *names[MOST_WHYS];
+  for (size_t k = 0; k < reasons; k++) names[k] = why[k];
+  CUpti_PCSamplingGetStallReasonsParams each = {CUpti_PCSamplingGetStallReasonsParamsSize, NULL, ctx, reasons, whys, names};
+  if (bad(cuptiPCSamplingGetStallReasons(&each), "sampling")) return -1;
+  memset(&found, 0, sizeof found);
+  found.size = sizeof found, found.collectNumPcs = MOST_PCS;
+  found.pPcData = (CUpti_PCSamplingPCData *)calloc(MOST_PCS, sizeof *found.pPcData);
+  for (size_t k = 0; k < MOST_PCS; k++) {
+    found.pPcData[k].size = sizeof *found.pPcData;
+    found.pPcData[k].stallReason = (CUpti_PCSamplingStallReason *)calloc(reasons, sizeof(CUpti_PCSamplingStallReason));
+  }
+  CUpti_PCSamplingConfigurationInfo set[4];
+  memset(set, 0, sizeof set);
+  set[0].attributeType = CUPTI_PC_SAMPLING_CONFIGURATION_ATTR_TYPE_STALL_REASON;
+  set[0].attributeData.stallReasonData.stallReasonCount = reasons;
+  set[0].attributeData.stallReasonData.pStallReasonIndex = whys;
+  set[1].attributeType = CUPTI_PC_SAMPLING_CONFIGURATION_ATTR_TYPE_SAMPLING_DATA_BUFFER;
+  set[1].attributeData.samplingDataBufferData.samplingDataBuffer = &found;
+  set[2].attributeType = CUPTI_PC_SAMPLING_CONFIGURATION_ATTR_TYPE_COLLECTION_MODE;
+  set[2].attributeData.collectionModeData.collectionMode = CUPTI_PC_SAMPLING_COLLECTION_MODE_CONTINUOUS;
+  set[3].attributeType = CUPTI_PC_SAMPLING_CONFIGURATION_ATTR_TYPE_SAMPLING_PERIOD;
+  set[3].attributeData.samplingPeriodData.samplingPeriod = 13; /* 2^13 cycles */
+  CUpti_PCSamplingConfigurationInfoParams all = {CUpti_PCSamplingConfigurationInfoParamsSize, NULL, ctx, 4, set};
+  return bad(cuptiPCSamplingSetConfigurationAttribute(&all), "sampling") ? -1 : 0;
+}
+/* These wait for the GPU's memory; the others for the arithmetic, for each
+ * other, or for what stands on the chip. */
+static int for_memory(uint32_t index) {
+  static const char *const waits[] = {"long_scoreboard", "lsu_throttle", "tex_throttle", "membar", "imc_miss"};
+  for (size_t k = 0; k < reasons; k++)
+    if (whys[k] == index)
+      for (const char *w : waits)
+        if (strstr(why[k], w)) return 1;
+  return 0;
+}
+static int end_sampling(CUcontext ctx) {
+  CUpti_PCSamplingDisableParams off = {CUpti_PCSamplingDisableParamsSize, NULL, ctx};
+  if (bad(cudaDeviceSynchronize(), "GPU") || bad(cuptiPCSamplingDisable(&off), "sampling")) return -1;
+  size_t room = 1;
+  FILE *out = open_memstream(&places, &room);
+  for (size_t k = 0; k < found.totalNumPcs && k < MOST_PCS; k++) {
+    const CUpti_PCSamplingPCData *pc = &found.pPcData[k];
+    unsigned long samples = 0, waiting = 0;
+    for (size_t j = 0; j < pc->stallReasonCount; j++) {
+      const CUpti_PCSamplingStallReason *r = &pc->stallReason[j];
+      /* "not_issued" counts a part of the others a second time. */
+      const char *name = "";
+      for (size_t i = 0; i < reasons; i++)
+        if (whys[i] == r->pcSamplingStallReasonIndex) name = why[i];
+      if (strstr(name, "not_issued")) continue;
+      samples += r->samples;
+      if (for_memory(r->pcSamplingStallReasonIndex)) waiting += r->samples;
+    }
+    for (int c = 0; samples && c < cubins; c++) {
+      if (cubin[c].crc != pc->cubinCrc) continue;
+      CUpti_GetSassToSourceCorrelationParams p = {CUpti_GetSassToSourceCorrelationParamsSize};
+      p.cubin = cubin[c].bytes, p.cubinSize = cubin[c].size;
+      p.functionName = pc->functionName, p.pcOffset = pc->pcOffset;
+      if (cuptiGetSassToSourceCorrelation(&p) == CUPTI_SUCCESS && p.fileName)
+        fprintf(out, "%lu %lu %u %s/%s\n", samples, waiting, p.lineNumber, p.dirName ? p.dirName : "", p.fileName);
+      else
+        fprintf(out, "%lu %lu 0 ?\n", samples, waiting);
+      free(p.fileName), free(p.dirName);
+      break;
+    }
+  }
+  return fclose(out);
+}
+extern "C" int cn_sample(int on) {
+  CUcontext ctx;
+  if (bad(cuCtxGetCurrent(&ctx), "GPU")) return -1;
+  return on ? start_sampling(ctx) : end_sampling(ctx);
+}
+extern "C" const char *cn_places(void) { return places ? places : ""; }
+#else
+static int watch(void) { return 0; }
+extern "C" int cn_sample(int) { return -1; }
+extern "C" const char *cn_places(void) { return ""; }
+#endif
+
 extern "C" int cn_open(int n, const size_t *bytes, const unsigned char *near, const long *sizes) {
   if (n > MOST) return snprintf(said, sizeof said, "more than %d buffers", MOST), -1;
+  if (getenv("CN_SAMPLES") && watch()) return -1;
   memcpy(size, sizes, sizeof size);
   if (bad(cudaSetDevice(0), "GPU") || bad(cudaEventCreate(&from), "clock") || bad(cudaEventCreate(&to), "clock")) return -1;
   for (count = 0; count < n; count++) {

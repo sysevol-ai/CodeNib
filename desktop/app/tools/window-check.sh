@@ -1398,6 +1398,24 @@ print(json.dumps([
     {"name": "17b1-rests", "wait": 'textarea[placeholder^="Write here"], textarea[placeholder^="Go ahead"]', "timeout": 60000,
      "expect": "!document.querySelector('textarea[placeholder^=\"Go ahead\"]')"},
     {"name": "17c-there", "click": ".tp-handed >> nth=0", "wait": '.tv-title:has-text("What does HALF do"), .tb-path:has-text("What does HALF do"), .toolbar:has-text("What does HALF do")', "timeout": 15000, "settle": 600},
+    # A kernel is made faster in its thread: the sheet fills as it is measured.
+    {"name": "18-kernel", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 30000, "settle": 600},
+    {"name": "18a-looking", "click": ".start textarea", "type": "Make the scale kernel faster", "press": "Enter", "wait": ".vs", "timeout": 60000, "settle": 50},
+    {"name": "18b-why", "wait": '.vs-row:first-child .vs-bar', "timeout": 60000, "settle": 200,
+     "expect": "/^scale on the /.test(document.querySelector('.vs-head').textContent) && document.querySelector('.vs-input').textContent === 'n 400,000' && /ms$/.test(document.querySelector('.vs-ms').textContent)"},
+    {"name": "18c-tried", "wait": '.vs-row[data-verdict="faster"] .status-mark', "timeout": 90000},
+    {"name": "18d-rests", "wait": 'textarea[placeholder^="Write here"]', "timeout": 60000, "settle": 600,
+     "expect": "((rows) => rows.length === 3 && rows[1].dataset.state === 'wrong' && !rows[1].querySelector('.vs-keep, .vs-bar') && rows[2].getAttribute('aria-current') === 'true' && /^−\\d+%$/.test(rows[2].querySelector('.vs-saved').textContent) && /Its answer is right on new data at 2 sets of sizes/.test(document.querySelector('.vs-why').textContent))([...document.querySelectorAll('.vs-row')])"},
+    {"name": "18e-before", "click": ".vs-row:first-child .vs-pick", "wait": ".vs-held li", "settle": 200},
+    {"name": "18f-line", "click": ".vs-held li:first-child .icon-tool", "settle": 200, "type": "Unroll this one",
+     "expect": "/fast.scale.c:\\d, \\d+% of the time/.test(document.body.textContent) && document.activeElement.value === 'Unroll this one'"},
+    # Back to the code before, and to the fast one again, measured once more.
+    {"name": "18g-back", "click": ".vs-row:first-child .vs-keep", "wait": ".vs-row:first-child .status-mark", "timeout": 30000, "settle": 600,
+     "expect": "!document.querySelector('.vs-row:last-child .status-mark')"},
+    {"name": "18h-kept", "click": ".vs-row:last-child .vs-keep", "wait": ".vs-why >> text=Measured again as you kept it", "timeout": 60000, "settle": 600,
+     "expect": "!!document.querySelector('.vs-row:last-child .status-mark')"},
+    {"name": "18i-change", "click": ".vs-why button", "wait": ".review-page .vs", "timeout": 30000, "settle": 800,
+     "expect": "document.querySelectorAll('.review-page .vs-row').length === 3 && !!document.querySelector('.review-page .diff')"},
 ]))
 PY
 STEPS="$(cat "$WORK/steps.json")"

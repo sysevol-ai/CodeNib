@@ -24,6 +24,7 @@ static id<MTLDevice> gpu;
 static id<MTLCommandQueue> queue;
 static id<MTLComputePipelineState> kernel, reads, writes;
 static id<MTLBuffer> data[MOST], warm, seen;
+static id<MTLHeap> piece; /* what the near buffers all stand on */
 static size_t length[MOST];
 static long size[MOST];
 static int count;
@@ -35,9 +36,13 @@ static int fail(NSString *what, NSError *why) {
   return -1;
 }
 const char *cn_error(void) { return said; }
-int cn_can_near(void) { return 0; }
+int cn_can_near(void) {
+  if (@available(macOS 26.0, *)) return 1;
+  return 0;
+}
 int cn_sample(int on) { return (void)on, -1; }
 int cn_samples(void **f, int m, int d) { return (void)f, (void)m, (void)d, 0; }
+const char *cn_places(void) { return ""; }
 const char *cn_chip(void) { return gpu.name.UTF8String; }
 
 static id<MTLComputePipelineState> pipeline(NSString *text, NSString *name) {
@@ -49,6 +54,37 @@ static id<MTLComputePipelineState> pipeline(NSString *text, NSString *name) {
   id<MTLComputePipelineState> made = [gpu newComputePipelineStateWithFunction:one error:&why];
   if (!made) fail(@"it cannot run", why);
   return made;
+}
+
+/* One 256 KB page of the GPU's memory, seen again and again over the whole
+ * length: it stays in the GPU's cache however much is read. */
+static id<MTLBuffer> near_pages(size_t bytes) API_AVAILABLE(macos(26.0)) {
+  enum { PAGE = 256 << 10 };
+  if (!piece) {
+    MTLHeapDescriptor *d = [MTLHeapDescriptor new];
+    d.type = MTLHeapTypePlacement;
+    d.size = PAGE;
+    d.storageMode = MTLStorageModePrivate;
+    d.maxCompatiblePlacementSparsePageSize = MTLSparsePageSize256;
+    if (!(piece = [gpu newHeapWithDescriptor:d])) return nil;
+  }
+  size_t pages = (bytes + PAGE - 1) / PAGE;
+  id<MTLBuffer> all = [gpu newBufferWithLength:pages * PAGE
+                                       options:MTLResourceStorageModePrivate
+                       placementSparsePageSize:MTLSparsePageSize256];
+  id<MTL4CommandQueue> maps = [gpu newMTL4CommandQueue];
+  id<MTLSharedEvent> mapped = [gpu newSharedEvent];
+  if (!all || !maps || !mapped) return nil;
+  NSMutableData *room = [NSMutableData dataWithLength:pages * sizeof(MTL4UpdateSparseBufferMappingOperation)];
+  MTL4UpdateSparseBufferMappingOperation *each = room.mutableBytes;
+  for (size_t k = 0; k < pages; k++) {
+    each[k].mode = MTLSparseTextureMappingModeMap;
+    each[k].bufferRange = NSMakeRange(k, 1);
+    each[k].heapOffset = 0;
+  }
+  [maps updateBufferMappings:all heap:piece operations:each count:pages];
+  [maps signalEvent:mapped value:1];
+  return [mapped waitUntilSignaledValue:1 timeoutMS:10000] ? all : nil;
 }
 
 static NSString *const MOVES =
@@ -63,8 +99,6 @@ static NSString *const MOVES =
 int cn_open(int n, const size_t *bytes, const unsigned char *near, const long *sizes) {
   @autoreleasepool {
     if (n > MOST) return fail(@"too many buffers", nil);
-    for (int i = 0; i < n; i++)
-      if (near[i]) return fail(@"not on this chip", nil);
     memcpy(size, sizes, sizeof size);
     gpu = MTLCreateSystemDefaultDevice();
     if (!gpu) return fail(@"this Mac offers no GPU", nil);
@@ -86,7 +120,11 @@ int cn_open(int n, const size_t *bytes, const unsigned char *near, const long *s
                                              (unsigned long)kernel.maxTotalThreadsPerThreadgroup], nil);
     for (count = 0; count < n; count++) {
       length[count] = bytes[count];
-      data[count] = [gpu newBufferWithLength:bytes[count] options:MTLResourceStorageModeShared];
+      if (near[count]) {
+        if (@available(macOS 26.0, *)) data[count] = near_pages(bytes[count]);
+      } else {
+        data[count] = [gpu newBufferWithLength:bytes[count] options:MTLResourceStorageModeShared];
+      }
       if (!data[count]) return fail(@"no memory for a buffer", nil);
     }
     seen = [gpu newBufferWithLength:4 options:MTLResourceStorageModeShared];
@@ -94,9 +132,31 @@ int cn_open(int n, const size_t *bytes, const unsigned char *near, const long *s
     return 0;
   }
 }
-int cn_put(int i, const void *from) { return memcpy(data[i].contents, from, length[i]), 0; }
-int cn_get(int i, void *to) { return memcpy(to, data[i].contents, length[i]), 0; }
-int cn_fill(int i, int byte) { return memset(data[i].contents, byte, length[i]), 0; }
+/* The near buffers are the GPU's alone: what goes in is copied there. */
+static int through(int i, void (^with)(void *)) {
+  if (data[i].contents) return with(data[i].contents), 0;
+  @autoreleasepool {
+    id<MTLBuffer> way = [gpu newBufferWithLength:length[i] options:MTLResourceStorageModeShared];
+    if (!way) return fail(@"no memory for a buffer", nil);
+    with(way.contents);
+    id<MTLCommandBuffer> c = [queue commandBuffer];
+    id<MTLBlitCommandEncoder> e = [c blitCommandEncoder];
+    /* Every page is the same one: the last to be written stands. */
+    size_t page = 256 << 10, last = (length[i] - 1) / page * page;
+    for (size_t at = last > page ? last - page : 0; at < length[i]; at += page)
+      [e copyFromBuffer:way sourceOffset:at toBuffer:data[i] destinationOffset:at size:MIN(page, length[i] - at)];
+    [e endEncoding];
+    [c commit];
+    [c waitUntilCompleted];
+    return c.error ? fail(@"copy", c.error) : 0;
+  }
+}
+int cn_put(int i, const void *from) { return through(i, ^(void *to) { memcpy(to, from, length[i]); }); }
+int cn_get(int i, void *to) {
+  if (!data[i].contents) return fail(@"nothing to read there", nil);
+  return memcpy(to, data[i].contents, length[i]), 0;
+}
+int cn_fill(int i, int byte) { return through(i, ^(void *to) { memset(to, byte, length[i]); }); }
 
 static void move(id<MTLComputeCommandEncoder> e, id<MTLComputePipelineState> p, id<MTLBuffer> b) {
   [e setComputePipelineState:p];
@@ -127,6 +187,7 @@ double cn_run(void) {
     id<MTLCommandBuffer> c = [queue commandBuffer];
     id<MTLComputeCommandEncoder> e = [c computeCommandEncoder];
     [e setComputePipelineState:kernel];
+    if (piece) [e useHeap:piece];
     int next = 0;
     for (int i = 0; i < cn_arguments; i++) {
       unsigned char plain[16];

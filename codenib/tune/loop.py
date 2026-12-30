@@ -151,6 +151,7 @@ class Tune:
                 "before": {asked.chip: _seen(sight, tree)},
                 "versions": [],
                 "now": "",
+                "best": "",
             }
         )
         return lens.words(sight, tree)
@@ -223,7 +224,7 @@ class Tune:
         )
         self._save({**trials, "versions": versions, "now": str(number)})
         verdict = self._measure(asked, root, str(number), library)
-        words = _verdict_words(number, verdict)
+        words = _verdict_words(number, verdict, str(trials.get("best") or ""))
         if verdict.state == "wrong":
             return words
         try:
@@ -240,9 +241,16 @@ class Tune:
             self._set(version, asked.chip, turns=[done, of], saved=saved)
 
         before = self.folder / "v0" / "build" / "kernel.so"
-        verdict = judge.judge(asked, root, before, library, turn)
+        best = str(self.trials.get("best") or "")
+        rival = self.folder / f"v{best}" / "build" / "kernel.so" if best else None
+        verdict = judge.judge(asked, root, before, library, turn, rival)
         result = _result(verdict)
         trials = self.trials
+        if verdict.over:
+            result["over"] = {"id": best, **_result(verdict.over)}
+        if verdict.state == "faster":
+            if not verdict.over or verdict.over.state == "faster":
+                trials["best"] = version
         for v in trials["versions"]:
             if v["id"] == version:
                 v["on"][asked.chip] = result
@@ -323,8 +331,8 @@ class Tune:
         for v in trials["versions"]:
             for result in v["on"].values():
                 if result.get("state") == "measuring":
-                    result.update(state="none", note="Stopped", saved=None)
-                    result.pop("saved")
+                    result.update(state="none", note="Stopped")
+                    result.pop("saved", None)
         folder = self.folder / "now"
         shutil.rmtree(folder, ignore_errors=True)
         try:
@@ -415,7 +423,7 @@ def _result(verdict: judge.Verdict) -> Dict[str, Any]:
     }
 
 
-def _verdict_words(number: int, verdict: judge.Verdict) -> str:
+def _verdict_words(number: int, verdict: judge.Verdict, best: str) -> str:
     if verdict.state == "wrong":
         return f"Version {number} is wrong, so it was not timed: {verdict.note}"
     says = {
@@ -424,11 +432,19 @@ def _verdict_words(number: int, verdict: judge.Verdict) -> str:
         "same": f"is not shown to be faster ({verdict.saved:+.1%} saved)",
     }[verdict.state]
     low, high = verdict.range
+    over = ""
+    if verdict.over:
+        o = verdict.over
+        beats = {"faster": "beats", "same": "is no better than", "slower": "loses to"}
+        over = (
+            f"\nIt {beats[o.state]} version {best}, the best so far, which ran "
+            f"beside it: {o.saved:+.1%}, quicker in {o.won} of {o.turns} turns."
+        )
     return (
         f"Version {number} {says}, {verdict.before:.4g} -> {verdict.after:.4g} ms; "
         f"between {low:.1%} and {high:.1%}, quicker in {verdict.won} of "
         f"{verdict.turns} turns. Its answer is right on new data "
-        f"at {verdict.checked} set{'s' if verdict.checked > 1 else ''} of sizes."
+        f"at {verdict.checked} set{'s' if verdict.checked > 1 else ''} of sizes.{over}"
     )
 
 

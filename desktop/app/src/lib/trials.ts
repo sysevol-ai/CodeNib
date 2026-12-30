@@ -9,6 +9,8 @@ export interface Held {
   path: string;
   line: number;
   share: number;
+  /** The part of its share that waits for memory, where that is known. */
+  waiting?: number;
   text: string;
 }
 
@@ -45,6 +47,8 @@ export interface Result extends Seen {
   checked?: number;
   /** What is wrong with its answer, or why it was not run. */
   note?: string;
+  /** The same against the best version there was, which ran beside it. */
+  over?: Pick<Result, "verdict" | "saved" | "won"> & { id: string };
   /** Measured once more as the person kept it. */
   again?: Omit<Result, "again" | "state"> & { state?: Result["state"] };
 }

@@ -156,6 +156,22 @@ def _nvcc() -> str:
     return "nvcc"
 
 
+def _cupti(nvcc: Path) -> List[str]:
+    """What finds the lines a GPU spends its time on, if the toolkit has it."""
+
+    home = nvcc.parent.parent
+    for root in (home / "extras" / "CUPTI", home):
+        if not (root / "include" / "cupti_pcsampling.h").is_file():
+            continue
+        for folder in (root / "lib64", root / "lib", home / "lib64"):
+            for library in sorted(folder.glob("libcupti.so*")):
+                found = ["-DCN_CUPTI", "-I", str(root / "include")]
+                for word in (str(library), "-rpath", str(folder)):
+                    found += ["-Xlinker", word]
+                return found
+    return []
+
+
 def _compile(launch: Launch) -> List[str]:
     """The compiler and the flags that decide what the kernel becomes."""
 
@@ -225,7 +241,14 @@ def build(launch: Launch, root: Path, tree: Path, into: Path) -> Path:
     if launch.chip == "cuda":
         argv = [*_compile(launch), "-lineinfo", *beside, "--compiler-options"]
         argv += ["-fPIC", "-shared", "-g", "-o", str(library), str(source)]
-        _run([*argv, str(DEVICE / "cuda.cu"), *others, "-lcuda"], into)
+        argv += [str(DEVICE / "cuda.cu"), *others, "-lcuda"]
+        sampling = _cupti(Path(shutil.which(argv[0]) or argv[0]).resolve())
+        try:
+            _run([*argv, *sampling], into)
+        except BuildError:
+            if not sampling:
+                raise
+            _run(argv, into)  # and no lines are found, but the rest is
         return library
     if launch.chip == "metal":
         if sys.platform != "darwin":

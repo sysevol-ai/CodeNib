@@ -7,7 +7,8 @@ The two take turns, each time in fresh processes, on data nobody saw before,
 in an order drawn anew. A turn also compares what both wrote. A gain counts
 when it is there in eleven of twelve turns and is 3% or more, or in each of
 eight and is 10% or more. A version that does not look better after six is
-not run further.
+not run further. The best version so far takes part in every turn, so that two
+good versions are told apart by runs side by side and not by their numbers.
 """
 
 from __future__ import annotations
@@ -57,6 +58,8 @@ class Verdict:
     note: str = ""
     checked: int = 0
     pairs: List[Tuple[float, float]] = field(default_factory=list)
+    #: The same against the best version so far, if there was one.
+    over: Optional["Verdict"] = None
 
 
 def order(launch: Launch, root: Path, library: Path, **more: Any) -> Dict[str, Any]:
@@ -186,26 +189,21 @@ def unwritten(launch: Launch, answers: Path) -> str:
 
 
 def _turn(
-    launch: Launch, root: Path, a: Path, b: Path, sizes: Mapping[str, int]
-) -> Tuple[float, float, str]:
-    """Both on the same new data: how long each took, and how b is wrong."""
+    launch: Launch, root: Path, libraries: Sequence[Path], sizes: Mapping[str, int]
+) -> Tuple[List[float], str]:
+    """All on the same new data: how long each took, and how the second is
+    wrong by the first."""
 
     seed = secrets.randbits(48)
     with tempfile.TemporaryDirectory(prefix="codenib-turn-") as folder:
-        files = {a: Path(folder) / "a.npz", b: Path(folder) / "b.npz"}
-        took: Dict[Path, float] = {}
-        for library in random.sample([a, b], 2):
+        took = [0.0] * len(libraries)
+        for i in random.sample(range(len(libraries)), len(libraries)):
+            more = {"out": f"{folder}/{i}.npz", "both": i == 0} if i < 2 else {}
             asked = order(
-                launch,
-                root,
-                library,
-                sizes=dict(sizes),
-                seed=seed,
-                out=str(files[library]),
-                both=library is a,
+                launch, root, libraries[i], sizes=dict(sizes), seed=seed, **more
             )
-            took[library] = statistics.median(start(asked)["ms"])
-        return took[a], took[b], differs(launch, files[a], files[b])
+            took[i] = statistics.median(start(asked)["ms"])
+        return took, differs(launch, Path(folder) / "0.npz", Path(folder) / "1.npz")
 
 
 def spread(pairs: Sequence[Tuple[float, float]]) -> Tuple[float, float, float]:
@@ -219,48 +217,24 @@ def spread(pairs: Sequence[Tuple[float, float]]) -> Tuple[float, float, float]:
     return share(pairs), tries[25], tries[974]
 
 
-def judge(
-    launch: Launch,
-    root: Path,
-    before: Path,
-    after: Path,
-    on_turn: Optional[OnTurn] = None,
-) -> Verdict:
-    """``before`` and ``after`` are libraries of the same launch."""
+def _so_far(pairs: Sequence[Tuple[float, float]]) -> Tuple[int, float, str]:
+    """How often the second was quicker, what it saves, and whether that is
+    ``clear`` by now, ``hopeless``, or not told yet."""
 
-    checked = 0
-    for sizes in launch.also:
-        where = ", ".join(f"{k} {v:,}" for k, v in sizes.items())
-        try:
-            _, _, bad = _turn(launch, root, before, after, sizes)
-        except RunError as exc:
-            return Verdict("wrong", note=f"At {where}, {exc}")
-        if bad:
-            return Verdict("wrong", note=f"At {where}, {bad}")
-        checked += 1
-    pairs: List[Tuple[float, float]] = []
-    while len(pairs) < ALL:
-        try:
-            a, b, bad = _turn(launch, root, before, after, launch.sizes)
-        except RunError as exc:
-            return Verdict("wrong", note=str(exc))
-        if bad:
-            return Verdict("wrong", note=bad)
-        pairs.append((a, b))
-        won = sum(b < a for a, b in pairs)
-        saved = 1 - statistics.median([b / a for a, b in pairs])
-        if on_turn:
-            on_turn(len(pairs), ALL, saved)
-        if len(pairs) >= CLEAR_TURNS and won == len(pairs) and saved >= CLEAR:
-            break
-        # Past six turns only for one that may still pass.
-        if len(pairs) >= FIRST and (won < len(pairs) - (ALL - NEEDED) or saved < WORTH):
-            break
+    n, won = len(pairs), sum(b < a for a, b in pairs)
+    saved = 1 - statistics.median([b / a for a, b in pairs])
+    if n >= CLEAR_TURNS and won == n and saved >= CLEAR:
+        return won, saved, "clear"
+    if n >= FIRST and (won < n - (ALL - NEEDED) or saved < WORTH):
+        return won, saved, "hopeless"
+    return won, saved, ""
+
+
+def _verdict(pairs: List[Tuple[float, float]], checked: int = 0) -> Verdict:
+    won, _, how = _so_far(pairs)
     saved, low, high = spread(pairs)
-    n = len(pairs)
     state = "same"
-    clear = n >= CLEAR_TURNS and won == n and saved >= CLEAR
-    if clear or (n == ALL and won >= NEEDED and saved >= WORTH):
+    if how == "clear" or (not how and len(pairs) == ALL):
         state = "faster"
     elif won <= 1 and saved <= -WORTH:
         state = "slower"
@@ -271,7 +245,52 @@ def judge(
         saved=saved,
         range=(low, high),
         won=won,
-        turns=n,
-        checked=checked + 1,
+        turns=len(pairs),
+        checked=checked,
         pairs=pairs,
     )
+
+
+def judge(
+    launch: Launch,
+    root: Path,
+    before: Path,
+    after: Path,
+    on_turn: Optional[OnTurn] = None,
+    best: Optional[Path] = None,
+) -> Verdict:
+    """``before`` and ``after`` are libraries of the same launch, and so is
+    ``best``, the best version there was."""
+
+    checked = 0
+    for sizes in launch.also:
+        where = ", ".join(f"{k} {v:,}" for k, v in sizes.items())
+        try:
+            _, bad = _turn(launch, root, [before, after], sizes)
+        except RunError as exc:
+            return Verdict("wrong", note=f"At {where}, {exc}")
+        if bad:
+            return Verdict("wrong", note=f"At {where}, {bad}")
+        checked += 1
+    all_of = [before, after, *([best] if best else [])]
+    pairs: List[Tuple[float, float]] = []
+    over: List[Tuple[float, float]] = []
+    while len(pairs) < ALL:
+        try:
+            took, bad = _turn(launch, root, all_of, launch.sizes)
+        except RunError as exc:
+            return Verdict("wrong", note=str(exc))
+        if bad:
+            return Verdict("wrong", note=bad)
+        pairs.append((took[0], took[1]))
+        _, saved, how = _so_far(pairs)
+        if on_turn:
+            on_turn(len(pairs), ALL, saved)
+        if best:
+            over.append((took[2], took[1]))
+        if how == "hopeless" or (how and (not best or _so_far(over)[2])):
+            break
+    verdict = _verdict(pairs, checked + 1)
+    if over:
+        verdict.over = _verdict(over)
+    return verdict

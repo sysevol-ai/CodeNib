@@ -70,12 +70,17 @@ function said(trials: Trials, chip: Chip, id: string): string[] {
     r.verdict === "same"
       ? `No gain that could be told from chance in ${r.won?.[1]} turns.`
       : `It takes ${percent(r.saved)} ${r.saved > 0 ? "less" : "more"} time${wide ? `, ${between},` : ""} and was quicker in ${r.won?.[0]} of ${r.won?.[1]} turns.`;
+  const over = !r.over?.won
+    ? ""
+    : r.over.verdict === "same"
+      ? `Beside version ${r.over.id}, the best until then, it was quicker in ${r.over.won[0]} of ${r.over.won[1]} turns: no real gain.`
+      : `It takes ${percent(r.over.saved ?? 0)} ${(r.over.saved ?? 0) > 0 ? "less" : "more"} than version ${r.over.id}, the best until then.`;
   const right = `Its answer is right on new data${r.checked && r.checked > 1 ? ` at ${r.checked} sets of sizes` : ""}.`;
   const again =
     r.again?.state === "timed" && r.again.saved !== undefined
       ? `Measured again as you kept it: ${percent(r.again.saved)} ${r.again.saved > 0 ? "less" : "more"} time.`
       : "";
-  return [v.why, verdict, elsewhere(trials, chip, v.on), right, again];
+  return [v.why, verdict, over, elsewhere(trials, chip, v.on), right, again];
 }
 
 export function Versions({
@@ -144,10 +149,11 @@ export function Versions({
             keeping === one || again || (one === BEFORE && trials.looking) ? "working" : (MARK[r?.state ?? "none"] ?? (one === now ? "done" : undefined));
           const turns = again ? r?.again?.turns : r?.state === "measuring" ? r.turns : undefined;
           return (
-            <div key={one} className="vs-row" data-state={r?.state ?? "none"} data-verdict={r?.verdict} aria-current={id === one}>
+            <div key={one} className="vs-row" data-state={r?.state ?? "none"} data-verdict={r?.verdict} data-over={r?.over?.verdict} aria-current={id === one}>
               <button type="button" className="vs-pick" aria-pressed={id === one} onClick={() => onPick(one)}>
                 {mark ? <StatusMark status={mark} /> : <i className="vs-idle" />}
-                <span className="vs-title">
+                <span className="vs-id">{one !== BEFORE && one}</span>
+                <span className="vs-title" title={title.replace(/`/g, "")}>
                   <Named text={title} />
                 </span>
                 <span className="vs-lane">
@@ -191,10 +197,15 @@ export function Versions({
       </p>
       {!!seen?.lines?.length && (
         <ol className="vs-held" aria-label="The lines the time goes to">
-          {seen.lines.slice(0, 5).map((h) => (
+          {seen.lines.slice(0, 5).map((h, _, all) => (
             <li key={`${h.path}:${h.line}`}>
               <button type="button" className="vs-line" disabled={!onLine} title={`Open ${h.path}:${h.line}`} onClick={() => onLine?.(h.path, h.line)}>
                 <span className="vs-share">{Math.round(h.share * 100)}%</span>
+                <span className="vs-part" title={h.waiting ? `Waiting for memory ${percent(h.waiting / h.share)} of it` : undefined}>
+                  <i style={{ flexGrow: h.share - (h.waiting ?? 0) }} />
+                  <i className="is-waiting" style={{ flexGrow: h.waiting ?? 0 }} />
+                  <i className="is-rest" style={{ flexGrow: all[0].share - h.share }} />
+                </span>
                 <span className="vs-n">{h.line}</span>
                 <span className="vs-code">
                   <CodeLine text={h.text} lang={h.path} />

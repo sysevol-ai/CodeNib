@@ -13,6 +13,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- Make a kernel faster in a thread (C, C++, CUDA or Metal). CodeNib measures why
+  it is slow, on which lines, and how little it could take; then each version
+  the agent tries, against the code before and with its answer checked. Point at
+  a line to say what to try there, and keep the version you want. See
+  [Make a kernel faster](desktop/README.md#make-a-kernel-faster).
 - *Ask CodeNib* in the Mac app: say what you want done, in which project and by
   whom, and CodeNib starts the threads in your projects, follows them, hands
   work from Claude Code to Codex or back, and reports. It cannot merge a change,
