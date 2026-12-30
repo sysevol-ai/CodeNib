@@ -39,6 +39,7 @@ import { tags as t } from "@lezer/highlight";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { toast } from "sonner";
 import { Kbd } from "@/components/ui/kbd";
+import { languageFor as grammarFor } from "@/lib/highlight";
 import { askAgent, useAgent } from "@/lib/agent";
 import { message } from "@/lib/backend";
 import { draftKey, dropDraft, readDraft, saveDraft } from "@/lib/drafts";
@@ -310,6 +311,8 @@ const TYPEWRITER = "codenib.typewriter";
 /** The language for a file name, loaded only when such a file is edited. */
 async function languageFor(file: string): Promise<LanguageSupport | null> {
   const ext = file.split(".").pop()?.toLowerCase() ?? "";
+  // C, C++ and kernels (CUDA, Metal, OpenCL): the same files as in a diff.
+  if (["c", "cpp"].includes(grammarFor(file))) return (await import("@codemirror/lang-cpp")).cpp();
   switch (ext) {
     case "py":
     case "pyi":
@@ -327,13 +330,6 @@ async function languageFor(file: string): Promise<LanguageSupport | null> {
       return (await import("@codemirror/lang-json")).json();
     case "rs":
       return (await import("@codemirror/lang-rust")).rust();
-    case "c":
-    case "h":
-    case "cc":
-    case "cpp":
-    case "cxx":
-    case "hpp":
-      return (await import("@codemirror/lang-cpp")).cpp();
     case "go":
       return (await import("@codemirror/lang-go")).go();
     case "md":
