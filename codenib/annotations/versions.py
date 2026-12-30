@@ -41,6 +41,8 @@ def keep(repo: Path, task_id: str, version: str, state: Optional[Path] = None) -
     task = tasks.get(task_id)
     if task.status in ("queued", "running"):
         raise AnnotationError("The agent is working: stop it, or wait until it ends")
+    if task.diff.get("accepted") or task.diff.get("rejected"):
+        raise AnnotationError("Part of this change was already applied or discarded")
     task = _awake(repo, task, state)
     worktree = own_worktree(repo, task)
     if worktree is None or not worktree.is_dir():

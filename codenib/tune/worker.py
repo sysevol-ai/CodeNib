@@ -40,7 +40,11 @@ def one(arg: Dict[str, Any], sizes: Dict[str, int], rng: Any, root: str) -> Any:
     if "file" in fill:
         path = Path(root) / str(fill["file"])
         got = np.load(path) if path.suffix == ".npy" else np.fromfile(path, kind)
-        flat = np.ascontiguousarray(got).reshape(-1).view(kind)
+        if not np.can_cast(got.dtype, kind, "same_kind"):
+            raise ValueError(
+                f"{arg['name']}: {fill['file']} holds {got.dtype}, not {kind}"
+            )
+        flat = np.ascontiguousarray(got, kind).reshape(-1)
         if flat.size < count:
             raise ValueError(f"{arg['name']}: {fill['file']} holds {flat.size}")
         return flat[:count].copy()

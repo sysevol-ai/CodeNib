@@ -15,13 +15,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from codenib.annotations import confine, runner, versions
 from codenib.annotations.hunks import all_hunks, parse_patch
 from codenib.annotations.model import AnnotationError
 from codenib.annotations.tasks import TaskStore
-from codenib.tune import build, change, cli, gpu, judge, launch, lens, loop
+from codenib.tune import build, change, cli, gpu, judge, launch, lens, loop, worker
 
 needs_compiler = pytest.mark.skipif(not shutil.which("cc"), reason="needs cc")
 
@@ -418,6 +419,11 @@ def test_a_version_found_wrong_when_measured_again_does_not_go_in(
     with pytest.raises(AnnotationError, match=r"Measured again, it is wrong: y\[3\]"):
         versions.keep(project, tune.id, "1")
     assert source.read_text() == KERNEL and tune.trials["now"] == "0"
+    # Hunks that are decided stay as they are.
+    tune.tasks.update(tune.id, diff={"accepted": ["one"]})
+    with pytest.raises(AnnotationError, match="already applied or discarded"):
+        versions.keep(project, tune.id, "1")
+    tune.tasks.update(tune.id, diff={})
     # Code nobody measured is not lost with a version that does not go in.
     source.write_text(KERNEL.replace("v = 0;", "v = 0.0f;"))
     source.chmod(0o755)
@@ -607,3 +613,33 @@ def test_only_a_change_on_this_machine_has_its_kernels_measured(project, tune):
     # A task kept elsewhere is about another machine's checkout.
     emit.tasks.state = project
     assert told(emit) == "Work."
+
+
+@needs_compiler
+def test_headers_are_found_in_a_folder_with_a_space(tmp_path):
+    root = tmp_path / "my #1 $work"
+    (root / "src").mkdir(parents=True)
+    (root / "src/a dep.h").write_text("#define HALF 0.5f\n")
+    (root / "src/work.h").write_text(HEADER)
+    (root / "src/scale.c").write_text('#include "a dep.h"\n' + KERNEL)
+    kept = build.snapshot(launch.read(LAUNCH, root), root, tmp_path / "tree")
+    assert kept == ["src/a dep.h", "src/scale.c", "src/work.h"]
+
+
+def test_a_metal_header_two_others_share_is_written_in_once(tmp_path):
+    (tmp_path / "shared.h").write_text("#pragma once\nstruct Pair { int a; };\n")
+    for name in ("one", "two"):
+        (tmp_path / f"{name}.h").write_text(f'#include "shared.h"\nint {name};\n')
+    kernel = tmp_path / "k.metal"
+    kernel.write_text('#include "one.h"\n#include "two.h"\nint k;\n')
+    text = build.whole_metal(kernel, [tmp_path])
+    assert text.count("struct Pair") == 1
+    assert text.index("int one;") < text.index("int two;") < text.index("int k;")
+
+
+def test_a_file_of_other_numbers_is_converted_or_refused(tmp_path):
+    arg = {"name": "x", "dtype": "float32", "count": 3, "fill": {"file": "x.npy"}}
+    np.save(tmp_path / "x.npy", np.array([1.0, 2.0, 3.0]))
+    assert worker.one(arg, {}, None, str(tmp_path)).tolist() == [1, 2, 3]
+    with pytest.raises(ValueError, match="holds float64, not int32"):
+        worker.one({**arg, "dtype": "int32"}, {}, None, str(tmp_path))

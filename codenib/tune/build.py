@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import List
+from typing import List, Optional, Set
 
 from ..annotations import confine
 from ..annotations.person_env import own_environ
@@ -224,6 +224,13 @@ def _entry_file(launch: Launch, kernel: Path, into: Path) -> Path:
     return source
 
 
+def _made_from(rule: str) -> List[Path]:
+    """The files a compiler's Makefile rule names; it escapes spaces in them."""
+
+    words = re.findall(r"(?:\\.|[^\s\\])+", rule.partition(":")[2])
+    return [Path(re.sub(r"\\([ #])", r"\1", w).replace("$$", "$")) for w in words]
+
+
 def snapshot(launch: Launch, root: Path, tree: Path) -> List[str]:
     """Copy the kernel's file, and every file of the project it is built from,
     to ``tree``. Returns their paths."""
@@ -239,8 +246,7 @@ def snapshot(launch: Launch, root: Path, tree: Path) -> List[str]:
         try:
             for one in (source, *(root / s for s in launch.sources)):
                 argv = [*_compile(launch), *_folders(launch, root), "-MM", str(one)]
-                rule = _run(argv, tree).partition(":")[2].replace("\\\n", " ")
-                found += [Path(word) for word in rule.split()]
+                found += _made_from(_run(argv, tree))
         finally:
             source.unlink(missing_ok=True)
     for path in found:
@@ -314,10 +320,14 @@ def _metal_files(kernel: Path, folders: List[Path]) -> List[Path]:
     return out
 
 
-def whole_metal(kernel: Path, folders: List[Path], seen: tuple = ()) -> str:
-    """The file with its own includes written in: a Mac without Xcode compiles
-    Metal from one text only. Lines keep the numbers they have in the file."""
+def whole_metal(
+    kernel: Path, folders: List[Path], seen: Optional[Set[Path]] = None
+) -> str:
+    """The file with its own includes written in, each once: a Mac without Xcode
+    compiles Metal from one text only. Lines keep the numbers they have in the
+    file."""
 
+    seen = {kernel.resolve()} if seen is None else seen
     out = [f"#line 1 {_quoted(kernel.name)}"]
     for n, line in enumerate(kernel.read_text("utf-8").splitlines(), 1):
         name = line.split('"')[1] if line.lstrip().startswith('#include "') else ""
@@ -332,7 +342,7 @@ def whole_metal(kernel: Path, folders: List[Path], seen: tuple = ()) -> str:
         if found is None:
             out.append(line)
         elif found.resolve() not in seen:
-            seen = (*seen, found.resolve())
+            seen.add(found.resolve())
             out.append(whole_metal(found, folders, seen))
             out.append(f"#line {n + 1} {_quoted(kernel.name)}")
     return "\n".join(out) + "\n"
