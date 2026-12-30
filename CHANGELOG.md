@@ -13,6 +13,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- Threads in the Mac app can be renamed: right-click one in the sidebar, or
+  *Go > Rename Task…*. An empty name goes back to the words it began with.
 - *Ask CodeNib* in the Mac app: say what you want done, in which project and by
   whom, and CodeNib starts the threads in your projects, follows them, hands
   work from Claude Code to Codex or back, and reports. It cannot merge a change,
@@ -241,6 +243,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 - Two files the service read at the same moment could leave one of them without
   its functions, so that a change in it did not say what it reaches.
+- The model menu in the Mac app asks the agent for its models again when the list
+  is more than ten minutes old, so a new model shows without opening the app again.
 - A long line of code at the end of a conversation in the Mac app no longer
   pushes the conversation wider than its pane.
 - In the desktop app, the answer to a comment on a line a change removed no

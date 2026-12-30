@@ -385,6 +385,35 @@ def test_drafts_can_be_edited_and_deleted(client: TestClient, repo: Path) -> Non
     assert bad.status_code == 422
 
 
+def test_a_task_can_be_renamed_and_go_back_to_its_own_words(
+    client: TestClient, repo: Path
+) -> None:
+    from codenib.annotations.letters import called
+
+    task = routes.TaskStore(repo).create([], "question")
+    routes.TaskStore(repo).update(task.id, status="done")
+    url = f"/api/repos/calc/tasks/{task.id}"
+
+    renamed = client.patch(url, json={"title": "  Why add\n subtracts "})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["title"] == "Why add subtracts"
+    (listed,) = client.get("/api/repos/calc/annotations").json()["tasks"]
+    assert listed["title"] == "Why add subtracts"
+    assert listed["status"] == "done"
+    # Other agents and `codenib app` call it by that name too.
+    assert "Why add subtracts" in called(repo, routes.TaskStore(repo).get(task.id))
+    # What the task does next keeps its name.
+    routes.TaskStore(repo).update(task.id, status="running")
+    assert client.get(url).json()["title"] == "Why add subtracts"
+
+    assert client.patch(url, json={"title": " "}).json()["title"] == ""
+    assert client.patch(url, json={"title": "x" * 201}).status_code == 422
+    missing = f"/api/repos/calc/tasks/{'0' * 26}"
+    assert client.patch(missing, json={"title": "x"}).status_code == 404
+    bare = client.patch(url, json={"title": "x"}, headers={"X-CodeNib-Session": ""})
+    assert bare.status_code == 403
+
+
 def test_an_interrupted_task_is_marked_failed(client: TestClient, repo: Path) -> None:
     from codenib.annotations import AnnotationStore
     from codenib.annotations.runner import dispatch

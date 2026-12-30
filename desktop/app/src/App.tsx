@@ -487,7 +487,7 @@ function Shell() {
         toast(`Text size ${Math.round(level * 100)}%`, { id: "zoom", duration: 1200 });
       } else if (id === "typewriter") toggleTypewriter();
       else if (id.startsWith("find")) window.dispatchEvent(new CustomEvent("codenib:find", { detail: id }));
-      else if (id === "pin-task" || id === "archive-task" || id === "tag-task")
+      else if (id === "pin-task" || id === "archive-task" || id === "tag-task" || id === "rename-task")
         window.dispatchEvent(new CustomEvent("codenib:task-action", { detail: id }));
       else if (id === "next-task" || id === "previous-task")
         // The same step as ⌥⌘↓ and ⌥⌘↑, which knows the task in view.

@@ -123,6 +123,8 @@ class Task:
     #: For a lead: ``planning``, ``ready`` (waits for the person's go),
     #: ``running`` or ``joining``; "" once it is a change like any other.
     stage: str = ""
+    #: The name the person gave it; "" to go by its first request's words.
+    title: str = ""
 
     @property
     def planning(self) -> bool:
