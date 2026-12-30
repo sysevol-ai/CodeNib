@@ -534,7 +534,7 @@ print(json.dumps([
                " && [...document.querySelectorAll('.app-sidebar .sb-quiet')].every((x) =>"
                " x.getBoundingClientRect().height < 32 && x.lastElementChild.getBoundingClientRect().width > 40)"},
     {"name": "9-add-on-host", "click": "text=Open a project", "wait": ".add-dialog [cmdk-input]", "settle": 400},
-    {"name": "10-host-tab", "click": ".add-dialog >> text=Another machine…", "wait": "#host-alias", "settle": 600},
+    {"name": "10-host-tab", "click": ".add-dialog >> text=A folder on another machine…", "wait": "#host-alias", "settle": 600},
     {"name": "10b-host-chosen", "click": "#host-alias", "wait": ".picker-menu", "settle": 200},
     {"name": "10c-host-home", "click": ".picker-menu >> text=build-box", "wait": "#host-path", "settle": 400},
     {"name": "10d-folders", "click": "#host-path", "wait": ".add-suggest >> text=code", "settle": 300},
@@ -1396,8 +1396,25 @@ print(json.dumps([
     # What went wrong says so where the folder can be changed.
     {"name": "16o-full", "run": "(() => { const i = document.querySelector('.nt-where input'); i.focus(); i.select(); })()", "type": "~/full", "press": "Enter", "wait": ".nt-machine [role=alert]", "timeout": 15000, "settle": 400,
      "expect": "/has other files in it/.test(document.querySelector('.nt-machine').textContent) && document.querySelector('.nt-where input').value === '~/full'"},
+    # Open a project always says which machine it opens on. One that this
+    # machine does not have yet goes there with what is sent.
+    {"name": "16oa-dialog", "click": "text=Open a project", "wait": ".op-to .wb-pick", "settle": 300},
+    {"name": "16ob-machine", "click": ".op-to .wb-pick", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200},
+    {"name": "16oc-gpu", "click": "[role=menuitem] >> text=gpu-01", "wait": ".op-to input", "settle": 300,
+     "expect": "((t) => /example.shop.*not on gpu-01 yet/.test(t) && /Choose a folder….*on gpu-01/.test(t) && !/another machine/.test(t))(document.querySelector('.add-dialog').textContent)"},
+    {"name": "16od-aimed", "click": ".add-dialog [cmdk-item] >> text=example/shop", "wait": ".where-bar .wb-pick:has-text('gpu-01')", "settle": 400,
+     "expect": "!document.querySelector('.add-dialog') && /is not on gpu-01 yet/.test(document.querySelector('.nt-machine').textContent)"},
+    # A folder typed there is that machine's.
+    {"name": "16oe-dialog", "click": "text=Open a project", "wait": ".op-to .wb-pick", "settle": 300},
+    {"name": "16of-machine", "click": ".op-to .wb-pick", "wait": "[role=menuitem] >> text=build-box", "settle": 200},
+    {"name": "16og-box", "click": "[role=menuitem] >> text=build-box", "wait": ".op-to input", "settle": 300},
+    {"name": "16oh-folder", "click": ".add-dialog [cmdk-item] >> text=Choose a folder…", "wait": "#host-path", "settle": 300,
+     "expect": "/build-box/.test(document.querySelector('#host-alias').textContent)"},
+    {"name": "16oi-back", "click": ".add-dialog [aria-label=Back]", "wait": ".add-dialog [cmdk-input]", "settle": 300},
+    {"name": "16oj-typed", "type": "~/code/receipts", "press": "Enter", "wait": ".app-sidebar .sb-repo:has-text('receipts')", "timeout": 15000, "settle": 400,
+     "expect": "!document.querySelector('.add-dialog') && /build-box/.test(document.querySelector('.where-bar').textContent)"},
     # A project from GitHub can go straight to a machine.
-    {"name": "16p-dialog", "click": "text=Open a project", "wait": ".op-to .wb-pick", "settle": 300, "expect": "/GitHub projects go to\\s*This Mac/.test(document.querySelector('.op-to').textContent)"},
+    {"name": "16p-dialog", "click": "text=Open a project", "wait": ".op-to .wb-pick", "settle": 300, "expect": "/Open on\\s*This Mac\\s*new copies in ..CodeNib/.test(document.querySelector('.op-to').textContent)"},
     {"name": "16q-machine", "click": ".op-to .wb-pick", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200},
     {"name": "16r-to", "click": "[role=menuitem] >> text=gpu-01", "wait": ".op-to input", "settle": 300},
     {"name": "16s-clone", "click": "[cmdk-item] >> text=octocat/Hello-World", "wait": ".app-sidebar .sb-repo[title='On gpu-01']:has-text('Hello-World')", "timeout": 15000, "settle": 600,
@@ -1405,7 +1422,9 @@ print(json.dumps([
     # The project is chosen beside the machine, from wherever it is. Picking one
     # that is not in CodeNib yet does nothing until the words are sent.
     {"name": "16t-shop", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".where-bar .wb-pick >> nth=1", "timeout": 30000, "settle": 1000},
-    {"name": "16t1-written", "click": ".start textarea", "type": "Greet people in French too", "settle": 200},
+    # Where it runs stands right under the words, in their column.
+    {"name": "16t1-written", "click": ".start textarea", "type": "Greet people in French too", "settle": 200,
+     "expect": "((b, w) => w.top >= b.bottom - 1 && w.top - b.bottom < 24 && Math.abs(w.left - b.left) < 20)(document.querySelector('.start .nt-box').getBoundingClientRect(), document.querySelector('.where-bar').getBoundingClientRect())"},
     {"name": "16t2-projects", "click": ".where-bar .wb-pick >> nth=0", "wait": ".wb-projects [cmdk-item] >> text=octocat/Hello-World", "settle": 400,
      "expect": "((t) => /example.shop.*This Mac, build-box/.test(t[0]) && !!document.querySelector('.wb-projects [cmdk-item] .wb-check[data-on=yes]') && t.slice(-3).map((x) => x.split('…')[0]).join('|') === 'Choose a folder|A folder on another machine|Start from scratch' && document.activeElement.matches('.wb-projects [cmdk-input]'))([...document.querySelectorAll('.wb-projects [cmdk-item]')].map((x) => x.textContent))"},
     {"name": "16t3-github", "click": ".wb-projects [cmdk-item] >> text=octocat/Hello-World", "wait": ".nt-machine .nt-where input", "settle": 500,
@@ -1478,7 +1497,7 @@ print(json.dumps([
     # The same from Open a project, where it is made at once.
     {"name": "16x-dialog", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item] >> text=Start from scratch…", "settle": 200},
     {"name": "16x1-step", "click": ".add-dialog [cmdk-item] >> text=Start from scratch…", "wait": ".add-dialog #new-project", "settle": 300,
-     "expect": "document.querySelector('.add-dialog .op-go').disabled && /It goes to\\s*This Mac/.test(document.querySelector('.op-to').textContent)"},
+     "expect": "document.querySelector('.add-dialog .op-go').disabled && /Open on\\s*This Mac/.test(document.querySelector('.op-to').textContent)"},
     {"name": "16x2-made", "type": "sketches", "press": "Enter", "wait": ".start h1:has-text('New thread in sketches')", "timeout": 15000, "settle": 400,
      "expect": "!document.querySelector('.add-dialog') && window.__PLACED__.fresh && window.__PLACED__.folder === '~/CodeNib/sketches' && document.activeElement.matches('.start textarea')"},
     # CodeNib itself: told what to do, it has a thread do it in a project, and
@@ -1571,5 +1590,22 @@ PY
 for size in large:1320x860 small:1000x650; do
   (cd "$APP_DIR" && VIEWPORT="${size#*:}" STEPS="$(cat "$WORK/norm-${size%%:*}.json")" \
     node tools/check.mjs "$OUT" "[{\"path\":\"$NORM\",\"name\":\"norm\",\"port\":$NORM_API,\"session\":\"$NORM_KEY\"}]" "http://127.0.0.1:$PORT") || exit 1
+done
+
+# The first page, with no project in the app: it opens one from anywhere, on the
+# machine it names.
+FIRST='[
+  {"name": "19-first", "wait": ".welcome .op-to .wb-pick", "timeout": 30000, "settle": 500,
+   "expect": "((t) => /On GitHub/.test(t) && /Choose a folder….*on this Mac/.test(t) && /A folder on another machine…/.test(t) && /Start from scratch…/.test(t) && /Open on\\s*This Mac/.test(t))(document.querySelector(\".welcome\").textContent) && document.querySelector(\".op-to\").getBoundingClientRect().bottom < innerHeight"},
+  {"name": "19a-machines", "click": ".op-to .wb-pick", "wait": "[role=menuitem] >> text=build-box", "settle": 300},
+  {"name": "19b-box", "click": "[role=menuitem] >> text=build-box", "wait": ".op-to input", "settle": 300,
+   "expect": "/Choose a folder….*on build-box/.test(document.querySelector(\".welcome\").textContent)"},
+  {"name": "19c-opened", "click": ".welcome [cmdk-input]", "type": "~/code/receipts", "press": "Enter", "wait": ".where-bar .wb-pick:has-text(\"build-box\")", "timeout": 15000, "settle": 400,
+   "expect": "!document.querySelector(\".welcome\") && !document.querySelector(\"[data-sonner-toast]\")"}
+]'
+for size in 1320x860 1000x650; do
+  mkdir -p "$OUT/first-$size"
+  (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" VIEWPORT="$size" STEPS="$FIRST" \
+    node tools/check.mjs "$OUT/first-$size" "[]" "http://127.0.0.1:$PORT") || exit 1
 done
 FINISHED=yes

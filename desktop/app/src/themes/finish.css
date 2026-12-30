@@ -811,7 +811,7 @@ input:is([type="radio"], [type="checkbox"]) {
   margin-left: 24px;
 }
 
-/* Where and how it runs, in the bar every page of the app ends in. */
+/* How it runs, in the bar every page of the app ends in. */
 .start .composer-row {
   position: absolute;
   inset: auto 0 0;
@@ -825,11 +825,12 @@ input:is([type="radio"], [type="checkbox"]) {
   background: var(--sheet);
 }
 
+/* Where it runs, right under the words: its icon starts where they do. */
 .start .where-bar {
-  flex: 0 1 auto;
   flex-wrap: nowrap;
+  max-width: 836px;
   min-width: 0;
-  margin: 0;
+  margin: 0 0 0 16px;
 }
 
 .start .composer-hint {
@@ -857,16 +858,16 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* A narrow window keeps the choices and drops the words that repeat. */
 @container start (max-width: 760px) {
-  .start .wb-chev,
+  .start .composer-hint .wb-chev,
   .start .crew-pick:not([aria-pressed="true"]) {
     font-size: 0;
   }
 
-  .start .wb-chev {
+  .start .composer-hint .wb-chev {
     display: none;
   }
 
-  .start .wb-label {
+  .start .composer-hint .wb-label {
     max-width: 120px;
   }
 }
@@ -944,11 +945,11 @@ input:is([type="radio"], [type="checkbox"]) {
     gap: 0;
   }
 
-  .start .wb-pick {
+  .start .composer-hint .wb-pick {
     padding: 0 6px;
   }
 
-  .start .wb-label {
+  .start .composer-hint .wb-label {
     max-width: 150px;
   }
 }
@@ -1472,7 +1473,12 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* What the person writes looks as it will once it is sent. */
 .start .nt-form .nt-box textarea {
+  min-height: 44px;
   padding-top: 0;
+}
+
+.start .start-opening {
+  margin-top: 12px;
 }
 
 .start .nt-box::before {
@@ -3226,7 +3232,8 @@ input:is([type="radio"], [type="checkbox"]) {
 .op-to {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
+  white-space: nowrap;
   padding: 6px 16px;
   border-top: 1px solid var(--line-soft);
   font-size: 13px;
@@ -3290,7 +3297,7 @@ input:is([type="radio"], [type="checkbox"]) {
   justify-self: end;
 }
 
-/* The same, opened from the bar under a new thread. */
+/* The same, opened under a new thread's box. */
 .wb-projects {
   width: 460px;
   max-width: calc(100vw - 32px);

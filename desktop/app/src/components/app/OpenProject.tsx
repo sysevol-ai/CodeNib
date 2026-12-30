@@ -5,19 +5,19 @@ import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { backend, listen, message, type CloneProgress } from "@/lib/backend";
-import { projectsOnce, THIS_MAC, type Once } from "@/lib/machines";
+import { machinesFor, projectsOnce, THIS_MAC, type Once } from "@/lib/machines";
 import { forgetPlacing, stopPlacing, usePlaceProject, usePlacing } from "@/lib/placing";
-import { ownThread } from "@/lib/newThreads";
+import { aimThread, newThread, ownThread } from "@/lib/newThreads";
 import { useStore } from "@/lib/store";
-import { howFar } from "./Machine";
+import { howFar, usualFolder } from "./Machine";
 import { GitHubRows, home, HostStep, NewProjectStep, TypedRows, useFinder } from "./ProjectFinder";
 import { Choice, Pick } from "./WhereBar";
 
 /** One line that opens a project, wherever it is: a folder on this Mac, a
- *  repository on GitHub, or a checkout on another machine. What is chosen
- *  opens at once. Everything CodeNib prepares for it happens afterwards. */
+ *  repository on GitHub, or a checkout on another machine, and the machine to
+ *  open it on. What is chosen opens at once. Everything CodeNib prepares for it happens afterwards. */
 export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBusy?: (busy: boolean) => void }) {
-  const { adding, setAdding, addRepository, projects: repos, view, go, open, github, setAccountsOpen, hosts, refreshHosts, probeHost } = useStore();
+  const { adding, setAdding, addRepository, repos: everywhere, projects: repos, refreshRepos, view, go, open, github, setAccountsOpen, hosts, refreshHosts, probeHost } = useStore();
   const [input, setInput] = useState(adding?.tab === "find" ? adding.input : "");
   const [onHost, setOnHost] = useState(false);
   const [busy, setBusyNow] = useState("");
@@ -63,10 +63,13 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
     }
   };
 
-  // The machine a GitHub project is cloned to, and the folder it stands in there.
-  const [machine, setMachine] = useState("");
+  // The machine it opens on, "" being this Mac; null until the person says so,
+  // when a project opens where it was last worked on. Then the folder that a
+  // copy made there stands in.
+  const [picked, setPicked] = useState<string | null>(null);
+  const machine = picked ?? "";
   const it = useFinder(input, !!machine);
-  const { typed, folder, asked: address, theirs } = it;
+  const { typed, folder, theirs } = it;
   const known = projectsOnce(repos, "repo" in view ? view.repo : "")
     // Where the words fit another copy only, as its path does, that one is meant.
     .map((p) => (it.names(p.repo) ? p : { ...p, repo: p.all.find(it.names), all: [] }))
@@ -80,6 +83,42 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
   const placing = usePlacing(run);
   const placeProject = usePlaceProject();
   useEffect(() => void refreshHosts(), [refreshHosts]);
+  /** One that is in CodeNib. A machine that does not have it yet gets it with
+   *  the first thread sent there: its page says so. */
+  const openKnown = async ({ repo, all }: Once) => {
+    if (busy) return;
+    let path = repo.path;
+    // Words that fit one copy only mean that copy, whatever is chosen.
+    if (picked !== null && all.length) {
+      const there = machinesFor(everywhere, hosts, path).find((m) => m.alias === picked && m.key);
+      if (there?.via) {
+        setBusy(`Opening it on ${there.name}…`);
+        try {
+          await backend.openClone(there.via, there.key!);
+          await refreshRepos();
+        } catch (error) {
+          toast.error(message(error));
+          return;
+        } finally {
+          setBusy("");
+        }
+      }
+      if (there) path = there.key!;
+      aimThread(path, newThread(path), there ? undefined : { alias: picked, folder: usualFolder(repo) });
+    }
+    open(path);
+    ownThread(path);
+    go({ kind: "start", repo: path });
+    setAdding(null);
+    onOpened?.();
+  };
+  /** A typed folder is one of the chosen machine's. */
+  const typedFolder = async () => {
+    if (!machine) return folder;
+    if (!folder.startsWith("~")) return `${machine}:${folder}`;
+    const { dir } = await backend.listHostFolders(machine, "~");
+    return `${machine}:${dir.replace(/\/$/, "")}${folder.slice(1)}`;
+  };
   /** The project *name* goes there: one of GitHub's, or a new one. */
   const putThere = async (name: string, what: { slug?: string; fresh?: boolean }) => {
     if (busy) return;
@@ -122,10 +161,10 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
       )}
     </p>
   );
-  const goesTo = (what: string) => (
-    <div className="op-to" role="group" aria-label={`Where ${what} goes`}>
-      <span>{what}</span>
-      <Pick icon={machine ? <Server /> : <Laptop />} label={machine || THIS_MAC} title="The machine it goes to">
+  const opensOn = (
+    <div className="op-to" role="group" aria-label="The machine it opens on">
+      <span>Open on</span>
+      <Pick icon={machine ? <Server /> : <Laptop />} label={machine || THIS_MAC} title="The machine it opens on">
         {["", ...hosts.filter((h) => h.added).map((h) => h.alias), ...hosts.filter((h) => !h.added).map((h) => h.alias)].map((alias) => {
           const h = hosts.find((x) => x.alias === alias);
           return (
@@ -136,20 +175,21 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
               detail={h?.probed && !h.reachable ? "offline" : undefined}
               onPick={() => {
                 forgetPlacing(run);
-                setMachine(alias);
+                setPicked(alias);
                 if (alias) void probeHost(alias);
               }}
             />
           );
         })}
+        {!hosts.length && <p className="wb-hint">Other machines come from your ~/.ssh/config.</p>}
       </Pick>
       {machine ? (
         <label className="op-in">
-          <span>in</span>
-          <Input className="mono" aria-label="Folder" value={base} spellCheck={false} autoComplete="off" onChange={(e) => setBase(e.target.value)} />
+          <span>new copies in</span>
+          <Input className="mono" aria-label="Folder for new copies" value={base} spellCheck={false} autoComplete="off" onChange={(e) => setBase(e.target.value)} />
         </label>
       ) : (
-        <span className="op-in">in ~/CodeNib</span>
+        <span className="op-in">new copies in ~/CodeNib</span>
       )}
     </div>
   );
@@ -159,6 +199,7 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
       <div className="open-project" ref={here}>
         <HostStep
           busy={busy && "Connecting…"}
+          first={machine}
           onBack={() => setOnHost(false)}
           onPath={(path) => void add(`Connecting to ${path.split(":")[0]}…`, () => Promise.resolve(path))}
         />
@@ -183,7 +224,7 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
           }}
         />
         {ended}
-        {going || goesTo("It goes to")}
+        {going || opensOn}
       </div>
     );
 
@@ -191,7 +232,7 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
   const typedRows = (
     <TypedRows
       it={it}
-      onFolder={() => void add("Opening…", () => Promise.resolve(folder))}
+      onFolder={() => void add("Opening…", typedFolder)}
       onSlug={clone}
       onNew={() => setNaming(true)}
       goes={(found) => (machine ? `clones to ${machine}` : `${found.present ? "already at" : "clones to"} ${home(found.destination)}`)}
@@ -214,40 +255,40 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
           {!listed && typedRows}
           {listed && (
             <CommandGroup heading="In CodeNib">
-              {known.map(({ repo: r, all }) => (
+              {known.map((project) => {
+                const { repo: r, all, on } = project;
+                const missing = picked !== null && all.length > 0 && !on.includes(machine || THIS_MAC);
+                return (
                 <CommandItem
                   key={r.path}
                   value={`repo ${r.path}`}
-                  onSelect={() => {
-                    open(r.path);
-                    ownThread(r.path);
-                    go({ kind: "start", repo: r.path });
-                    setAdding(null);
-                    onOpened?.();
-                  }}
+                  onSelect={() => void openKnown(project)}
                 >
                   <Folder />
                   <span className="op-name">{r.name}</span>
                   <span className="op-what">
-                    <bdi>{all.length > 1 ? all.map((c) => c.host).join(", ") : home(r.path)}</bdi>
+                    <bdi>{missing ? `not on ${machine || THIS_MAC} yet` : all.length > 1 ? all.map((c) => c.host).join(", ") : home(r.path)}</bdi>
                   </span>
                 </CommandItem>
-              ))}
+                );
+              })}
             </CommandGroup>
           )}
           {listed && typedRows}
           <GitHubRows it={it} onSlug={clone} />
           <CommandGroup heading={known.length || theirs.length ? "Somewhere else" : undefined}>
-            <CommandItem value="folder" onSelect={() => void add("Opening…", () => backend.pickFolder())}>
+            <CommandItem value="folder" onSelect={() => (machine ? setOnHost(true) : void add("Opening…", () => backend.pickFolder()))}>
               <FolderOpen />
               <span className="op-name">Choose a folder…</span>
-              <span className="op-what">on this Mac</span>
+              <span className="op-what">on {machine || "this Mac"}</span>
             </CommandItem>
-            <CommandItem value="host" onSelect={() => setOnHost(true)}>
-              <Server />
-              <span className="op-name">Another machine…</span>
-              <span className="op-what">over your SSH</span>
-            </CommandItem>
+            {!machine && (
+              <CommandItem value="host" onSelect={() => setOnHost(true)}>
+                <Server />
+                <span className="op-name">A folder on another machine…</span>
+                <span className="op-what">over your SSH</span>
+              </CommandItem>
+            )}
             <CommandItem value="fresh" onSelect={() => setNaming(true)}>
               <FolderPlus />
               <span className="op-name">Start from scratch…</span>
@@ -264,7 +305,7 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
         </CommandList>
       </Command>
       {ended}
-      {going || (!folder && (github?.signed_in || address) && hosts.length > 0 && goesTo("GitHub projects go to"))}
+      {going || opensOn}
     </div>
   );
 }

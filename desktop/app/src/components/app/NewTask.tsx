@@ -326,6 +326,16 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
         {pics.button}
         {menu.menu}
       </div>
+      {!fork && !home && (
+        <WhereBar
+          repo={here}
+          to={to}
+          box={box}
+          sent={busy || placing?.state === "going"}
+          choose={choose}
+          onMachine={(m) => void onMachine(m)}
+        />
+      )}
       {parent && there !== here && (
         <p className="nt-crew-note">
           {opening
@@ -376,16 +386,6 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
         </p>
       )}
       <div className="composer-row">
-        {!fork && !home && (
-          <WhereBar
-            repo={here}
-            to={to}
-            box={box}
-            sent={busy || placing?.state === "going"}
-            choose={choose}
-            onMachine={(m) => void onMachine(m)}
-          />
-        )}
         <span className="composer-hint">
           {fork ? (
             <>

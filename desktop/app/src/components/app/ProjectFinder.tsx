@@ -1,6 +1,6 @@
 // Finding a project by a line of typing: a folder, a GitHub address or a name
-// among the person's own repositories. *Open a project* and the bar under a
-// new thread ask in the same way, and do different things with the answer.
+// among the person's own repositories. *Open a project* and the line under a
+// new thread's box ask in the same way, and do different things with the answer.
 
 import { ArrowLeft, Folder, FolderPlus, Github, LoaderCircle, Lock } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -209,9 +209,9 @@ export function Step({ title, onBack, children }: { title: string; onBack: () =>
 }
 
 /** A project that is in a folder on a host. *busy*: what is said while it is
- *  being opened. */
-export function HostStep({ busy, onBack, onPath }: { busy?: string; onBack: () => void; onPath: (path: string) => void }) {
-  const [host, setHost] = useState("");
+ *  being opened. *first*: the machine chosen already. */
+export function HostStep({ busy, first = "", onBack, onPath }: { busy?: string; first?: string; onBack: () => void; onPath: (path: string) => void }) {
+  const [host, setHost] = useState(first);
   const [path, setPath] = useState("");
   const ready = !busy && !!host && path.startsWith("/");
   return (

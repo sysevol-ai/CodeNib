@@ -72,7 +72,7 @@ button shows for a while after the blocked attempt.
 
 ## Choose a project
 
-Every new thread is about one project, named in the bar under it. Click the
+Every new thread is about one project, named right under its box. Click the
 name to choose another; what you have written goes along. The list finds a
 project from wherever it is:
 
@@ -94,7 +94,11 @@ A new project is a folder with a git repository and nothing else in it.
 CodeNib does not put it on GitHub.
 
 **Open a project**, in the sidebar, has the same list for when you have nothing
-to say yet, and clones or creates at once.
+to say yet, and clones or creates at once. With no project in CodeNib yet, it is
+the first page. **Open on**, below the list, names the machine: this Mac, or a
+host of your `~/.ssh/config`. Choose it first, and the folders you type or pick
+are that machine's, and a new copy is made there. A project that the machine
+does not have yet goes there with the first thread you send.
 
 ## Checkouts and worktrees
 
@@ -157,7 +161,7 @@ environment's, enter it instead.
 
 ### Choose where a thread runs
 
-The bar under a new thread names [its project](#choose-a-project) and, beside
+Under a new thread's box stands [its project](#choose-a-project) and, beside
 it, the machine it runs on. Click the machine to choose another: this Mac, or a
 host you use. Each line says in which folder the project is there, *not there
 yet*, or *offline*. **Add a machine…** lists the rest of your `~/.ssh/config`.
@@ -168,7 +172,7 @@ look at something else meanwhile. You can change the folder first; if the
 project is already in the one you name, that copy is used as it is. If CodeNib
 is missing on that host, it is installed first.
 
-The thread runs with the agent, model and mode its bar had when you sent it.
+The thread runs with the agent, model and mode it had when you sent it.
 Files you added go along; if one cannot be sent over, the thread does not
 start, and sending again tries it again.
 

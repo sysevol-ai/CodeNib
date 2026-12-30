@@ -56,7 +56,7 @@ export function stuck(repo: RepoView, repos: RepoView[], alias: string): string 
   return `${name} has no origin to clone it from${alias ? ", and this Mac has no copy to send" : ""}.`;
 }
 
-/** The machines a thread can run on, in the bar beside its project. */
+/** The machines a thread can run on, beside its project. */
 export function MachinePick({ repo, to, onMachine, box, disabled }: { repo: string; to?: Place; onMachine: (machine: Machine) => void; box?: RefObject<HTMLElement | null>; disabled?: boolean }) {
   const { repos, hosts, refreshHosts, probeHost, refreshRepos } = useStore();
   const here = repos.find((r) => r.path === repo);
