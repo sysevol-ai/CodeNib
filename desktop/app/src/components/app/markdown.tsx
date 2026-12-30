@@ -1,9 +1,9 @@
 import { Children, isValidElement, lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { backend } from "@/lib/backend";
 import { repoPath, useStore } from "@/lib/store";
 import { highlightLines } from "@/lib/highlight";
+import { MARKDOWN } from "@/lib/markdownPlugins";
 import { threadNamed } from "@/lib/appSteps";
 import { isDocPage, taskTitle, type Page } from "@/lib/model";
 import { checkoutOf, withPlace } from "@/lib/places";
@@ -437,7 +437,7 @@ export const Markdown = memo(function Markdown({
     ),
   }), [repo, evidence, at]);
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+    <ReactMarkdown remarkPlugins={MARKDOWN} components={components}>
       {compactCitations(text)}
     </ReactMarkdown>
   );

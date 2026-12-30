@@ -251,6 +251,9 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- Bold words that end in Chinese, Japanese or Korean punctuation, such as
+  `**完成。**接着`, show as bold in the Mac app and the web Wiki. The asterisks
+  showed instead.
 - Two files the service read at the same moment could leave one of them without
   its functions, so that a change in it did not say what it reaches.
 - The model menu in the Mac app asks the agent for its models again when the list

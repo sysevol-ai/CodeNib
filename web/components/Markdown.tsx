@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from "react";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import rehypeSlug from "rehype-slug";
 import { AppLink, wikiRoute } from "@/lib/router";
 import { isStaticRuntime } from "@/lib/runtime";
@@ -18,6 +17,7 @@ import { matchCitation, lineLabel } from "@/lib/citations";
 import { callPaths, parseFlowchart } from "@/lib/flowchart";
 import CallChain from "./CallChain";
 import { breakableCode } from "@/lib/breakable";
+import { MARKDOWN } from "@/lib/markdownPlugins";
 import { stripEmoji } from "@/lib/landing";
 import { cleanTemplateArguments, displaySymbol, tidyInteractionRows } from "@/lib/symbols";
 import {
@@ -377,7 +377,7 @@ export default function Markdown({
   return (
     <div className="markdown">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={MARKDOWN}
         rehypePlugins={[rehypeSlug]}
         components={{
           h1({ node: _node, children, ...props }) {
