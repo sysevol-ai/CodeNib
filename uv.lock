@@ -601,6 +601,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "filelock" },
+    { name = "markdown-it-py" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "rank-bm25" },
@@ -751,6 +752,7 @@ requires-dist = [
     { name = "litellm", extras = ["google", "mcp"], marker = "extra == 'vertex'", specifier = ">=1.93.0" },
     { name = "litellm", extras = ["mcp"], marker = "extra == 'agent'", specifier = ">=1.93.0" },
     { name = "litellm", extras = ["mcp"], marker = "extra == 'test'", specifier = ">=1.93.0" },
+    { name = "markdown-it-py", specifier = ">=3.0.0" },
     { name = "matplotlib", marker = "extra == 'test'", specifier = ">=3.4.0" },
     { name = "mcp", marker = "extra == 'full'", specifier = ">=2.0.0,<3" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.0.0,<3" },
