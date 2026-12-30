@@ -32,6 +32,7 @@ patch. Merging, pushing and follow-ups need the Wiki on the person's machine.
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import inspect
 import json
@@ -49,6 +50,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from ..control import home
+from ..tune import loop as tuning
 from . import comments, context, letters, pictures, previews, sharing, travel, workspace
 from .agents import (
     NEW_SESSION,
@@ -1441,25 +1443,29 @@ def _run_agent(
     *,
     session: Optional[str],
     on_event: Optional[OnEvent],
+    tune: Optional[tuning.Listener] = None,
     **kwargs: Any,
 ) -> AgentRun:
-    """Run the agent; sessions and events only for an agent that takes them."""
+    """Run the agent; sessions and events only for an agent that takes them.
+    What it asks to have measured meanwhile, ``tune`` answers."""
 
-    if on_event is not None and _takes_sessions(agent):
-        return agent.run(  # type: ignore[call-arg]
-            prompt, session=session, on_event=on_event, **kwargs
-        )
-    return agent.run(prompt, **kwargs)
+    with tune or contextlib.nullcontext():
+        if on_event is not None and _takes_sessions(agent):
+            return agent.run(  # type: ignore[call-arg]
+                prompt, session=session, on_event=on_event, **kwargs
+            )
+        return agent.run(prompt, **kwargs)
 
 
-def own_system(agent: Agent) -> str:
-    """The instructions of a turn that ends in words, not in a result."""
+def own_system(agent: Agent, root: Optional[Path] = None) -> str:
+    """The instructions of a turn that ends in words, not in a result; with
+    the worktree of a change, the tools that go with what is in it."""
 
     if not getattr(agent, "trusted", False):
         return SYSTEM_PROMPT
     if getattr(agent, "runs_app", False):
         return home.SYSTEM_PROMPT
-    return OWN_SYSTEM_PROMPT + page_tool()
+    return OWN_SYSTEM_PROMPT + page_tool() + (tuning.hint(root) if root else "")
 
 
 def _checkout_of(repo: Path, task: Task, state: Optional[Path]) -> Path:
@@ -1988,8 +1994,9 @@ def run_task(
                 prompt,
                 session=session,
                 on_event=emit,
+                tune=tuning.Listener(tasks, task.id, cwd) if keep else None,
                 cwd=cwd,
-                system=own_system(agent) if plain else SYSTEM_PROMPT,
+                system=own_system(agent, cwd) if plain else SYSTEM_PROMPT,
                 schema=None if plain else RESULT_SCHEMA,
                 edit=edit,
                 log_dir=run_dir,
@@ -2621,8 +2628,9 @@ def follow_up(
                 prompt,
                 session=session,
                 on_event=emit,
+                tune=tuning.Listener(tasks, task.id, worktree),
                 cwd=worktree,
-                system=own_system(agent),
+                system=own_system(agent, worktree),
                 schema=None,
                 edit=True,
                 log_dir=run_dir,

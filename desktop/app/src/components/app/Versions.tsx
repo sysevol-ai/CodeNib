@@ -1,11 +1,16 @@
-// The versions tried, a row each: the time it saves as a bar from the code
-// before, toward the least the chip allows. One chip at a time, since what is
-// quick on one may be slow on another.
+// A kernel being made faster, on one sheet: how long it takes and why, the
+// versions tried, a bar each on one scale of time, and the lines the time
+// goes to in the one picked. One chip at a time, since what is quick on one
+// may be slow on another.
 
+import { CornerDownLeft } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import type { Need } from "@/lib/model";
-import { ms, percent, type Chip, type Move, type Result, type Trials } from "@/lib/trials";
+import { BEFORE, ms, percent, type Chip, type Held, type Result, type Seen, type Trials } from "@/lib/trials";
 import { cn } from "@/lib/utils";
+import { IconButton } from "./IconButton";
+import { CodeLine } from "./CodeLines";
 import { StatusMark } from "./StatusMark";
 
 const MARK: Partial<Record<Result["state"], Need>> = { wrong: "failed", measuring: "working" };
@@ -20,32 +25,106 @@ function elsewhere(trials: Trials, chip: Chip, on: Record<string, Result>): stri
   const here = on[chip.id]?.saved;
   const other = here !== undefined && trials.chips.find((c) => (on[c.id]?.saved ?? 0) * here < 0);
   if (!other) return "";
-  const there = on[other.id].saved!;
-  return `${there > 0 ? "saves" : "costs"} ${percent(there)} on the ${other.name}`;
+  const there = on[other.id]!.saved!;
+  return `It ${there > 0 ? "saves" : "costs"} ${percent(there)} on the ${other.name}.`;
 }
 
-/** From where to where the lane runs, with room at its end for words. */
-function span(trials: Trials, chip: Chip): [number, number] {
-  const all = trials.versions.flatMap((v) => [v.on[chip.id]?.saved ?? 0, ...(v.on[chip.id]?.range ?? [])]);
-  const most = Math.max(0.05, ...all, chip.limit && chip.before ? 1 - chip.limit.ms / chip.before : 0);
-  const words = trials.versions.some((v) => (v.on[chip.id]?.saved ?? 0) > 0 && elsewhere(trials, chip, v.on));
-  return [Math.min(0, ...all) * 1.04, most * (words ? 2 : 1.04)];
+/** Time as a length: what it computes, then what it waits for memory. */
+function Bar({ took, seen, x }: { took: number; seen?: Seen; x: (ms: number) => number }) {
+  const [computing, waiting] = seen?.split ?? [took, 0];
+  const all = computing + waiting || 1;
+  return (
+    <span className="vs-bar" style={{ width: `${x(took)}%` }}>
+      <i style={{ flexGrow: computing / all }} title={seen?.split && `Computing, ${ms((took * computing) / all)}`} />
+      {waiting / all > 0.005 && <i className="is-waiting" style={{ flexGrow: waiting / all }} title={`Waiting for memory, ${ms((took * waiting) / all)}`} />}
+    </span>
+  );
 }
 
-export function Versions({ trials, picked, onPick }: { trials: Trials; picked?: string; onPick: (version: string) => void }) {
+/** What was found of a version, in words. */
+function said(trials: Trials, chip: Chip, id: string): string[] {
+  const was = trials.before?.[chip.id]?.split;
+  if (id === BEFORE) {
+    if (chip.before === undefined) return [];
+    const share = was && was[1] / (was[0] + was[1]);
+    return [
+      share === undefined
+        ? ""
+        : share > 0.5
+          ? `It waits for memory ${percent(share)} of the time.`
+          : share > 0.05
+            ? `It computes most of the time, and waits for memory ${percent(share)} of it.`
+            : "It computes all of the time: its data is there when it needs it.",
+      chip.limit ? `Moving its data alone takes ${ms(chip.limit.ms)}.` : "",
+    ];
+  }
+  const v = trials.versions.find((one) => one.id === id);
+  const r = v?.on[chip.id];
+  if (!v || !r) return [];
+  if (r.state === "wrong") return [v.why, `Its answer is wrong. ${r.note ?? ""}`];
+  if (r.state !== "timed" || r.saved === undefined) return [v.why, r.note ?? ""];
+  const [low, high] = r.range ?? [r.saved, r.saved];
+  const wide = percent(low) !== percent(high);
+  const between = `between ${percent(Math.min(Math.abs(low), Math.abs(high)))} and ${percent(Math.max(Math.abs(low), Math.abs(high)))}`;
+  const verdict =
+    r.verdict === "same"
+      ? `No gain that could be told from chance in ${r.won?.[1]} turns.`
+      : `It takes ${percent(r.saved)} ${r.saved > 0 ? "less" : "more"} time${wide ? `, ${between},` : ""} and was quicker in ${r.won?.[0]} of ${r.won?.[1]} turns.`;
+  const right = `Its answer is right on new data${r.checked && r.checked > 1 ? ` at ${r.checked} sets of sizes` : ""}.`;
+  const again =
+    r.again?.state === "timed" && r.again.saved !== undefined
+      ? `Measured again as you kept it: ${percent(r.again.saved)} ${r.again.saved > 0 ? "less" : "more"} time.`
+      : "";
+  return [v.why, verdict, elsewhere(trials, chip, v.on), right, again];
+}
+
+export function Versions({
+  trials,
+  picked,
+  onPick,
+  onOpen,
+  onLine,
+  onPoint,
+  onKeep,
+}: {
+  trials: Trials;
+  picked?: string;
+  onPick: (version: string) => void;
+  /** Read the change a version makes. */
+  onOpen?: (version: string) => void;
+  /** Open a line of the kernel's file. */
+  onLine?: (path: string, line: number) => void;
+  /** Say something to the agent about a line. */
+  onPoint?: (held: Held) => void;
+  /** Make a version what the change holds. */
+  onKeep?: (version: string) => Promise<void>;
+}) {
   const [on, setOn] = useState(trials.chips[0]?.id);
+  const [keeping, setKeeping] = useState("");
   const chip = trials.chips.find((c) => c.id === on) ?? trials.chips[0];
   if (!chip) return null;
-  const [lo, hi] = span(trials, chip);
-  const some = trials.versions.some((v) => v.on[chip.id]);
-  /** How far along the lane a share of time saved is, in percent. */
-  const x = (saved: number) => ((saved - lo) / (hi - lo)) * 100;
   const before = chip.before;
-  const limit = chip.limit && before ? 1 - chip.limit.ms / before : undefined;
+  const now = trials.now || BEFORE;
+  const id = picked ?? now;
+  const took = (r?: Result) => (before === undefined || r?.saved === undefined ? undefined : before * (1 - r.saved));
+  const most = Math.max(before ?? 1, ...trials.versions.map((v) => took(v.on[chip.id]) ?? 0));
+  const x = (n: number) => Math.min(100, (n / most) * 100);
+  const seen: Seen | undefined = id === BEFORE ? trials.before?.[chip.id] : trials.versions.find((v) => v.id === id)?.on[chip.id];
+  const keep = (version: string) => {
+    if (!onKeep || keeping) return;
+    setKeeping(version);
+    void onKeep(version).finally(() => setKeeping(""));
+  };
+  const rows = [
+    { id: BEFORE, title: "The code before", r: before === undefined ? undefined : ({ state: "timed", saved: 0, ...trials.before?.[chip.id] } as Result) },
+    ...trials.versions.map((v) => ({ id: v.id, title: v.title, r: v.on[chip.id] })),
+  ];
   return (
-    <section className="vs" aria-label="The versions tried">
+    <section className="vs" aria-label="Where the time goes, and the versions tried">
       <header className="vs-head">
-        <h3>Time saved</h3>
+        <h3>
+          {trials.kernel ? <code>{trials.kernel.function}</code> : "Time"} on the {chip.name}
+        </h3>
         {trials.chips.length > 1 && (
           <span className="seg" role="radiogroup" aria-label="On which chip">
             {trials.chips.map((c) => (
@@ -55,111 +134,95 @@ export function Versions({ trials, picked, onPick }: { trials: Trials; picked?: 
             ))}
           </span>
         )}
-        <span className="vs-lane vs-axis">
-          {before !== undefined && (
-            <span style={{ left: `${x(0)}%` }} title={`Before${chip.input ? `, on ${chip.input}` : ""}`}>
-              {ms(before)}
-            </span>
-          )}
-          {!some && <span className="vs-says">Not measured on the {chip.name} yet</span>}
-          {chip.limit && limit !== undefined && (
-            <span className="is-limit" style={{ left: `${x(limit)}%` }} title={chip.limit.why}>
-              {chip.limit.name} {ms(chip.limit.ms)}
-            </span>
-          )}
-        </span>
+        <span className="vs-input">{chip.input}</span>
       </header>
       <div className="vs-rows">
-        <div className="vs-lines" aria-hidden="true">
-          <span className="vs-lane">
-            {before !== undefined && <i style={{ left: `${x(0)}%` }} />}
-            {limit !== undefined && <i className="is-limit" style={{ left: `${x(limit)}%` }} />}
-          </span>
-        </div>
-        {trials.versions.map((v, i) => {
-          const r: Result = v.on[chip.id] ?? { state: "none" };
-          const saved = r.saved ?? 0;
-          const says =
-            r.state === "wrong" || r.state === "none"
-              ? (r.note ?? (some ? "Not measured" : ""))
-              : r.state === "timed"
-                ? elsewhere(trials, chip, v.on)
-                : "";
-          // Its time stands in the bar where the range leaves it room.
-          const clear = r.range ? Math.min(Math.abs(r.range[0]), Math.abs(r.range[1]), Math.abs(saved)) : Math.abs(saved);
-          const mark = MARK[r.state] ?? (v.id === trials.now ? "done" : undefined);
+        {rows.map(({ id: one, title, r }) => {
+          const time = took(r);
+          const again = r?.again && r.again.state === undefined;
+          const mark: Need | undefined =
+            keeping === one || again || (one === BEFORE && trials.looking) ? "working" : (MARK[r?.state ?? "none"] ?? (one === now ? "done" : undefined));
+          const turns = again ? r?.again?.turns : r?.state === "measuring" ? r.turns : undefined;
           return (
-            <button key={v.id} type="button" className="vs-row" data-state={r.state} aria-pressed={picked === v.id} title={v.why.replace(/`/g, "")} onClick={() => onPick(v.id)}>
-              {mark ? <StatusMark status={mark} /> : <i className="vs-idle" />}
-              <span className="vs-num">{i + 1}</span>
-              <span className="vs-title">
-                <Named text={v.title} />
-              </span>
-              <span className="vs-saved" title={r.turns && "Turns taken against the code before"}>
-                {r.turns ? `${r.turns[0]} of ${r.turns[1]}` : r.saved !== undefined && `${saved < 0 ? "−" : ""}${percent(saved)}`}
-              </span>
-              <span className="vs-lane">
-                {r.saved !== undefined && (
-                  <span className={cn("vs-bar", saved < 0 && "is-slower")} style={{ left: `${x(Math.min(0, saved))}%`, width: `${x(Math.abs(saved)) - x(0)}%` }}>
-                    {before !== undefined && r.state === "timed" && clear / (hi - lo) > 0.16 && ms(before * (1 - saved))}
-                  </span>
-                )}
-                {r.range && r.range[1] - r.range[0] > (hi - lo) * 0.03 && (
-                  <i className="vs-range" style={{ left: `${x(r.range[0])}%`, width: `${x(r.range[1]) - x(r.range[0])}%` }} title={`Between ${percent(r.range[0])} and ${percent(r.range[1])}`} />
-                )}
-                {says && (
-                  <span className="vs-says" style={{ left: `${Math.max(x(0), r.range ? x(r.range[1]) : 0, x(saved))}%` }}>
-                    {says}
-                  </span>
-                )}
-              </span>
-            </button>
+            <div key={one} className="vs-row" data-state={r?.state ?? "none"} data-verdict={r?.verdict} aria-current={id === one}>
+              <button type="button" className="vs-pick" aria-pressed={id === one} onClick={() => onPick(one)}>
+                {mark ? <StatusMark status={mark} /> : <i className="vs-idle" />}
+                <span className="vs-title">
+                  <Named text={title} />
+                </span>
+                <span className="vs-lane">
+                  {time !== undefined && <Bar took={time} seen={r} x={x} />}
+                  {chip.limit && before !== undefined && <i className="vs-least" style={{ left: `${x(chip.limit.ms)}%` }} title={`${chip.limit.why}: ${ms(chip.limit.ms)}`} />}
+                  {time === undefined && <span className="vs-says">{r?.state === "wrong" ? "Wrong answer" : trials.looking && one === BEFORE ? "Measuring it as it is" : r?.state === "measuring" ? "Checking its answer" : (r?.note ?? "Not measured")}</span>}
+                </span>
+                <span className="vs-ms">{time !== undefined && ms(time)}</span>
+                <span className="vs-saved">
+                  {turns
+                    ? `${turns[0]} of ${turns[1]}`
+                    : one !== BEFORE && r?.state === "timed" && r.saved !== undefined
+                      ? r.verdict === "same"
+                        ? "no gain"
+                        : `${r.saved > 0 ? "−" : "+"}${percent(r.saved)}`
+                      : ""}
+                </span>
+              </button>
+              {onKeep && one !== now && (one === BEFORE ? trials.versions.length > 0 : r?.state === "timed") && (
+                <Button variant="ghost" size="sm" className="vs-keep" disabled={!!keeping} onClick={() => keep(one)}>
+                  {keeping === one ? "Measuring" : one === BEFORE ? "Go back" : "Keep"}
+                </Button>
+              )}
+            </div>
           );
         })}
       </div>
+      <p className="vs-why">
+        {said(trials, chip, id)
+          .filter(Boolean)
+          .map((t, i) => (
+            <span key={i}>
+              <Named text={t} />{" "}
+            </span>
+          ))}
+        {onOpen && id !== BEFORE && (
+          <button type="button" className="sb-link" onClick={() => onOpen(id)}>
+            See its change
+          </button>
+        )}
+      </p>
+      {!!seen?.lines?.length && (
+        <ol className="vs-held" aria-label="The lines the time goes to">
+          {seen.lines.slice(0, 5).map((h) => (
+            <li key={`${h.path}:${h.line}`}>
+              <button type="button" className="vs-line" disabled={!onLine} title={`Open ${h.path}:${h.line}`} onClick={() => onLine?.(h.path, h.line)}>
+                <span className="vs-share">{Math.round(h.share * 100)}%</span>
+                <span className="vs-n">{h.line}</span>
+                <span className="vs-code">
+                  <CodeLine text={h.text} lang={h.path} />
+                </span>
+              </button>
+              {onPoint && (
+                <IconButton label="Say something about this line" onClick={() => onPoint(h)}>
+                  <CornerDownLeft />
+                </IconButton>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
     </section>
   );
 }
 
-/** Over the lines of a diff: where the marks beside them end. */
-export function DataPathHead({ stops }: { stops: string[] }) {
+/** Beside a line of code: its share of the time. */
+export function Share({ share }: { share?: number }) {
   return (
-    <span className="diff-row dp-head" aria-hidden="true">
-      <span className="dp">
-        {stops.map((s, i) => (
-          <span key={s} style={{ "--to": i + 1 } as React.CSSProperties}>
-            {s}
-          </span>
-        ))}
-      </span>
-    </span>
-  );
-}
-
-/** Beside a line of code: how far from the unit that computes its data goes,
- *  hollow where only the chip's counters could tell. */
-export function DataPath({ moves, stops }: { moves: Move[]; stops: string[] }) {
-  return (
-    <span className="dp" data-moves={moves.length || undefined}>
-      {stops.map((s, i) => (
-        <i key={s} className="dp-stop" style={{ "--to": i + 1 } as React.CSSProperties} />
-      ))}
-      {moves.map((m, i) => {
-        const sure = m.sure ?? m.to;
-        const said = `${m.what} ${m.way === "out" ? "to" : "from"} ${stops[sure - 1]}${sure < m.to ? `, or as far as ${stops[m.to - 1]}: the chip's counters would tell` : ""}`;
-        return (
-          <i
-            key={i}
-            className={cn("dp-move", m.way === "out" ? "is-out" : "is-in", m.to === 1 && "is-near")}
-            style={{ "--sure": sure, "--to": m.to } as React.CSSProperties}
-            role="img"
-            aria-label={said}
-            title={said}
-          >
-            {sure < m.to && <i className="dp-maybe" />}
-          </i>
-        );
-      })}
+    <span className="lt" title={share ? `${percent(share)} of the time` : undefined}>
+      {share !== undefined && share >= 0.005 && (
+        <>
+          <i style={{ width: Math.max(2, share * 46) }} />
+          <b>{Math.round(share * 100)}%</b>
+        </>
+      )}
     </span>
   );
 }

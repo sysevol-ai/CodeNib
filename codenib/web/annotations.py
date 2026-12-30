@@ -56,6 +56,7 @@ from ..annotations import (
     letters,
     pictures,
     travel,
+    versions,
 )
 from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents
 from ..annotations.anchoring import context, follow, head_commit, locate
@@ -2034,6 +2035,24 @@ class HunksIn(BaseModel):
     mode: Optional[Literal["apply", "merge", "pull_request", "parent"]] = None
     #: reject: keep the task's branch after its worktree is removed.
     keep_branch: bool = False
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/versions/{version}/keep")
+async def keep_version(
+    repo_id: str, task_id: str, version: str, request: Request
+) -> dict:
+    """Make one version of a kernel what the change holds, measured again on
+    this machine first; version 0 is the code before."""
+
+    space = await _space(request, repo_id)
+    _local_only(space)
+    try:
+        task = await asyncio.to_thread(
+            versions.keep, space.repo, task_id, version, space.state
+        )
+    except AnnotationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return task.to_json()
 
 
 @router.post("/api/repos/{repo_id}/tasks/{task_id}/{decision}")

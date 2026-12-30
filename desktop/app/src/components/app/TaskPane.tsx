@@ -1985,6 +1985,7 @@ export function TaskView({
   // reply can point at what the agent said or did. Selecting only offers it
   // (a small button by the words): selecting to copy changes nothing.
   const [quote, setQuote] = useState(() => draftOf(taskId).quote);
+  const [version, setVersion] = useState<string>();
   // What is written goes to a new fork that starts after this message.
   const [forkAt, setForkAt] = useState("");
   useEffect(() => {
@@ -2107,6 +2108,16 @@ export function TaskView({
   const openAny = (file: string, line?: number) =>
     changedPaths.has(file) && ((!line && seesChanges()) || !checkout) ? openFile(file) : readFile(file, line);
   const trials = trialsOf(task);
+  /** One of the versions tried becomes the change, measured again first. */
+  const keepVersion = async (v: string) => {
+    setVersion(v);
+    try {
+      await call(repo, "POST", `${base}/versions/${v}/keep`);
+    } catch (e) {
+      toast.error(message(e));
+    }
+    await refreshNotes(repo);
+  };
   // The repository's docs that link to lines this change edited: each may
   // now say something wrong, and can be updated in the same change.
   const repoDocs = d?.tree?.docs ?? [];
@@ -2649,10 +2660,19 @@ export function TaskView({
                 {trials && (
                   <Versions
                     trials={trials}
-                    onPick={(version) => {
-                      choose(task.id, version);
+                    picked={version}
+                    onPick={setVersion}
+                    onOpen={(v) => {
+                      choose(task.id, v);
                       go({ kind: "review", repo, task: task.id });
                     }}
+                    onLine={readFile}
+                    onPoint={(held) => {
+                      const said = `${held.path}:${held.line}, ${Math.round(held.share * 100)}% of the time\n${held.text}`;
+                      setQuote((was) => (was ? `${was}\n${said}` : said));
+                      box.current?.focus();
+                    }}
+                    onKeep={running || !task.worktree ? undefined : keepVersion}
                   />
                 )}
                 {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} repo={repo} />}
