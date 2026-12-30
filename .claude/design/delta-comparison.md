@@ -593,3 +593,99 @@ it was not opened again for this.
   the next.
 - Not tried on a Mac, nor beside a measured run. A profiler's counters per line
   would go on the same marks.
+
+### Making a kernel faster (2026-12-30)
+
+The aim: from "why is it slow" to "which version stays" without leaving the
+window, and quicker than a terminal with a profiler. Delta has nothing for it.
+
+- **The loop.** The agent writes down once how the kernel is called. CodeNib
+  runs it, says how much is computing and how much is waiting for memory, and on
+  which lines; then it measures each version against the code before and against
+  the best so far. A line can be pointed at, a version kept from the sheet.
+- **Against a terminal.** SciPy's `cdist_euclidean` on 1,000 by 1,000 points of
+  64 columns, one thread of a shared Intel Xeon, the same words to the same
+  agent (Claude Code), one after the other:
+
+  | | The window, twice | The terminal, once |
+  | --- | --- | --- |
+  | To the end | 5 min 12 s, 4 min 5 s | 13 min 34 s |
+  | Time saved in the end | 82%, 79% | 85% |
+  | Cost | $1.83, $1.29 | $4.77 |
+  | One more idea, afterwards | 39 s, its verdict after 25 s | 44 s |
+
+- **What that shows.** The time won is at the start: in the terminal the agent
+  first writes its own benchmark, answer check and profile. Once it has them, one
+  more idea takes as long as here. The terminal's version was also a little
+  better. What the window adds from then on is that the numbers are not the
+  agent's own, and that every version stays on one sheet.
+- **A kernel that waits for memory.** A 2048 by 2048 transpose: the sheet said
+  81% waiting after 22 s, and an 89% saving stood after 83 s.
+- **What was wrong at first.** Two good versions were compared by their savings
+  over the old code, which a noisy machine moves by more than they differ. They
+  now run side by side.
+- **On an H100.** A row softmax, 4,096 by 4,096, measured by the program itself
+  and not through the window, twice. *Kept on the chip* reads each row once and
+  works on it in the chip's own memory; *stored early* writes the exponentials
+  to the output first.
+
+  | | NVIDIA H100, two runs |
+  | --- | --- |
+  | Before | 0.086, 0.094 ms |
+  | Of it, waiting for memory | 32%, 42% |
+  | Kept on the chip | 15.3%, 17.4% saved |
+  | Stored early | no gain |
+  | Moving the data once | 0.081 ms |
+
+  Kept on the chip, the H100's kernel takes 0.079 to 0.081 ms, as long as moving
+  its data once, so little is left to win. From the source to why it is slow, by
+  line, took 21 and 30 s, and a version's verdict 18 to 32 s. The first run
+  shared the GPU with someone's training.
+- **What the GPU showed to be wrong.** The kernel waited for memory 32% of its
+  time and its lines about 70% of theirs. The lines' figure was the GPU's own
+  stall reasons, which count threads that wait while others work. Every line is
+  now measured the way the whole is.
+- **On an M6, against a terminal.** The same words to the same agent and model
+  for the same softmax, twice each, every run in a fresh copy. *Really saved* is
+  measured afterwards by one program for all of them, two rounds each.
+
+  | | The window | The terminal |
+  | --- | --- | --- |
+  | Why it is slow, before any edit | after 19 s, 38 s | not told |
+  | To the end | 7 min 15 s, 4 min 44 s | 5 min 2 s, 9 min 21 s |
+  | Of it, lost to dead connections | not known, 2 min 5 s | 1 min 24 s, 3 min 55 s |
+  | Cost | $0.58, $0.63 | $0.56, $0.48 |
+  | Ideas tried and judged | 4, 3 | 1, 1 |
+  | Really saved | 6%, 8% | 7%, 6% |
+  | What was said | 6 to 7%, 8% | no gain, 10% |
+
+- **What that shows.** Not a faster way: the times overlap, the cost is the same,
+  and so is the kernel in the end. What differs is what one knows. In one of two
+  terminal runs the agent's own benchmark could not tell a gain of 7% from noise;
+  it said the version was no faster and offered to take it back. The window's
+  words were right both times. One small kernel, with little to win (moving the
+  data takes 0.8 of 0.95 ms).
+- **The first run in the window was wrong.** It ended on "31% saved" for a version
+  that is 6 to 7% slower.
+- **The clock was wrong on a Mac.** To keep the GPU from slowing down,
+  something runs right before the kernel. It was not waited for, and a Mac's GPU
+  ran both at once: the kernel read 2.0 ms where it takes 0.95 ms. Versions that
+  spare memory looked good because they shared it better, and the agent followed.
+  A benchmark the agent wrote for itself in a terminal showed the mistake.
+- **And too short.** Woken for 2 ms, an M6 computes at two thirds of its speed in
+  one process and at all of it in the next, so the same code waited for memory
+  0% or 54% of its time. After 8 ms the same code says 48% and 49%.
+- **What to take from it.** Taking turns, new data and many repeats do not catch
+  a clock that is wrong for both sides. Each kind of chip needs its times held
+  against a benchmark written apart from this one before its verdicts are shown
+  to anyone. That is done for the M6 now (0.93 to 0.97 ms here, 0.94 to 1.00 ms
+  there). On the H100 an earlier, separate program agreed on which version wins,
+  with 11.6% saved.
+- **Small gains were missed.** Of two rounds on the terminal's version one said
+  5.9% faster, 12 of 12 turns; the other gave up after 7 turns, two of them
+  lost. A version may now lose three turns of eighteen. In a simulation with
+  bursts of noise that finds a gain of 6% in 93 of 100 rounds instead of 74, and
+  calls no gain a gain no more often than before (under 1 in 150).
+- **Not shown.** That the window is the quicker way on a GPU. Nothing here was
+  timed against Nsight: on the server at hand its command-line tool
+  stops at a lock file that another user left. On a Mac the lines stay unknown.

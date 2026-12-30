@@ -259,6 +259,45 @@ changed, the code elsewhere that uses the functions it edited, the docs about
 that code, and your notes on it. In the files below, a mark shows what the
 agent has read or changed, and where it is now.
 
+### Make a kernel faster
+
+In a project with C, C++, CUDA or Metal code, ask for a function to be made
+faster: *Make `cdist_euclidean` faster; we call it with 1,000 by 1,000 points.*
+The conversation then ends in a sheet that fills as the work goes on.
+
+- **Why it is slow.** Before anything is changed, CodeNib runs the kernel and
+  shows how much of its time is computing and how much is waiting for memory,
+  the lines that take it, and the least it could take: moving its data once,
+  with nothing computed.
+- **Each version.** The agent tries one idea at a time. A bar on the same scale
+  shows what each one takes, with the share it saves. A version whose answer
+  is off is marked wrong and not timed.
+- **Which one is best.** The best version so far runs beside each new one. A
+  saving in green was a real step ahead of it; one in grey was not, however
+  much it saves over the code you started from.
+- **Your turn.** The arrow beside a line puts that line in your message, so
+  that you can say what to try there. **Keep** makes a version the change; it
+  is measured once more first. **Go back** returns to the code before.
+
+CodeNib does the measuring, not the agent. The old and the new code take turns
+on data neither has seen, and a gain counts only when it shows in nearly every
+turn. What counts as the right answer is fixed before the first version. The
+kernel is built and run by CodeNib with your rights, outside the agent's
+sandbox, as the project's tests are after a change.
+
+To find what waits for memory, CodeNib runs the kernel a second time with all of
+its data squeezed into one small piece of memory, so that it is always close
+by. The kernel does the same work; the time that goes away was waiting.
+
+The numbers hold for the machine the project is on, and for the sizes named
+above the sheet.
+
+| Kernel | Needs | Not shown |
+| --- | --- | --- |
+| C, C++ | A compiler | |
+| CUDA | `nvcc` and an NVIDIA GPU; an idle one is chosen | The lines, where the GPU's owner does not let you sample it |
+| Metal | A Mac; macOS 26 or later for the wait for memory | The lines |
+
 In a project with GPU kernels (CUDA or Metal), a finished change also says which
 kernels it ends up in. One function in a shared header can be built into
 several, and a change that speeds up one may slow down another, so this is the
