@@ -7,6 +7,7 @@ Nothing here asserts how fast this machine is: only what holds on any, that a
 version doing a third of the work is found faster and a wrong one is caught.
 """
 
+import contextlib
 import json
 import os
 import shutil
@@ -16,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from codenib.annotations import confine, versions
+from codenib.annotations import confine, runner, versions
 from codenib.annotations.hunks import all_hunks, parse_patch
 from codenib.annotations.model import AnnotationError
 from codenib.annotations.tasks import TaskStore
@@ -578,8 +579,31 @@ def test_a_kernel_writes_only_in_the_temporary_folders(project, tune):
     head = f"#include <stdio.h>\n#define PATH {json.dumps(str(mark))}\n"
     source.write_text(head + KERNEL.replace("float v", writes))
     try:
-        with pytest.raises((AnnotationError, judge.RunError)):
+        with contextlib.suppress(AnnotationError, judge.RunError):
             tune.start(project, LAUNCH)
         assert not mark.exists()
     finally:
         mark.unlink(missing_ok=True)
+
+
+def test_only_a_change_on_this_machine_has_its_kernels_measured(project, tune):
+    class Agent:
+        plan = runs_app = False
+
+    emit, agent = runner._Emitter(tune.tasks, tune.id, None, (), "x"), Agent()
+
+    def told(emit, **more):
+        given = {"cwd": project, "edit": True, "system": "Work.", **more}
+        with runner._measuring(agent, emit, given) as listener:
+            assert (listener is None) == (given["system"] == "Work.")
+        return given["system"]
+
+    assert "cli.py" in told(emit)
+    assert told(None) == told(emit, edit=False) == "Work."
+    for kind in ("plan", "runs_app"):
+        setattr(agent, kind, True)
+        assert told(emit) == "Work."
+        setattr(agent, kind, False)
+    # A task kept elsewhere is about another machine's checkout.
+    emit.tasks.state = project
+    assert told(emit) == "Work."

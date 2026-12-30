@@ -2,6 +2,7 @@
 // the source says which lines go to memory, and only this says whether it
 // matters. What it finds stands with the versions its agent measured.
 
+import { firstLine } from "./TalkContents";
 import { Gauge, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -22,7 +23,7 @@ export function Measure({ kernel, on, repo, base, title }: { kernel?: string; on
   const [, setSeen] = useState({});
   if (!kernel) return null;
   const start = () => {
-    const run = call(repo, "POST", `${base}/measure`, { title: title.trim().split("\n")[0]!.slice(0, 200) })
+    const run = call(repo, "POST", `${base}/measure`, { title: firstLine(title).slice(0, 200) })
       .catch((e) => void toast.error(message(e)))
       .then(() => refreshNotes(repo))
       .then(() => {

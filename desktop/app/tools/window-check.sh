@@ -1521,7 +1521,7 @@ print(json.dumps([
     # It goes on with the code and does not measure it: the person does.
     {"name": "18j-unmeasured", "click": '.app-sidebar >> text="Make the scale kernel faster"', "wait": 'textarea[placeholder^="Write here"]', "timeout": 15000, "settle": 400,
      "expect": "!document.querySelector('.tp-measure')"},
-    {"name": "18k-unmeasured", "click": 'textarea[placeholder^="Write here"]', "type": "Unroll this one", "press": "Enter", "wait": ".tp-measure:enabled", "timeout": 60000, "settle": 400,
+    {"name": "18k-unmeasured", "click": 'textarea[placeholder^="Write here"]', "press": "Enter", "wait": ".tp-measure:enabled", "timeout": 60000, "settle": 400,
      "expect": "/^Measure scale on the /.test(document.querySelector('.tp-measure').innerText.trim()) && document.querySelectorAll('.vs-row').length === 3 && !document.querySelector('.vs-row .status-mark.is-done')"},
     {"name": "18l-measured", "click": ".tp-measure", "wait": '.vs-row:nth-child(4)[data-verdict="faster"]', "timeout": 90000},
     {"name": "18m-measured", "wait": '.vs-row:nth-child(4) .status-mark.is-done', "timeout": 30000, "settle": 800,

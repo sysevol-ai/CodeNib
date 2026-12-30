@@ -282,8 +282,13 @@ The conversation then ends in a sheet that fills as the work goes on.
 CodeNib does the measuring, not the agent. The old and the new code take turns
 on data neither has seen, and a gain counts only when it shows in nearly every
 turn. What counts as the right answer is fixed before the first version. The
-kernel is built and run by CodeNib with your rights, outside the agent's
-sandbox, as the project's tests are after a change.
+kernel is built and run by CodeNib, outside the agent's sandbox. On a Mac it can
+write only to temporary folders; elsewhere it runs with your rights, as the
+project's tests do after a change.
+
+If the code is one that nobody has measured, **Measure** below the conversation
+does it. On a Mac that also works for the first change to a Metal kernel that
+reads one picture and writes another.
 
 To find what waits for memory, CodeNib runs the kernel a second time with all of
 its data squeezed into one small piece of memory, so that it is always close
