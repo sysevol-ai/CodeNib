@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from codenib.eval.benchmarks.data_path import run
+from codenib.eval.experiments.data_path import run
 from codenib.web import datapath
 
 CASES = sorted(p for p in run.CASES.iterdir() if (p / "case.json").is_file())
@@ -54,7 +54,10 @@ def test_the_path_arm_says_what_the_screen_would():
 
 def test_only_a_function_that_does_something_else_counts_as_changed():
     before = "def a(x):\n    return x + 1\n\n\ndef b(x):\n    return x\n"
-    after = "def a(x):\n    # the same\n    return x + 1\n\n\ndef b(x):\n    return x * 1\n\n\ndef c():\n    pass\n"
+    after = (
+        "def a(x):\n    # the same\n    return x + 1\n\n\n"
+        "def b(x):\n    return x * 1\n\n\ndef c():\n    pass\n"
+    )
     assert run.changed(before, after) == ["b", "c"]
     assert run.changed(before, "def broken(:") == ["a", "b"]
 

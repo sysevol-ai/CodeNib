@@ -550,7 +550,7 @@ where the chip holds the kernel up, at which lines, version beside version.
   came from. A version in a task's worktree stands beside the others before it
   is merged. A thread can be started from a part. The first page of a project
   lists where each chip is held up. CodeNib does not measure; it reads.
-- **A number for the claim.** `codenib/eval/benchmarks/data_path` starts a
+- **A number for the claim.** `codenib/eval/experiments/data_path` starts a
   thread through the service's own routes, with and without what the screen
   would write into it, and measures the kernel again in the agent's worktree.
   Three small cases so far. Checked with a stand-in agent only: no model has

@@ -24,7 +24,7 @@ case's own untouched script. What is recorded for each run:
 - ``beside``: how many other functions it changed;
 - ``seconds``: from the thread's start to its rest.
 
-    python -m codenib.eval.benchmarks.data_path.run --out results.json
+    python -m codenib.eval.experiments.data_path.run --out results.json
 
 The agent is the person's own Claude Code (or ``--agent codex``), so a run
 spends their plan. ``--claude PATH`` puts another program in its place, which
@@ -109,7 +109,8 @@ def about(measured: Dict[str, Any], file: str) -> str:
             + (f" and keep the error within {limit}" if limit is not None else "")
             + ". Say which part of the path the change aims at before you make it.",
             f"When it is measured again, write the result to {FOLDER}/ as"
-            f' {Path(file).name} is written, with "from": "{name}", so the two'
+            f" {Path(file).name} is written,"
+            f' with "from": {json.dumps(name)}, so the two'
             " stand beside each other.",
         ]
     )
