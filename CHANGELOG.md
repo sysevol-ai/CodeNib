@@ -234,6 +234,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- The Mac app opens a project whose symbol graph cannot be built, such as C++,
+  CUDA or Metal code without a `compile_commands.json`. It opened once, and
+  stopped with "CodeNib stopped (exit status: 2)" after a merge or the next time.
+- CUDA and Metal files have syntax colours in the Mac app's editor, as they had
+  in a diff.
 - The model menu in the Mac app asks the agent for its models again when the list
   is more than ten minutes old, so a new model shows without opening the app again.
 - A long line of code at the end of a conversation in the Mac app no longer

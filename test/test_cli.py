@@ -2295,6 +2295,32 @@ def test_wiki_still_stops_when_a_requested_view_fails(
     assert "requested views failed: symbol_graph" in capsys.readouterr().err
 
 
+def test_the_app_opens_a_project_whose_graph_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # GPU code without a compile_commands.json: it opened once, and never again.
+    monkeypatch.setenv("CODENIB_WIKI_OPEN_FIRST", "1")
+    monkeypatch.setattr(cli, "_graph_is_built", lambda _repo: True)
+    result, captured, requested = _wiki_with_failed_views(
+        tmp_path, monkeypatch, ["symbol_graph"], ["--preset", "graph"]
+    )
+    assert result == 0
+    assert "symbol_graph" in requested[0]
+    assert "opens without the symbol graph" in capsys.readouterr().out
+    assert "symbol_graph" not in captured["reindex_argv"]
+
+
+@pytest.mark.parametrize("status, built", [("fresh", True), ("failed", False)])
+def test_a_graph_that_failed_is_tried_again_behind_the_open_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str, built: bool
+) -> None:
+    noted = {"symbol_graph": SimpleNamespace(status=status)}
+    monkeypatch.setattr(cli, "_built_views", lambda _repo: noted)
+    assert cli._graph_is_built(tmp_path) is built
+
+
 def test_wiki_visual_facts_publish_current_indexed_commit(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

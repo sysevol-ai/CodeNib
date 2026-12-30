@@ -235,7 +235,7 @@ export function ReviewView({
         // a merge brings code, start it again so it can be searched.
         // One into another worktree brings the Wiki none.
         const code = (hunks ?? []).some((h) => !/\.(md|mdx|markdown|rst|txt)$/i.test(h.path));
-        if (mode === "merge" && code && !asked?.on.at && !d?.info?.capabilities?.symbol_navigation) {
+        if (mode === "merge" && code && !asked?.on.at && d?.info?.languages?.length === 0) {
           toast("Code arrived: indexing it");
           await restart(repo);
         }
