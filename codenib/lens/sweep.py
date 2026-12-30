@@ -6,8 +6,9 @@
 A chip keeps what it works on near by while it fits; past that the data comes
 from further away and each element costs more. A change can gain on one side
 of that and nothing on the other, and the source says neither. So both are run
-over a range of sizes, turn about, and beside them a kernel that only copies
-each element: the least a kernel can do that reads and writes each one once.
+on the size where an element is cheapest and on the largest, each by itself, and
+beside them a kernel that only copies each element: the least a kernel can do
+that reads and writes each one once.
 
 Their answers are compared first; a kernel whose answer is another one is not
 timed. Every number is a time that was measured. Metal on a Mac only, and only
@@ -35,7 +36,7 @@ RUNNER = Path(__file__).with_name("metal_sweep.swift")
 STAND_IN = "CODENIB_SWEEP_COMMAND"
 #: Pairs of runs of each size. The middle of what 7 or more of them show lies
 #: between their least and most 98 times of 100, whatever way they scatter.
-RUNS = 9
+RUNS = 7
 _TIMEOUT_SECONDS = 900
 _COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 
@@ -91,9 +92,18 @@ def fits(text: str, name: str) -> bool:
     )
 
 
-def run(before: str, now: str, function: str) -> Dict[str, Any]:
+def sides(known: List[Dict[str, Any]], kernel: str) -> List[int]:
+    """The sizes an earlier version of a kernel was told by."""
+
+    ids = [str(chip["id"]).split("/") for chip in known]
+    return [int(one[-1]) for one in ids if one[-2] == kernel and one[-1]]
+
+
+def run(
+    before: str, now: str, function: str, at: Optional[List[int]] = None
+) -> Dict[str, Any]:
     """Runs a kernel beside what it was, both as Metal source; what the runner
-    measured, as it wrote it down."""
+    measured, as it wrote it down. ``at`` are the sizes, where they are known."""
 
     command = _command()
     if command is None:
@@ -109,6 +119,8 @@ def run(before: str, now: str, function: str) -> Dict[str, Any]:
         new.write_text(now, encoding="utf-8")
         argv = [*command, str(new), "--against", str(old)]
         argv += ["--function", function, "--runs", str(RUNS)]
+        if at:
+            argv += ["--sides", ",".join(map(str, at))]
         try:
             done = subprocess.run(
                 argv,

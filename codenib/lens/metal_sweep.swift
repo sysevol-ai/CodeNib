@@ -5,7 +5,7 @@
 // Sweep a Metal compute kernel over picture sizes on this Mac's GPU.
 //
 //   swift metal_sweep.swift <kernel.metal> [--function name] [--runs 7]
-//                           [--against before.metal]
+//                           [--against before.metal] [--sides 512,8192]
 //                           [--smallest 64] [--largest 8192] [--repeats n]
 //
 // The kernel is compiled from its source as it stands, and run on pictures
@@ -16,9 +16,12 @@
 // together say how much of the time is moving the data and how much is the
 // kernel's own work.
 //
-// With `--against`, the same kernel as it was before a change is run turn about
-// with it: what the machine does meanwhile falls on both alike. Their answers
-// are compared first, and one that differs by more than rounding is not timed.
+// With `--against`, the kernel is told beside what it was before a change, at
+// two sizes: where a pixel was cheapest and the largest, or `--sides`. Their
+// answers are compared first, and one that differs by more than rounding is not
+// timed. The two never run back to back: a kernel can leave the GPU slow for a
+// second after it, and the other would look slow for that alone. On an M6 one
+// took 80 ms by itself and 120 ms right after a heavier one.
 //
 // Prints one JSON object, read by `sweep.py` beside this file.
 // The kernel must take a picture to read at texture 0 and one to write at
@@ -39,6 +42,7 @@ var runs = 7
 var smallest = 64
 var largest = 8192
 var fixed = 0
+var asked: [Int] = []
 var args = Array(CommandLine.arguments.dropFirst())
 while !args.isEmpty {
     let arg = args.removeFirst()
@@ -49,6 +53,7 @@ while !args.isEmpty {
     switch arg {
     case "--function": wanted = value()
     case "--against": against = value()
+    case "--sides": asked = value().split(separator: ",").compactMap { Int($0) }
     case "--runs": runs = max(3, Int(value()) ?? 7)
     case "--smallest": smallest = max(8, Int(value()) ?? 64)
     case "--largest": largest = Int(value()) ?? 8192
@@ -223,40 +228,70 @@ if let before {
 }
 
 var points: [[String: Any]] = []
-for side in right ? sides : [] {
-    guard let src = picture(side), let dst = picture(side) else { break }
+
+/// As many pixels in each timed buffer whatever the size, so that every size is
+/// timed with the GPU at work for as long: a short burst runs on a GPU that has
+/// not come up to speed, and would look slow for that alone.
+func times(_ elements: Int) -> Int { fixed > 0 ? fixed : min(4096, max(1, 134_217_728 / elements)) }
+
+func measured(_ side: Int, _ body: (MTLTexture, MTLTexture, Int) -> [String: Any]) {
+    guard let src = picture(side), let dst = picture(side) else { return }
     _ = spent(fill, [src], side: side, times: 1)
     let elements = side * side
-    // As many pixels in each timed buffer whatever the size, so that every
-    // size is timed with the GPU at work for as long: a short burst runs on a
-    // GPU that has not come up to speed, and would look slow for that alone.
-    let times = fixed > 0 ? fixed : min(4096, max(1, 134_217_728 / elements))
-    var mine: [Double] = []
-    var plain: [Double] = []
-    var was: [Double] = []
-    for run in 0..<(runs + 2) {
-        // Turn about, so that a drift in the machine falls on both alike.
-        var old = 0.0
-        if let before, run % 2 == 0 { old = spent(before, [src, dst], side: side, times: times) }
-        let a = spent(kernel, [src, dst], side: side, times: times)
-        if let before, run % 2 == 1 { old = spent(before, [src, dst], side: side, times: times) }
-        let b = spent(copy, [src, dst], side: side, times: times)
-        if run >= 2 { mine.append(a); plain.append(b); was.append(old) } // the first two warm up
-    }
-    var point: [String: Any] = [
-        "side": side,
-        "elements": elements,
-        "bytes": 2 * elements * bytesPerPixel,
-        "repeats": times,
-        "ns": three(mine, per: elements),
-        "copy_ns": three(plain, per: elements),
-    ]
-    if before != nil {
-        // Each run of the one beside the run of the other next to it, in seconds.
-        point["before_ns"] = three(was, per: elements)
-        point["turns"] = zip(was, mine).map { [$0, $1] }
-    }
+    var point: [String: Any] = ["side": side, "elements": elements, "bytes": 2 * elements * bytesPerPixel, "repeats": times(elements)]
+    point.merge(body(src, dst, elements)) { $1 }
     points.append(point)
+}
+
+if let before {
+    /// A kernel by itself: the GPU rests until what ran before no longer
+    /// shows, and the first run only brings it up to speed.
+    func alone(_ state: MTLComputePipelineState, _ textures: [MTLTexture], _ side: Int) -> Double {
+        usleep(1_500_000)
+        let runs = (0..<4).map { _ in spent(state, textures, side: side, times: times(side * side)) }
+        return runs.dropFirst().sorted()[1]
+    }
+    var told = asked.filter { sides.contains($0) }
+    if right && told.isEmpty {
+        let costs = sides.map { side -> Double in
+            guard let src = picture(side), let dst = picture(side) else { return .infinity }
+            _ = spent(fill, [src], side: side, times: 1)
+            let runs = (0..<4).map { _ in spent(before, [src, dst], side: side, times: times(side * side)) }
+            return runs.dropFirst().sorted()[1] / Double(side * side)
+        }
+        told = Array(Set([sides[costs.indices.min { costs[$0] < costs[$1] }!], sides.last!])).sorted()
+    }
+    for side in right ? told : [] {
+        measured(side) { src, dst, elements in
+            var was: [Double] = []
+            var mine: [Double] = []
+            for run in 0..<runs {
+                // One goes first as often as the other: a drift falls on both.
+                if run % 2 == 0 { was.append(alone(before, [src, dst], side)) }
+                mine.append(alone(kernel, [src, dst], side))
+                if run % 2 == 1 { was.append(alone(before, [src, dst], side)) }
+            }
+            let plain = [alone(copy, [src, dst], side)]
+            return [
+                "ns": three(mine, per: elements), "copy_ns": three(plain, per: elements), "before_ns": three(was, per: elements),
+                // Each run of the one beside the run of the other next to it, in seconds.
+                "turns": zip(was, mine).map { [$0, $1] },
+            ]
+        }
+    }
+} else {
+    for side in sides {
+        measured(side) { src, dst, elements in
+            var mine: [Double] = []
+            var plain: [Double] = []
+            for run in 0..<(runs + 2) {
+                let a = spent(kernel, [src, dst], side: side, times: times(elements))
+                let b = spent(copy, [src, dst], side: side, times: times(elements))
+                if run >= 2 { mine.append(a); plain.append(b) } // the first two warm up
+            }
+            return ["ns": three(mine, per: elements), "copy_ns": three(plain, per: elements)]
+        }
+    }
 }
 
 func sysctl(_ name: String) -> String {
@@ -284,7 +319,7 @@ var result: [String: Any] = [
         "low power": ProcessInfo.processInfo.isLowPowerModeEnabled ? "on" : "off",
         "format": "rgba32Float",
     ],
-    "tool": "CodeNib size sweep: GPU time of each command buffer, best of \(runs) runs after 2 to warm up",
+    "tool": "CodeNib size sweep: GPU time of each command buffer, \(runs) runs after a warm-up",
     "points": points,
 ]
 if let answers { result["answers"] = answers }

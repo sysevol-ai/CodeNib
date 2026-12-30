@@ -34,11 +34,15 @@ def point(side, ns, over):
     return {"side": side, "elements": n, "ns": three(ns * over),
             "before_ns": three(ns), "copy_ns": three(ns / 2), "turns": turns}
 right = "WRONG" not in new
+points = [point(64, 4, 1), point(512, 1, gain[0]), point(8192, 2, gain[1])]
+if "--sides" in sys.argv:
+    at = sys.argv[sys.argv.index("--sides") + 1].split(",")
+    points = [one for one in points if str(one["side"]) in at]
+    assert len(points) == len(at) == 2
 print(json.dumps({"kernel": sys.argv[sys.argv.index("--function") + 1],
     "chip": "Stand-in",
     "answers": {"apart": 0 if right else 0.5, "most": 1, "broken": 0, "right": right},
-    "points": [point(64, 4, 1), point(512, 1, gain[0]), point(8192, 2, gain[1])]
-    if right else []}))
+    "points": points if right else []}))
 """
 
 

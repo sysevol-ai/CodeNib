@@ -110,7 +110,8 @@ def measure(
         chips = {str(chip["id"]): chip for chip in trials.get("chips") or []}
         on: Dict[str, Any] = {}
         for _, name, before, now in sources:
-            ran = sweep.run(before, now, name)
+            at = sweep.sides(list(chips.values()), name)
+            ran = sweep.run(before, now, name, at)
             for one in sweep.results(ran, list(chips.values()), len(sources) > 1):
                 # What it took before is told once, by the first that was timed.
                 chips.setdefault(one["chip"]["id"], one["chip"])
