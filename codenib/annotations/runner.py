@@ -1306,6 +1306,22 @@ def _remove_worktree(repo: Path, worktree: Path, shared: bool = False) -> None:
         _git(repo, "worktree", "prune", check=False)
 
 
+def _clear_away(
+    repo: Path, tasks: TaskStore, task_id: str, worktree: Path
+) -> Dict[str, Any]:
+    """Remove the worktree and branch of a run that changed nothing; the fields
+    of the task that change with it.
+
+    The task has no worktree from before the first file goes: whoever reads its
+    change meanwhile (``review``) would take the missing files for deleted ones.
+    """
+
+    tasks.update(task_id, worktree="")
+    _remove_worktree(repo, worktree)
+    _drop_branch(repo, task_id, False)
+    return {"worktree": "", "branch": ""}
+
+
 def _parent_worktree(repo: Path, tasks: TaskStore, task: Task) -> List[Path]:
     """The worktree a fork came from, when it is there."""
 
@@ -2243,9 +2259,7 @@ def run_task(
         elif edit and not diff and (not results or _only_asked(store, task)):
             # No change to review. An answered request makes its worktree anew
             # if a follow-up needs one (``start_follow_up``).
-            _remove_worktree(repo, worktree, shared)
-            _drop_branch(repo, task.id, shared)
-            cleared = {"worktree": "", "branch": "", "turns": []}
+            cleared = {**_clear_away(repo, tasks, task.id, worktree), "turns": []}
         cleared.update(_trials_left(tasks, task.id, diff, run_dir / "diff.patch"))
         return tasks.update(
             task.id,
@@ -2270,10 +2284,10 @@ def run_task(
         if edit and (
             shared or not made or not (unread or _has_changes(worktree, base))
         ):
-            _remove_worktree(repo, worktree, shared)
-            _drop_branch(repo, task.id, shared)
             if keep:
-                cleared = {"worktree": "", "branch": ""}
+                cleared = _clear_away(repo, tasks, task.id, worktree)
+            else:
+                _remove_worktree(repo, worktree, shared)
         message = str(exc) or exc.__class__.__name__
         if emit is not None:
             try:
@@ -2793,9 +2807,7 @@ def follow_up(
                 continue
         cleared: Dict[str, Any] = {}
         if not diff and not run.error and _only_asked(store, task):
-            _remove_worktree(repo, worktree)
-            _drop_branch(repo, task.id, False)
-            cleared = {"worktree": "", "branch": ""}
+            cleared = _clear_away(repo, tasks, task.id, worktree)
             turns = []
         # Another turn may have left another version.
         cleared.update(_trials_left(tasks, task.id, diff, patch_path))
@@ -3170,6 +3182,13 @@ def _live_patch(repo: Path, task: Task) -> Optional[Tuple[str, Dict[str, Any]]]:
     return _text(done.stdout)[:_MAX_PATCH_BYTES], pulled
 
 
+def _run_of(task: Task) -> Tuple[str, str, str]:
+    """Differs once the run a live patch was read in is over, also when the
+    next one has begun in a worktree at the same path."""
+
+    return task.status, task.worktree, task.finished
+
+
 def _mark(repo: Path, task: Task, status: str, state: Optional[Path] = None) -> None:
     store = AnnotationStore(repo, state)
     for annotation_id in task.inputs + task.results:
@@ -3221,13 +3240,18 @@ def review(
     read, and are decided on in the whole change.
     """
 
-    task = TaskStore(repo, state).get(task_id)
+    tasks = TaskStore(repo, state)
+    task = tasks.get(task_id)
     if turn and not task.diff.get("turn"):
         return {"patch": "", "hunks": []}
     patch = None
     pulled = task.diff.get("pulled")
     if task.status == "running" and task.kind == "change" and not turn:
         live = _live_patch(repo, task)
+        if _run_of(tasks.get(task_id)) != _run_of(task):
+            # It ended while its files were read, and a worktree without a
+            # change is removed then: what was missing is not the agent's doing.
+            return review(repo, task_id, state)
         if live is not None:
             patch, pulled = live
     elif pulled is None and task.diff.get("commits"):
