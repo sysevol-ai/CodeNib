@@ -1,4 +1,4 @@
-import { addedName, wordsOnly } from "./pictures";
+import { addedName, wordsOnly } from "./pictureText.ts";
 import type { Trials } from "./trials";
 // What CodeNib's local service returns, as far as the window reads it.
 
