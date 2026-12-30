@@ -31,6 +31,12 @@ class BuildError(RuntimeError):
     """The compiler's own words."""
 
 
+def _quoted(name: object) -> str:
+    """A path, or a name, as a C string."""
+
+    return '"' + str(name).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def _call(launch: Launch) -> str:
     """The kernel's arguments, as C writes them."""
 
@@ -69,12 +75,12 @@ def _dim(launch: Launch, texts: tuple) -> str:
 def entry(launch: Launch, kernel: Path) -> str:
     """The generated file: the kernel's own, then one plain function."""
 
-    say = f'#include "{kernel}"\n#include <stdint.h>\n'
+    say = f"#include {_quoted(kernel)}\n#include <stdint.h>\n"
     if launch.chip == "metal":
         return _metal_entry(launch)
     plain = '#ifdef __cplusplus\nextern "C"\n#endif\n'
     head = plain + "void cn_call(void **cn_b, const long *cn_s) {\n" + _named(launch)
-    if launch.chip == "cuda":
+    if launch.chip == "cuda" and launch.grid:
         grid = f"dim3({_dim(launch, launch.grid)}), dim3({_dim(launch, launch.group)})"
         return f"{say}{head}  {launch.function}<<<{grid}>>>({_call(launch)});\n}}\n"
     return f"{say}{head}  {launch.function}({_call(launch)});\n}}\n"
@@ -84,7 +90,7 @@ def _metal_entry(launch: Launch) -> str:
     """How the kernel is dispatched, for ``metal.m`` to read."""
 
     lines = ["#include <stdint.h>", "#include <string.h>", ""]
-    lines.append(f'const char *cn_kernel = "{launch.function}";')
+    lines.append(f"const char *cn_kernel = {_quoted(launch.function)};")
     lines.append("void cn_shape(const long *cn_s, unsigned *cn_to) {")
     lines.append(_named(launch).rstrip("\n"))
     three = [*launch.grid, *["1"] * (3 - len(launch.grid))]
@@ -224,9 +230,10 @@ def build(launch: Launch, root: Path, tree: Path, into: Path) -> Path:
     if launch.chip == "metal":
         if sys.platform != "darwin":
             raise BuildError("Metal runs on a Mac only")
-        (into / "kernel.metal").write_text(
-            whole_metal(kernel, [kernel.parent, tree]), "utf-8"
-        )
+        given = [f[2:].partition("=") for f in launch.flags if f.startswith("-D")]
+        head = "".join(f"#define {name} {value or 1}\n" for name, _, value in given)
+        text = whole_metal(kernel, [kernel.parent, tree])
+        (into / "kernel.metal").write_text(head + text, "utf-8")
         argv = ["clang", "-fobjc-arc", "-O2", *beside, *_LAST, "-o", str(library)]
         argv += [str(source), str(DEVICE / "metal.m")]
         _run([*argv, "-framework", "Metal", "-framework", "Foundation"], into)
@@ -262,7 +269,7 @@ def whole_metal(kernel: Path, folders: List[Path], seen: tuple = ()) -> str:
     """The file with its own includes written in: a Mac without Xcode compiles
     Metal from one text only. Lines keep the numbers they have in the file."""
 
-    out = [f'#line 1 "{kernel.name}"']
+    out = [f"#line 1 {_quoted(kernel.name)}"]
     for n, line in enumerate(kernel.read_text("utf-8").splitlines(), 1):
         name = line.split('"')[1] if line.lstrip().startswith('#include "') else ""
         found = next(
@@ -278,5 +285,5 @@ def whole_metal(kernel: Path, folders: List[Path], seen: tuple = ()) -> str:
         elif found.resolve() not in seen:
             seen = (*seen, found.resolve())
             out.append(whole_metal(found, folders, seen))
-            out.append(f'#line {n + 1} "{kernel.name}"')
+            out.append(f"#line {n + 1} {_quoted(kernel.name)}")
     return "\n".join(out) + "\n"

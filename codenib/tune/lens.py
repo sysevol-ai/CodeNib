@@ -94,7 +94,7 @@ def _placed(text: str, asked: Sequence[int], tree: Path) -> Dict[int, Place]:
         blocks = [b.splitlines() for b in text.split("\n\n")]
         if len(blocks) != len(asked):  # nothing inlined anywhere: one line each
             blocks = [[line] for line in text.splitlines()]
-        pairs = zip(asked, blocks)
+        pairs = zip(asked, blocks, strict=False)
     else:
         blocks = []
         for line in text.splitlines():
@@ -102,7 +102,7 @@ def _placed(text: str, asked: Sequence[int], tree: Path) -> Dict[int, Place]:
                 blocks.append([])
             elif blocks:
                 blocks[-1].append(line)
-        pairs = zip(asked, blocks)
+        pairs = zip(asked, blocks, strict=False)
     for address, places in pairs:
         for place in places:
             where = place.rsplit("(", 1)[-1] if sys.platform == "darwin" else place

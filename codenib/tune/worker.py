@@ -109,7 +109,7 @@ class Kernel:
             raise Failed(lib.cn_error().decode(errors="replace"))
 
     def put(self, given: List[Any]) -> None:
-        for i, (arg, values) in enumerate(zip(self.data, given)):
+        for i, (arg, values) in enumerate(zip(self.data, given, strict=True)):
             if values is not None:
                 self.lib.cn_put(i, values.ctypes.data_as(ctypes.c_void_p))
             elif arg["role"] == "out":

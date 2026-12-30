@@ -224,11 +224,16 @@ def _arg(given: Any, at: int, sizes: Mapping[str, int]) -> Arg:
     if role not in ROLES:
         raise LaunchError(f"{what}: role must be one of {', '.join(ROLES)}")
     fill = given.get("fill") or {}
+    if fill in ("normal", "uniform"):
+        fill = {fill: [0, 1]}
     if not isinstance(fill, dict) or len(fill) > 1 or set(fill) - set(FILLS):
-        raise LaunchError(f"{what}: fill is one of {', '.join(FILLS)}")
+        raise LaunchError(
+            f'{what}: fill is one of {", ".join(FILLS)}, as {{"normal": [0, 1]}}'
+        )
     if "integers" in fill:
         low, high = _two(fill["integers"], what)
-        _number(low, sizes, what), _number(high, sizes, what)
+        _number(low, sizes, what)
+        _number(high, sizes, what)
     elif "uniform" in fill or "normal" in fill:
         pair = _two(next(iter(fill.values())), what)
         if not all(isinstance(v, (int, float)) for v in pair):
@@ -310,7 +315,9 @@ def read(given: Mapping[str, Any], root: Path, inputs: str = "") -> Launch:
             str(int(k)): str(v) for k, v in (given.get("threadgroup") or {}).items()
         },
     )
-    if chip != "cpu" and not (1 <= len(launch.grid) <= 3 and launch.group):
+    # A CUDA function without them is one that launches the kernel itself.
+    either = launch.grid or launch.group or chip == "metal"
+    if chip != "cpu" and either and not (1 <= len(launch.grid) <= 3 and launch.group):
         raise LaunchError(
             'grid and group: how many groups, and threads in one, as ["rows"], [256]'
         )
