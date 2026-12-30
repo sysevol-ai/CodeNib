@@ -494,6 +494,7 @@ export function DataPathView({ repo }: { repo: string }) {
                     {shown.name}
                     {shown.speed ? ` · ${speedOf(shown.speed)}` : ""}
                   </span>
+                  {sweeps && shown.tool && <span className="dp-quiet dp-by">Reported by: {shown.tool}</span>}
                 </h2>
                 <Path chip={c} version={shown} chosen={c === chip ? part.id : ""} onChoose={(id) => setChosen({ chip: c.chip, version: shown.name, part: id })} />
                 <Versions chip={c} chosen={shown} part={c === chip ? part.id : ""} onChoose={(v, id) => setChosen({ chip: c.chip, version: v.name, part: id ?? v.tightest })} />

@@ -1212,14 +1212,14 @@ print(json.dumps([
     {"name": "18d2-shown", "run": "document.querySelector('.sw').scrollIntoView()", "settle": 400,
      "expect": "/From 8 MB to 64 MB of data, a pixel comes to cost 2\\.\\d× as much/.test(document.querySelector('.sw-says').textContent)"
                " && /moving the data sets the speed/.test(document.querySelector('.sw-says').textContent)"
-               " && /Against baseline: no faster at any size/.test(document.querySelector('.sw-version.is-on').textContent)"
+               " && /^one read0\\.088 nsbaselineno fasterno faster6%$/.test(document.querySelector('.sw-version.is-on').textContent)"
                " && document.querySelectorAll('.sw-other, .sw-copy').length === 2"
                # The few numbers it comes down to stand above the sentences.
                " && [...document.querySelectorAll('.sw-readings dd')].map((d) => d.textContent).join(' ') === '0.088ns 2.3× 1.0×'"},
     {"name": "18d3-point", "hover": ".sw-chart svg", "wait": ".sw-tip", "settle": 300,
      "expect": "/plain copy: 0\\.\\d+ ns/.test(document.querySelector('.sw-tip').textContent)"},
     {"name": "18d4-other", "click": ".sw-version >> nth=0", "wait": ".sw-version.is-on >> text=baseline", "settle": 300,
-     "expect": "/Where it started/.test(document.querySelector('.sw-version.is-on').textContent)"},
+     "expect": "/where it started/.test(document.querySelector('.sw-version.is-on').textContent)"},
     # Off a Mac the sweep says why it cannot run, and nothing is kept.
     {"name": "18d5-run", "click": "text=Sweep a kernel", "wait": ".sw-run select", "settle": 200,
      "expect": "[...document.querySelectorAll('.sw-run option')].map((o) => o.textContent).join() === 'kernels/blur-one-read.metal,kernels/blur.metal'"},
