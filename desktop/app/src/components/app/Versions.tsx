@@ -61,8 +61,9 @@ function said(trials: Trials, chip: Chip, id: string): string[] {
   const v = trials.versions.find((one) => one.id === id);
   const r = v?.on[chip.id];
   if (!v || !r) return [];
-  if (r.state === "wrong") return [v.why, `Its answer is wrong. ${r.note ?? ""}`];
-  if (r.state !== "timed" || r.saved === undefined) return [v.why, r.note ?? ""];
+  const why = /[\p{L}\p{N})`%]$/u.test(v.why) ? `${v.why}.` : v.why;
+  if (r.state === "wrong") return [why, `Its answer is wrong. ${r.note ?? ""}`];
+  if (r.state !== "timed" || r.saved === undefined) return [why, r.note ?? ""];
   const [low, high] = r.range ?? [r.saved, r.saved];
   const wide = percent(low) !== percent(high);
   const between = `between ${percent(Math.min(Math.abs(low), Math.abs(high)))} and ${percent(Math.max(Math.abs(low), Math.abs(high)))}`;
@@ -80,7 +81,7 @@ function said(trials: Trials, chip: Chip, id: string): string[] {
     r.again?.state === "timed" && r.again.saved !== undefined
       ? `Measured again as you kept it: ${percent(r.again.saved)} ${r.again.saved > 0 ? "less" : "more"} time.`
       : "";
-  return [v.why, verdict, over, elsewhere(trials, chip, v.on), right, again];
+  return [why, verdict, over, elsewhere(trials, chip, v.on), right, again];
 }
 
 export function Versions({
@@ -158,7 +159,7 @@ export function Versions({
                 </span>
                 <span className="vs-lane">
                   {time !== undefined && <Bar took={time} seen={r} x={x} />}
-                  {chip.limit && before !== undefined && <i className="vs-least" style={{ left: `${x(chip.limit.ms)}%` }} title={`${chip.limit.why}: ${ms(chip.limit.ms)}`} />}
+                  {chip.limit && time !== undefined && <i className="vs-least" style={{ left: `${x(chip.limit.ms)}%` }} title={`${chip.limit.why}: ${ms(chip.limit.ms)}`} />}
                   {time === undefined && <span className="vs-says">{r?.state === "wrong" ? "Wrong answer" : trials.looking && one === BEFORE ? "Measuring it as it is" : r?.state === "measuring" ? "Checking its answer" : (r?.note ?? "Not measured")}</span>}
                 </span>
                 <span className="vs-ms">{time !== undefined && ms(time)}</span>
@@ -202,9 +203,9 @@ export function Versions({
               <button type="button" className="vs-line" disabled={!onLine} title={`Open ${h.path}:${h.line}`} onClick={() => onLine?.(h.path, h.line)}>
                 <span className="vs-share">{Math.round(h.share * 100)}%</span>
                 <span className="vs-part" title={h.waiting ? `Waiting for memory ${percent(h.waiting / h.share)} of it` : undefined}>
-                  <i style={{ flexGrow: h.share - (h.waiting ?? 0) }} />
-                  <i className="is-waiting" style={{ flexGrow: h.waiting ?? 0 }} />
-                  <i className="is-rest" style={{ flexGrow: all[0].share - h.share }} />
+                  <i style={{ flexGrow: (h.share - (h.waiting ?? 0)) / all[0].share }} />
+                  <i className="is-waiting" style={{ flexGrow: (h.waiting ?? 0) / all[0].share }} />
+                  <i className="is-rest" style={{ flexGrow: 1 - h.share / all[0].share }} />
                 </span>
                 <span className="vs-n">{h.line}</span>
                 <span className="vs-code">

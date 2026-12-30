@@ -22,14 +22,14 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from filelock import FileLock, Timeout
 
 from ..annotations.model import AnnotationError
 from ..annotations.tasks import TaskStore
 from ..paths import user_state_dir
-from . import build, cli, judge, launch, lens
+from . import build, cli, gpu, judge, launch, lens
 
 log = logging.getLogger(__name__)
 
@@ -108,6 +108,7 @@ class Tune:
         try:
             if script:
                 (new / "make.py").write_text(script, "utf-8")
+            given, busy = _on_a_gpu(given, root)
             asked = launch.read(given, root, str(new / "make.py") if script else "")
             (new / "launch.json").write_text(json.dumps(given), "utf-8")
             self._save(
@@ -154,7 +155,7 @@ class Tune:
                 "best": "",
             }
         )
-        return lens.words(sight, tree)
+        return "\n".join([lens.words(sight, tree), *([busy] if busy else [])])
 
     def _answers(
         self, asked: launch.Launch, root: Path, library: Path, folder: Path
@@ -376,6 +377,23 @@ class Tune:
         if do == "list":
             return self.listed()
         raise TuneError(f"unknown: {do!r}")
+
+
+def _on_a_gpu(given: Dict[str, Any], root: Path) -> Tuple[Dict[str, Any], str]:
+    """A CUDA launch with the GPU it is measured on, built for that GPU, and
+    a word when others are using it."""
+
+    if launch.read(given, root).chip != "cuda" or given.get("gpu"):
+        return given, ""
+    found = gpu.pick()
+    if not found:
+        return given, ""
+    flags = [str(f) for f in given.get("flags") or ()]
+    named = ("-arch", "-gencode", "--gpu-architecture", "--generate-code")
+    if found.arch and not any(f.startswith(named) for f in flags):
+        flags.append(f"-arch={found.arch}")
+    said = "Every GPU here is in use, so times may be uneven." if found.busy else ""
+    return {**given, "gpu": found.uuid, "flags": flags}, said
 
 
 def _not_built(exc: build.BuildError, folder: Path) -> str:

@@ -234,7 +234,7 @@ def make_faster(say, tool, came):
     """A kernel, what holds it up, a wrong version and a faster one: CodeNib
     measures them all, as it does for a real agent."""
 
-    cli = Path(__file__).resolve().parents[3] / "codenib" / "tune" / "cli.py"
+    cli = os.environ["STUB_AGENT_TUNE"]
     source, launch = Path("fast/scale.c"), Path(".codenib/scale.json")
     for path in (source, launch):
         path.parent.mkdir(exist_ok=True)
@@ -258,7 +258,7 @@ def make_faster(say, tool, came):
     def me(*words):
         said = shlex.join(["tune", *words])
         say(tool("Bash", command=said))
-        argv = [sys.executable, "-I", str(cli), *words]
+        argv = [sys.executable, "-I", cli, *words]
         done = subprocess.run(argv, capture_output=True, text=True, check=False)
         came("Bash", done.stdout, {"stdout": done.stdout, "stderr": done.stderr})
 

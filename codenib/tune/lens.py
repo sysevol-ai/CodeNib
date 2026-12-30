@@ -50,6 +50,8 @@ class Sight:
     #: ``{"path", "line", "share", "waiting"}``, the greatest share first;
     #: ``waiting`` is the part of the share that waits for memory.
     lines: List[Dict[str, Any]] = field(default_factory=list)
+    #: Why there are none, where the chip says why.
+    unseen: str = ""
 
     @property
     def waiting(self) -> Optional[float]:
@@ -165,7 +167,12 @@ def see(launch: Launch, root: Path, library: Path, tree: Path) -> Sight:
     near = statistics.median(shares) * ms if shares else None
     sight = Sight(far[0]["chip"], ms, near, least)
     long = max(400.0, min(4000.0, ms * 20))
-    counted, waits, every = _spent(run(samples=long), library, tree)
+    try:
+        looked = run(samples=long)
+    except RunError as exc:
+        looked = {"unsampled": str(exc)}
+    sight.unseen = looked.get("unsampled") or ""
+    counted, waits, every = _spent(looked, library, tree)
     if not every:
         return sight
     share = {at: n / every for at, n in counted.items()}
@@ -231,6 +238,8 @@ def words(sight: Sight, tree: Path) -> str:
         )
     if sight.lines:
         out += ["By line:", *by_line(sight, tree, 8)]
+    elif sight.unseen:
+        out.append(f"Which lines take it is not known: {sight.unseen}")
     return "\n".join(out)
 
 

@@ -141,7 +141,7 @@ PY
 mkdir -p "$WORK/bin"
 cp "$HERE/stub-agent.py" "$WORK/bin/claude"
 LOG="$WORK/wiki.log"
-SERVE=(env PATH="$WORK/bin:$PATH" STUB_AGENT_PAUSE=0.8 CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CODENIB_HOME="$WORK/state"
+SERVE=(env PATH="$WORK/bin:$PATH" STUB_AGENT_PAUSE=0.8 STUB_AGENT_TUNE="$APP_DIR/../../codenib/tune/cli.py" CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CODENIB_HOME="$WORK/state"
   CODENIB_TASK_WORKTREES="$WORK/task-worktrees" CODENIB_WEB_FRONTEND_DIR="$WORK/front" "${CODENIB[@]}" wiki)
 "${SERVE[@]}" "$REPO" --no-open --port 0 --api-port 0 --preset fast >"$LOG" 2>&1 &
 PIDS+=($!)

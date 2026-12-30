@@ -86,6 +86,9 @@ class Failed(RuntimeError):
 
 
 class Kernel:
+    #: Why nobody can tell on which lines it is, where the chip says why.
+    unsampled = ""
+
     def __init__(self, order: Dict[str, Any], near: bool = False) -> None:
         self.order, self.data = order, order["data"]
         if order.get("samples"):  # a GPU's kernels are noted as they load
@@ -144,6 +147,7 @@ def samples(kernel: Kernel, given: List[Any], for_ms: float) -> List[List[int]]:
 
     lib, depth, most = kernel.lib, 16, 4000
     if lib.cn_sample(1):
+        kernel.unsampled = lib.cn_error().decode(errors="replace")
         return []
     spent = 0.0
     while spent < for_ms:
@@ -202,6 +206,7 @@ def work(order: Dict[str, Any]) -> Dict[str, Any]:
     if order.get("samples"):
         done["frames"] = samples(kernel, sets[0], order["samples"])
         done["base"] = base_of(order["library"], kernel.lib.cn_run)
+        done["unsampled"] = kernel.unsampled
         done["places"] = kernel.lib.cn_places().decode(errors="replace")
     return done
 

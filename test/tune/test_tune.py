@@ -17,7 +17,7 @@ import pytest
 from codenib.annotations import versions
 from codenib.annotations.model import AnnotationError
 from codenib.annotations.tasks import TaskStore
-from codenib.tune import build, cli, judge, launch, lens, loop
+from codenib.tune import build, cli, gpu, judge, launch, lens, loop
 
 needs_compiler = pytest.mark.skipif(not shutil.which("cc"), reason="needs cc")
 
@@ -122,6 +122,73 @@ def test_a_gpu_kernel_is_launched_with_its_shape_or_by_the_host(project):
     assert "scale<<<dim3(" in text
     with pytest.raises(launch.LaunchError, match="grid and group"):
         launch.read({**given, "file": "k.metal"}, project)
+
+
+GPUS = """\
+GPU-aaaa, 9.0, 41234, 97
+GPU-bbbb, 9.0, 3, 0
+GPU-cccc, 9.0, 3, 88
+"""
+
+
+def cuda(project, **more):
+    (project / "src" / "scale.cu").write_text(KERNEL)
+    given = {**LAUNCH, "file": "src/scale.cu", "grid": ["n"], "group": [256]}
+    return {**given, "flags": ["-O3"], **more}
+
+
+def test_an_idle_gpu_is_taken_and_built_for(project, monkeypatch):
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    monkeypatch.setattr(gpu, "all_of", lambda: gpu.read(GPUS))
+    given, said = loop._on_a_gpu(cuda(project), project)
+    assert (given["gpu"], given["flags"], said) == (
+        "GPU-bbbb",
+        ["-O3", "-arch=sm_90"],
+        "",
+    )
+    assert launch.read(given, project).gpu == "GPU-bbbb"
+    # The person's or the agent's own choice stands.
+    for own in ({"gpu": "2"}, {"flags": ["-arch=sm_80"]}):
+        taken, _ = loop._on_a_gpu(cuda(project, **own), project)
+        assert {k: taken[k] for k in own} == own
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+    assert loop._on_a_gpu(cuda(project), project) == (cuda(project), "")
+
+
+def test_it_says_when_every_gpu_is_in_use(project, monkeypatch):
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    monkeypatch.setattr(gpu, "all_of", lambda: gpu.read(GPUS.splitlines()[0]))
+    given, said = loop._on_a_gpu(cuda(project), project)
+    assert given["gpu"] == "GPU-aaaa" and "in use" in said
+    monkeypatch.setattr(gpu, "all_of", list)
+    assert loop._on_a_gpu(cuda(project), project) == (cuda(project), "")
+
+
+def test_a_run_sees_only_the_gpu_it_was_given(monkeypatch):
+    seen = {}
+
+    def wait(argv, timeout, env):
+        seen.update(env)
+        return subprocess.CompletedProcess(argv, 1, "", "no such device")
+
+    monkeypatch.setattr(judge, "_wait", wait)
+    with pytest.raises(judge.RunError, match="no such device"):
+        judge.start({"gpu": "GPU-bbbb"})
+    assert seen["CUDA_VISIBLE_DEVICES"] == "GPU-bbbb"
+
+
+def test_a_chip_that_may_not_be_sampled_still_gives_the_time(tmp_path, monkeypatch):
+    def start(asked):
+        if asked.get("samples"):
+            raise judge.RunError("sampling: not allowed")
+        ms = 2.0 if asked.get("near") else 8.0
+        return {"chip": "H100", "ms": [ms], "touch": [1.0]}
+
+    monkeypatch.setattr(lens, "start", start)
+    asked = launch.Launch("f", "f.cu", "cuda", {"n": 1}, ())
+    sight = lens.see(asked, tmp_path, tmp_path / "kernel.so", tmp_path)
+    assert (sight.ms, sight.waiting, sight.lines) == (8.0, 0.75, [])
+    assert "not known: sampling: not allowed" in lens.words(sight, tmp_path)
 
 
 def test_the_guide_shows_a_launch_that_is_taken(project, capsys):

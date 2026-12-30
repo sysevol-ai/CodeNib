@@ -45,6 +45,7 @@ MOST_BYTES = 8 << 30
 _NAME = re.compile(r"[A-Za-z_]\w*\Z")
 _FUNCTION = re.compile(r"[A-Za-z_][\w:]*(?:\s*<[\w\s:,<>*&.+-]*>)?\Z")
 _CAST = re.compile(r"[A-Za-z_][\w: ]*\Z")
+_GPU = re.compile(r"[A-Za-z0-9-]+\Z")
 _FLAG = re.compile(r"-(?:[A-Za-z0-9_][\w=+.,:/@%-]*)\Z")
 _KEYS = {
     "function",
@@ -60,7 +61,7 @@ _KEYS = {
     "group",
     "threadgroup",
     "chip",
-    "threads",
+    "gpu",
 }
 
 
@@ -159,6 +160,8 @@ class Launch:
     group: Tuple[str, ...] = ()
     #: On Metal: bytes of each threadgroup buffer, by its index.
     threadgroup: Dict[str, str] = field(default_factory=dict)
+    #: Which NVIDIA GPU, by its number or its UUID; "" for the first.
+    gpu: str = ""
 
     @property
     def data(self) -> List[Arg]:
@@ -296,6 +299,9 @@ def read(given: Mapping[str, Any], root: Path, inputs: str = "") -> Launch:
     for flag in flags:
         if not _FLAG.match(flag) or flag.startswith(("-o", "-fplugin", "-specs")):
             raise LaunchError(f"flags: {flag!r} is not taken")
+    gpu = str(given.get("gpu", ""))
+    if gpu and not _GPU.match(gpu):
+        raise LaunchError(f"gpu: {gpu!r} is not a GPU's number or UUID")
     launch = Launch(
         function=function,
         file=file,
@@ -314,6 +320,7 @@ def read(given: Mapping[str, Any], root: Path, inputs: str = "") -> Launch:
         threadgroup={
             str(int(k)): str(v) for k, v in (given.get("threadgroup") or {}).items()
         },
+        gpu=gpu,
     )
     # A CUDA function without them is one that launches the kernel itself.
     either = launch.grid or launch.group or chip == "metal"

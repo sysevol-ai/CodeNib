@@ -39,8 +39,9 @@ The person watches each step in the app, and picks the version to keep.
    sizes: as large as in real use. also: other sizes that must stay right,
    odd ones too. tolerance: how far an answer may be from today's.
    On a GPU add "grid": ["rows"] (groups) and "group": ["256"] (threads in
-   one), or name the CUDA host function that launches it, without them; on
-   Metal, "threadgroup": {{"0": "bytes"}} for its threadgroup buffers.
+   one), or name the CUDA host function that launches it, without them. An
+   idle NVIDIA GPU is chosen for you; "gpu": "1" names one. On Metal,
+   "threadgroup": {{"0": "bytes"}} for its threadgroup buffers.
    flags: as the project builds it. A template is named with its arguments.
 
 2. {me} start FILE.json

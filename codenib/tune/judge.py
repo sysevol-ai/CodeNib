@@ -14,6 +14,7 @@ good versions are told apart by runs side by side and not by their numbers.
 from __future__ import annotations
 
 import json
+import os
 import random
 import secrets
 import statistics
@@ -74,6 +75,7 @@ def order(launch: Launch, root: Path, library: Path, **more: Any) -> Dict[str, A
         "data": data,
         "inputs": launch.inputs,
         "root": str(root),
+        "gpu": launch.gpu,
     }
     return {**asked, **more}
 
@@ -91,9 +93,12 @@ def _words(done: subprocess.CompletedProcess) -> str:
     return last[0] if last else f"the run ended with {done.returncode}"
 
 
-def _wait(argv: List[str], timeout: float) -> subprocess.CompletedProcess:
+def _wait(
+    argv: List[str], timeout: float, env: Mapping[str, str]
+) -> subprocess.CompletedProcess:
     process = subprocess.Popen(
         argv,
+        env=dict(env),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,
@@ -128,7 +133,11 @@ def start(asked: Mapping[str, Any], timeout: float = START_TIMEOUT) -> Dict[str,
             str(Path(__file__).with_name("worker.py")),
             str(question),
         ]
-        done = _wait(argv, timeout)
+        env = dict(os.environ)
+        if asked.get("gpu"):  # numbered as nvidia-smi numbers them
+            env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+            env["CUDA_VISIBLE_DEVICES"] = str(asked["gpu"])
+        done = _wait(argv, timeout, env)
         if not answer.exists():
             raise RunError(_words(done))
         got = json.loads(answer.read_text("utf-8"))

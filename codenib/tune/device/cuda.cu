@@ -20,6 +20,7 @@ static long size[MOST];
 static int count;
 static char said[256];
 static cudaEvent_t from, to;
+static int unwatched;
 
 static int bad(cudaError_t e, const char *what) {
   if (e != cudaSuccess) snprintf(said, sizeof said, "%s: %s", what, cudaGetErrorString(e));
@@ -174,19 +175,24 @@ static int end_sampling(CUcontext ctx) {
 }
 extern "C" int cn_sample(int on) {
   CUcontext ctx;
+  if (unwatched) return -1;
   if (bad(cuCtxGetCurrent(&ctx), "GPU")) return -1;
   return on ? start_sampling(ctx) : end_sampling(ctx);
 }
 extern "C" const char *cn_places(void) { return places ? places : ""; }
 #else
 static int watch(void) { return 0; }
-extern "C" int cn_sample(int) { return -1; }
+extern "C" int cn_sample(int) {
+  snprintf(said, sizeof said, "this CUDA toolkit has no CUPTI");
+  return -1;
+}
 extern "C" const char *cn_places(void) { return ""; }
 #endif
 
 extern "C" int cn_open(int n, const size_t *bytes, const unsigned char *near, const long *sizes) {
   if (n > MOST) return snprintf(said, sizeof said, "more than %d buffers", MOST), -1;
-  if (getenv("CN_SAMPLES") && watch()) return -1;
+  /* Who may not sample still gets the time: cn_sample says why. */
+  if (getenv("CN_SAMPLES")) unwatched = watch();
   memcpy(size, sizes, sizeof size);
   if (bad(cudaSetDevice(0), "GPU") || bad(cudaEventCreate(&from), "clock") || bad(cudaEventCreate(&to), "clock")) return -1;
   for (count = 0; count < n; count++) {
