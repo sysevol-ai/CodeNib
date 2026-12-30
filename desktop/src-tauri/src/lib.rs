@@ -1870,7 +1870,7 @@ fn fill_identities(app: AppHandle) {
 }
 
 /// Menu items the window acts on, sent to it as `codenib://menu` events.
-const MENU_ACTIONS: [&str; 27] = [
+const MENU_ACTIONS: [&str; 28] = [
     "add-repository",
     "open-from-github",
     "new-task",
@@ -1884,6 +1884,7 @@ const MENU_ACTIONS: [&str; 27] = [
     "pin-task",
     "archive-task",
     "tag-task",
+    "rename-task",
     "toggle-sidebar",
     "toggle-task-pane",
     "focus-mode",
@@ -1952,6 +1953,7 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
             &item("next-task", "Next Task", "Alt+CmdOrCtrl+Down")?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "pin-task", "Pin or Unpin Task", true, None::<&str>)?,
+            &MenuItem::with_id(app, "rename-task", "Rename Task…", true, None::<&str>)?,
             &MenuItem::with_id(app, "tag-task", "Tag Task…", true, None::<&str>)?,
             &MenuItem::with_id(app, "archive-task", "Archive Task", true, None::<&str>)?,
         ],

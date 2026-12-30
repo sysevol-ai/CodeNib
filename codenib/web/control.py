@@ -104,7 +104,7 @@ def _brief(repo: Path, task: Task) -> Dict[str, Any]:
     return {
         "id": task.id,
         "short": letters.short(task.id),
-        "title": _title(repo, task, None),
+        "title": task.title or _title(repo, task, None),
         "agent": task.agent,
         "model": task.model,
         "state": state,

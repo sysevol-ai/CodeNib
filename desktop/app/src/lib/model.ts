@@ -167,6 +167,8 @@ export interface Subagent {
 
 export interface Task {
   id: string;
+  /** The name the person gave it; "" or absent to go by its first input. */
+  title?: string;
   /** The agent that ran it: "claude-code" or "codex". */
   agent?: string;
   /** The model it ran on ("opus"…); "" or absent for the agent's default. */
@@ -561,8 +563,13 @@ export function taskNeed(task: Task, annotations: Annotation[]): Need {
   return "done";
 }
 
-/** The words a task is about: its first input's text. */
+/** A task's name: the one the person gave it, else its own words. */
 export function taskTitle(task: Task, annotations: Annotation[]): string {
+  return task.title || taskWords(task, annotations);
+}
+
+/** The words a task is about: its first input's text. */
+export function taskWords(task: Task, annotations: Annotation[]): string {
   const first = taskInput(task, annotations);
   // One from another machine is named by what it is for here.
   const asked = task.away?.words || (first?.text ?? (task.kind === "change" ? "A change" : "A question"));

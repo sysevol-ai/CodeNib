@@ -87,6 +87,10 @@ same("place and title come from the same input", [place.kind, taskTitle(two, ann
   "我们这个team和swarm在代码上没有任何复用么",
 ]);
 
+// A name the person gave a task is its title; without one, its own words.
+same("a renamed task goes by its name", taskTitle({ ...two, title: "Shared code" }, annotations), "Shared code");
+same("an empty name does not hide its words", taskTitle({ ...two, title: "" }, annotations), taskTitle(two, annotations));
+
 // A follow-up asked in a thread: its answer needs you until the thread is
 // resolved, and resolving marks only the thread's first question.
 const followUp = (rootStatus: string) => [
