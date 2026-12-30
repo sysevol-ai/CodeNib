@@ -68,13 +68,26 @@ class Timeline(Record):
 
     @model_validator(mode="after")
     def intervals(self) -> Self:
-        for events in (self.cpu, self.gpu):
-            end = 0
+        # CPU calls are already de-nested by the collector. Graph nodes
+        # on a single stream can have overlapping reported timestamps.
+        for events, serial in ((self.cpu, True), (self.gpu, False)):
+            earliest = 0
             for pair in events:
-                if len(pair) != 2 or not end <= pair[0] < pair[1]:
+                if len(pair) != 2 or not earliest <= pair[0] < pair[1]:
                     raise ValueError("Invalid stream intervals")
-                end = pair[1]
+                earliest = pair[1] if serial else pair[0]
         return self
+
+    @property
+    def gpu_busy(self) -> list[list[int]]:
+        """Union for idle-gap analysis. Keep one raw interval per graph node."""
+        merged: list[list[int]] = []
+        for start, end in self.gpu:
+            if merged and start <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], end)
+            else:
+                merged.append([start, end])
+        return merged
 
 
 class Capture(Record):

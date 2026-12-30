@@ -253,3 +253,23 @@ def test_disassembly_maps_inline_frames_to_outer_calls_and_skips_padding():
     assert code["persistent_rms"] == ["LDG.E R2, [R6]", "BAR.SYNC 0x0"]
     assert lines["persistent_rms"] == [95, 96]
     assert sites["96"] == [1]
+
+
+def test_graph_node_overlap_on_one_h100_stream_preserves_trace():
+    # Nsight Systems 2024.6.2, 4096² split graph, stream 13, correlation 77.
+    # CUPTI kernel rows 27–30 relative to the start of the host call, in ns.
+    nodes = [
+        [22486, 146231],
+        [146103, 215191],
+        [215095, 298648],
+        [298552, 370361],
+    ]
+    graph = system.Timeline(cpu=[[0, 18757]], gpu=nodes)
+    assert graph.gpu_busy == [[22486, 370361]]
+    assert graph.gpu == nodes
+    assert system.Timeline.model_validate_json(graph.model_dump_json()).gpu == nodes
+    assert sum(b - a for a, b in nodes) - (370361 - 22486) == 320
+    with pytest.raises(ValueError, match="Invalid stream intervals"):
+        system.Timeline(cpu=graph.cpu, gpu=nodes[::-1])
+    with pytest.raises(ValueError, match="Invalid stream intervals"):
+        system.Timeline(cpu=nodes, gpu=graph.gpu)
