@@ -13,6 +13,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- Threads in the Mac app can be renamed: right-click one in the sidebar, or
+  *Go > Rename Task…*. An empty name goes back to the words it began with.
 - *Ask CodeNib* in the Mac app: say what you want done, in which project and by
   whom, and CodeNib starts the threads in your projects, follows them, hands
   work from Claude Code to Codex or back, and reports. It cannot merge a change,
