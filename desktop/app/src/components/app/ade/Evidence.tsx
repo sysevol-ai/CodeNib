@@ -1,4 +1,3 @@
-import { useId } from "react";
 import { ExperimentFigure } from "./ExperimentLayout";
 import { delta, fmt, short, us, type Selection, type Reading } from "./model";
 
@@ -189,8 +188,9 @@ export function Counters({ s }: { s: Selection }) {
 
 export function Bandwidth({ s, pick }: { s: Selection; pick: (i: number) => void }) {
   const { i, e, b, c, base, cand, points, samples, field, timingRef } = s;
-  const gradient = useId();
   const roof = (e.chip.dram || 0) / 1e12;
+  // HBM's rating bounds only the sizes whose working set leaves L2.
+  const inL2 = (j: number) => !!e.chip.l2 && c.footprint[points[j].i] <= e.chip.l2;
   const series = [base, cand].map((k) => points.map((p) => s.variants[k].bytes[p.i] / samples[k][p.i][0] / 1e6));
   const copy = s.mode.reference?.map((r, j) => (e.reference_bytes || b.bytes)[j] / r[0] / 1e6);
   const max = Math.max(roof, ...(copy || []), ...series.flat(), Number.EPSILON) * 1.08;
@@ -198,6 +198,11 @@ export function Bandwidth({ s, pick }: { s: Selection; pick: (i: number) => void
     y = (v: number) => 114 - (108 * v) / max;
   const peak = Math.max(...series[1]),
     at = series[1].indexOf(peak);
+  const firstOut = points.findIndex((_, j) => !inL2(j));
+  const out = firstOut < 0 ? [] : series[1].slice(firstOut);
+  const read = s.target.counters?.values[cand]?.dram;
+  const hbm = read == null ? undefined : typeof read === "number" ? read : read[1];
+  const roofStart = firstOut <= 0 ? 0 : (x(firstOut - 1) + x(firstOut)) / 2;
   const rate = (n: number) => (n < 1 ? Math.round(n * 1000) + " GB/s" : n.toFixed(2) + " TB/s");
   const paths = series.map((row) => row.map((v, j) => x(j) + "," + y(v)).join(" "));
   return (
@@ -208,19 +213,14 @@ export function Bandwidth({ s, pick }: { s: Selection; pick: (i: number) => void
         </span>
       }
       subtitle={
-        <span data-ref={timingRef(at, "Derived · ideal bytes ÷ median ÷ rated bandwidth")}>
-          {roof > 0 ? Math.round((100 * peak) / roof) + "% of rated at " + points[at].n + "² · " : ""}ideal bytes ÷ {s.mode.label} time · derived
+        <span data-ref={timingRef(at, "Derived · logical bytes ÷ median. Cache hits make it exceed what HBM moved.")}>
+          ideal bytes ÷ {s.mode.label} time, not HBM traffic
+          {hbm != null ? " · ncu read HBM at " + Math.round(hbm) + "% at " + s.target.counters!.at + "²" : ""}
         </span>
       }
     >
       <div className="ade-band" data-ref={field("variants.*.bytes[" + i + "]", "Logical I/O ÷ median · not profiler traffic")}>
         <svg viewBox="0 0 396 116" preserveAspectRatio="none" aria-label="Effective TB/s by size">
-          <defs>
-            <linearGradient id={gradient} x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="var(--nib)" stopOpacity={0.24} />
-              <stop offset="100%" stopColor="var(--nib)" stopOpacity={0.015} />
-            </linearGradient>
-          </defs>
           {points.map((p) =>
             e.chip.l2 && c.footprint[p.i] <= e.chip.l2 ? (
               <rect
@@ -234,8 +234,7 @@ export function Bandwidth({ s, pick }: { s: Selection; pick: (i: number) => void
               />
             ) : null,
           )}
-          <polygon fill={"url(#" + gradient + ")"} points={x(0) + ",114 " + paths[1] + " " + x(points.length - 1) + ",114"} />
-          {roof > 0 && <line x2="396" y1={y(roof)} y2={y(roof)} stroke="var(--muted-ink)" strokeDasharray="5 4" />}
+          {roof > 0 && out.length > 0 && <line x1={roofStart} x2="396" y1={y(roof)} y2={y(roof)} stroke="var(--muted-ink)" strokeDasharray="5 4" />}
           {copy && (
             <polyline
               fill="none"
@@ -254,7 +253,7 @@ export function Bandwidth({ s, pick }: { s: Selection; pick: (i: number) => void
             <circle key={k} cx={x(i)} cy={y(r[i])} r="4" stroke="var(--sheet)" strokeWidth="1.5" fill={k ? "var(--nib)" : "var(--ink)"} />
           ))}
         </svg>
-        {roof > 0 && (
+        {roof > 0 && out.length > 0 && (
           <svg className="ade-rated" data-ref={s.ref("chip.dram", "Rated DRAM bandwidth")}>
             <text x="99%" y={Math.max(13, (y(roof) / 116) * 128 - 6)} textAnchor="end">
               rated {roof} TB/s

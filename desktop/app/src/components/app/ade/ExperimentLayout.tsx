@@ -7,14 +7,21 @@ type OverviewProps = {
   answer: ReactNode;
   reason?: ReactNode;
   selection?: ReactNode;
+  rail?: ReactNode;
   children: ReactNode;
 };
 
 /** The experiment supplies all claims and evidence. Layout owns reading order. */
-export function ExperimentLayout({ toolbar, controls, question, answer, reason, selection, children }: OverviewProps) {
+export function ExperimentLayout({ toolbar, controls, question, answer, reason, selection, rail, children }: OverviewProps) {
   return (
-    <div className="ade-overview">
+    <div className="ade-overview" data-rail={!!rail}>
       <header className="ade-toolbar">{toolbar}</header>
+      <div className="ade-body">
+      {rail && (
+        <nav className="ade-rail" aria-label="Versions">
+          {rail}
+        </nav>
+      )}
       <div className="ade-page">
         <div className="ade-summary">
           <div>
@@ -30,6 +37,7 @@ export function ExperimentLayout({ toolbar, controls, question, answer, reason, 
         </div>
         {controls}
         {children}
+      </div>
       </div>
     </div>
   );

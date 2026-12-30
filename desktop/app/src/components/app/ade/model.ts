@@ -133,12 +133,11 @@ export function diff(a: Variant, b: Variant, i: number) {
   return changes.join(" · ");
 }
 
-export function compare(e: Experiment, targetIndex: number, base: string, timing: string) {
+export function compare(e: Experiment, targetIndex: number, base: string, timing: string, cand = e.candidate) {
   const target = targetsOf(e)[targetIndex],
     { variants, modes } = target,
     mode = modes[timing];
-  const cand = e.candidate,
-    b = variants[base],
+  const b = variants[base],
     c = variants[cand];
   const chain = e.chain.slice(e.chain.indexOf(base), e.chain.indexOf(cand) + 1);
   const samples = mode.samples;

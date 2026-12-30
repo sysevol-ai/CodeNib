@@ -490,7 +490,16 @@ def told(root: Path) -> Dict[str, Any]:
                         if isinstance(run, pair.Pair)
                         else experiment.from_pipeline(run)
                     )
-                    experiments.append({**summary, **origin})
+                    code = {}
+                    if isinstance(run, pair.Pair):
+                        # Only the text that was measured: a file that has
+                        # changed since is left out, not shown as if it ran.
+                        code = {
+                            item.file: (place / item.file).read_text(errors="replace")
+                            for item in sources
+                            if _matches(place, item)
+                        }
+                    experiments.append({**summary, **origin, "code": code})
                 continue
             if _sweep(content):
                 try:
