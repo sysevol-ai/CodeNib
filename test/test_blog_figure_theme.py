@@ -20,7 +20,11 @@ from scripts.blog_figure_theme import (
     is_dark_figure,
 )
 
-PAGES = [Path("landing/index.html"), *Path("landing/blogs").rglob("index.html")]
+PAGES = [
+    Path("landing/index.html"),
+    Path("landing/wiki/index.html"),
+    *Path("landing/blogs").rglob("index.html"),
+]
 FIGURES = sorted(
     {
         Path("landing/assets/blogs") / name

@@ -6,7 +6,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { WriterId } from "@/lib/backend";
+import { AGENT_IDS, type WriterId } from "@/lib/backend";
 import { choosePython, pythonName, useChoosing, type Environment } from "@/lib/environment";
 import { agentProblem } from "@/lib/agentProblem";
 import { useAgentsAt, type Machine } from "@/lib/machines";
@@ -61,7 +61,7 @@ export function AgentPick({ repo, alias, agent, onPick }: { repo: string; alias?
   const agents = useAgentsAt(repo, alias);
   return (
     <Pick icon={<Bot />} label={agentName(chosen)} title="The agent that does it">
-      {(["claude-code", "codex"] as WriterId[]).map((id) => {
+      {AGENT_IDS.map((id) => {
         const problem = agentProblem(agents, id);
         return (
           <Choice

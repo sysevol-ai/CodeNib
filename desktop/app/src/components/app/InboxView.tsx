@@ -195,7 +195,9 @@ export function InboxView() {
     if (!path) return;
     try {
       await call(repo, "POST", path, { thread: thread.key, agent: taskAgent });
-      toast(`${agentName(taskAgent)} is reading “${thread.title.slice(0, 50)}”`);
+      // Antigravity's threads are read by Claude Code or Codex.
+      const who = taskAgent === "antigravity" ? "An agent" : agentName(taskAgent);
+      toast(`${who} is reading “${thread.title.slice(0, 50)}”`);
       await refreshDocs(repo);
     } catch (e) {
       toast.error(message(e));

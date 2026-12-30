@@ -315,13 +315,13 @@ export function AccountsDialog() {
               <RotateCw className={checking ? "status-spin" : undefined} />
             </Button>
           </DialogTitle>
-          <DialogDescription>Your own sign-ins. CodeNib never sees your Claude or Codex credentials.</DialogDescription>
+          <DialogDescription>Your own sign-ins. CodeNib never sees your agents' credentials.</DialogDescription>
         </DialogHeader>
         <GitHubRow />
         {(agents ?? []).map((agent) => (
           <AgentRow key={agent.id} agent={agent} />
         ))}
-        {agents === null && <p className="add-sub">Checking Claude Code and Codex…</p>}
+        {agents === null && <p className="add-sub">Checking your agents…</p>}
         <HostsSection />
         <UsageRow open={accountsOpen} />
       </DialogContent>
