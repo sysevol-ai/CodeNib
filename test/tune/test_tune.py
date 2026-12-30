@@ -416,7 +416,46 @@ def test_a_version_found_wrong_when_measured_again_does_not_go_in(
     assert source.read_text() == KERNEL and tune.trials["now"] == ""
 
 
-def test_nothing_is_kept_while_the_agent_works(project, tune):
+def test_what_was_not_measured_is_not_kept_while_the_agent_works(project, tune):
     tune.tasks.update(tune.id, status="running")
     with pytest.raises(AnnotationError, match="working"):
+        versions.keep(project, tune.id, "1")
+
+
+@needs_compiler
+def test_a_measured_version_is_kept_without_hearing_the_agent_out(
+    project, tune, monkeypatch
+):
+    tune.start(project, LAUNCH)
+    source = project / "src" / "scale.c"
+    source.write_text(QUICK)
+    tune.attempt(project, "Fewer additions")
+    source.write_text(KERNEL + "/* half of the next idea */\n")
+    tune.tasks.update(tune.id, status="running")
+    asked = []
+
+    def stop(repo, task_id, state):
+        # The first time it is between two rounds, with no agent up to stop.
+        asked.append(task_id)
+        if len(asked) == 2:
+            tune.tasks.update(task_id, status="needs_review")
+
+    monkeypatch.setattr(versions, "stop_task", stop)
+    monkeypatch.setattr(versions, "own_worktree", lambda *_: project)
+    monkeypatch.setattr(versions, "_awake", lambda repo, task, state: task)
+    monkeypatch.setattr(versions, "_commit", lambda *a: a[2])
+    versions.keep(project, tune.id, "1")
+    assert asked == [tune.id] * 2
+    assert source.read_text() == QUICK and tune.trials["now"] == "1"
+
+
+def test_an_agent_that_does_not_stop_keeps_its_worktree(project, tune, monkeypatch):
+    on = {"cpu": {"state": "timed", "saved": 0.2}}
+    tune.tasks.update(
+        tune.id, status="running", trials={"versions": [{"id": "1", "on": on}]}
+    )
+    monkeypatch.setattr(versions, "LEAVES_IN", 0.0)
+    monkeypatch.setattr(versions, "stop_task", lambda *a: False)
+    monkeypatch.setattr(versions, "own_worktree", lambda *_: pytest.fail("went on"))
+    with pytest.raises(AnnotationError, match="could not be stopped"):
         versions.keep(project, tune.id, "1")

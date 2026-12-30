@@ -2680,7 +2680,8 @@ export function TaskView({
                       setQuote((was) => (was ? `${was}\n${said}` : said));
                       box.current?.focus();
                     }}
-                    onKeep={running || !task.worktree ? undefined : keepVersion}
+                    onKeep={task.worktree ? keepVersion : undefined}
+                    working={running}
                   />
                 )}
                 {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} repo={repo} />}
