@@ -277,7 +277,9 @@ The conversation then ends in a sheet that fills as the work goes on.
 
 CodeNib does the measuring, not the agent. The old and the new code take turns
 on data neither has seen, and a gain counts only when it shows in nearly every
-turn. What counts as the right answer is fixed before the first version.
+turn. What counts as the right answer is fixed before the first version. The
+kernel is built and run by CodeNib with your rights, outside the agent's
+sandbox, as the project's tests are after a change.
 
 To find what waits for memory, CodeNib runs the kernel a second time with all of
 its data squeezed into one small piece of memory, so that it is always close

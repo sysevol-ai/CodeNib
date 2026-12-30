@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 from typing import List
 
+from ..annotations.person_env import own_environ
 from .launch import TYPES, Launch, LaunchError
 
 DEVICE = Path(__file__).parent / "device"
@@ -123,6 +124,7 @@ def _run(argv: List[str], cwd: Path) -> str:
         done = subprocess.run(
             argv,
             cwd=cwd,
+            env=own_environ(),
             capture_output=True,
             text=True,
             errors="replace",

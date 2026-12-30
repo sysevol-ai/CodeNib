@@ -14,7 +14,6 @@ good versions are told apart by runs side by side and not by their numbers.
 from __future__ import annotations
 
 import json
-import os
 import random
 import secrets
 import statistics
@@ -28,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from ..annotations.person_env import own_environ
 from .launch import Launch
 
 WORTH = 0.03
@@ -136,7 +136,7 @@ def start(asked: Mapping[str, Any], timeout: float = START_TIMEOUT) -> Dict[str,
             str(Path(__file__).with_name("worker.py")),
             str(question),
         ]
-        env = dict(os.environ)
+        env = own_environ()
         if asked.get("gpu"):  # numbered as nvidia-smi numbers them
             env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
             env["CUDA_VISIBLE_DEVICES"] = str(asked["gpu"])

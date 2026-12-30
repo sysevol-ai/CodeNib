@@ -4,8 +4,9 @@
 """What an agent runs in its worktree to make a kernel faster.
 
 It measures nothing itself: it leaves a question in ``.codenib/tune`` and
-waits for CodeNib, which measures on the chip and writes the answer. So it
-works inside every agent's sandbox, and an agent cannot write its own result.
+waits for CodeNib, which measures on the chip and writes the answer. So an
+agent whose sandbox hides the GPU can use it, and none writes its own result.
+The kernel itself runs outside the agent's sandbox, as the project's tests do.
 It needs nothing but Python.
 """
 

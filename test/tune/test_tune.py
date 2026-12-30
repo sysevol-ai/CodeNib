@@ -172,9 +172,12 @@ def test_a_run_sees_only_the_gpu_it_was_given(monkeypatch):
         return subprocess.CompletedProcess(argv, 1, "", "no such device")
 
     monkeypatch.setattr(judge, "_wait", wait)
+    # What is the service's own is not for code an agent wrote.
+    monkeypatch.setenv("CODENIB_CONTROL_TOKEN", "secret")
     with pytest.raises(judge.RunError, match="no such device"):
         judge.start({"gpu": "GPU-bbbb"})
     assert seen["CUDA_VISIBLE_DEVICES"] == "GPU-bbbb"
+    assert "CODENIB_CONTROL_TOKEN" not in seen
 
 
 def test_a_chip_that_may_not_be_sampled_still_gives_the_time(tmp_path, monkeypatch):
