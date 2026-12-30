@@ -215,7 +215,7 @@ class Tune:
         versions.append(
             {
                 "id": str(number),
-                "title": _short(title, 80) or f"Version {number}",
+                "title": _short(title, 200) or f"Version {number}",
                 "why": _short(why, 400),
                 "path": own["path"],
                 "diff": own["diff"],

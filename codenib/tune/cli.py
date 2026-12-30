@@ -52,6 +52,7 @@ The person watches each step in the app, and picks the version to keep.
 
 3. Edit the kernel, one idea at a time, then
    {me} try "What you changed" "Why it should help, from what was measured"
+   Both are for the person, in the language they wrote to you in.
    Checks the answer on new data, then takes turns with the code before and
    with the best version so far. It says what the change saves, whether it
    beats the best, and what it moved. Let that choose the next idea.
