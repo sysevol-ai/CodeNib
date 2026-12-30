@@ -737,6 +737,9 @@ function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
   );
 }
 
+/** The agent a thread was handed to, by the name the call gave it. */
+const handedTo = (name = "") => (/codex/i.test(name) ? "codex" : /antigravity|agy/i.test(name) ? "antigravity" : "");
+
 /** What CodeNib did for the person in a project: the thread it is about, how
  *  that stands now, and the way into it. */
 function AppStepRow({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
@@ -784,7 +787,7 @@ function AppStepRow({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
           <>
             <span className="tp-handed-name">{taskTitle(task, annotations)}</span>
             <span className="tp-handed-did">
-              {agentName(step.tool === "hand_over_thread" && /codex/i.test(step.given.agent ?? "") ? "codex" : task.agent)} in {repo.name.split("/").pop()}
+              {agentName((step.tool === "hand_over_thread" && handedTo(step.given.agent)) || task.agent)} in {repo.name.split("/").pop()}
             </span>
             <StatusMark status={taskNeed(task, annotations)} />
           </>,

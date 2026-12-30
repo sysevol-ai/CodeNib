@@ -30,8 +30,12 @@ The agent gets the project's own Python and the person's proxy settings (see
 ``person_env``). When the connection to the model stays down past the agent's
 own retries, its session is resumed after a pause (``RECONNECT_DELAYS``).
 
+Google's Antigravity is a third agent, over the Agent Client Protocol (see
+``antigravity`` and ``acp``), and on a Mac inside a sandbox (``confine``).
+
 A message can reach an agent while it works on a change (see ``live_input``,
-and ``codex_live`` for Codex); a slash command and a question are one prompt.
+``codex_live`` for Codex and ``acp`` for Antigravity); a slash command and a
+question are one prompt.
 
 A running agent can be stopped (``stop_agent``); what it changed so far stays
 in its worktree, and a follow-up message continues its session.
@@ -215,7 +219,7 @@ def work_hooks_settings() -> Optional[str]:
 
 
 # Agents running now, by working directory: a change has a worktree of its own.
-_LIVE_RUNS: Dict[str, Tuple["subprocess.Popen[str]", threading.Event]] = {}
+_LIVE_RUNS: Dict[str, Tuple["subprocess.Popen[str]", threading.Event, Any]] = {}
 # Runs waiting for the connection to come back, by working directory.
 _WAITING: Dict[str, threading.Event] = {}
 # Working directories whose next agent is not to start: the person stopped the
@@ -236,9 +240,9 @@ def stop_agent(cwd: Path | str) -> bool:
         return True
     if live is None:
         return False
-    process, stopped = live
+    process, stopped, talk = live
     stopped.set()
-    _end(process)
+    _give_up(process, talk)
     return True
 
 
@@ -305,6 +309,23 @@ def _end(process: "subprocess.Popen[str]") -> None:
     last = threading.Timer(STOP_GRACE_SECONDS, kill_left)
     last.daemon = True
     last.start()
+
+
+def _give_up(process: "subprocess.Popen[str]", talk: Optional[Talk]) -> None:
+    """End a run, by its own way to give up a turn where it has one."""
+
+    if talk is None or not talk.cancel():
+        _end(process)
+        return
+    _end_soon(process)
+
+
+def _end_soon(process: "subprocess.Popen[str]") -> None:
+    """End an agent that has nothing more to do, if it does not by itself."""
+
+    later = threading.Timer(STOP_GRACE_SECONDS, _end, [process])
+    later.daemon = True
+    later.start()
 
 
 #: A question; a change may take much longer: it plans, edits and runs tests.
@@ -402,17 +423,17 @@ def agent_env(cwd: Optional[Path] = None) -> Dict[str, str]:
 
 
 def _last_json_object(text: str) -> Optional[Dict[str, Any]]:
+    """The last object that stands by itself, not one inside another."""
+
     decoder = json.JSONDecoder()
     found = None
-    for index, char in enumerate(text):
-        if char != "{":
-            continue
+    index = text.find("{")
+    while index >= 0:
         try:
-            value, _ = decoder.raw_decode(text[index:])
+            found, end = decoder.raw_decode(text, index)
         except ValueError:
-            continue
-        if isinstance(value, dict):
-            found = value
+            end = index + 1
+        index = text.find("{", end)
     return found
 
 
@@ -615,13 +636,16 @@ def _stream(
                 encoding="utf-8",
                 errors="replace",
             )
-            _LIVE_RUNS[key] = (process, stopped)
+            _LIVE_RUNS[key] = (process, stopped, talk)
     except FileNotFoundError:
         return None, "", "", "missing"
 
+    if talk is not None:
+        talk.over = lambda: _end_soon(process)
+
     def kill() -> None:
         timed_out.set()
-        _end(process)
+        _give_up(process, talk)
 
     errors: List[str] = []
 
@@ -1170,8 +1194,12 @@ def work_for(agent: Any, checkout: Path, repo: Optional[Path] = None) -> None:
     repository its messages are kept with, where ``checkout`` is another
     worktree of it."""
 
-    if isinstance(agent, (ClaudeCode, Codex)):
+    from .antigravity import Antigravity
+
+    if isinstance(agent, (ClaudeCode, Codex, Antigravity)):
         agent.runs_app = home.is_home(repo or checkout)
+    if isinstance(agent, Antigravity):
+        agent.trusted = True
     if isinstance(agent, ClaudeCode):
         agent.trusted = True
         kept = repo_state_dir(repo or checkout)
@@ -1280,12 +1308,7 @@ class Codex:
         session: Optional[str] = None,
         on_event: Optional[OnEvent] = None,
     ) -> AgentRun:
-        from ..llm.codex_cli import (
-            _failure,
-            _usage,
-            executable,
-            strict_schema,
-        )
+        from ..llm.codex_cli import _failure, _usage, executable, strict_schema
 
         if self.plan:
             # Plan first: this turn may only read; the plan is its answer.
@@ -1549,6 +1572,12 @@ def _signed_in(agent_id: str, executable: Optional[str]) -> bool:
     now = time.monotonic()
     if cached and now - cached[0] < _SIGN_IN_CACHE_SECONDS:
         return cached[1]
+    if agent_id == "antigravity":
+        from .antigravity import signed_in
+
+        signed = signed_in(executable)
+        _sign_in_cache[agent_id] = (now, signed)
+        return signed
     argv = (
         [executable, "auth", "status", "--json"]
         if agent_id == "claude-code"
@@ -1582,8 +1611,10 @@ def detect_agents() -> List[Dict[str, Any]]:
     """The agent CLIs on this machine, in the order the picker shows them."""
 
     from ..llm.codex_cli import executable as codex_executable
+    from . import antigravity
 
     claude = shutil.which("claude")
+    agy = shutil.which(antigravity.executable())
     codex = shutil.which(codex_executable())
     return [
         {
@@ -1600,10 +1631,32 @@ def detect_agents() -> List[Dict[str, Any]]:
             "signed_in": _signed_in("codex", codex),
             "install": "npm install -g @openai/codex",
         },
+        {
+            "id": "antigravity",
+            "name": "Antigravity",
+            "available": agy is not None,
+            "signed_in": _signed_in("antigravity", agy),
+            "install": antigravity.INSTALL,
+        },
     ]
 
 
-AGENTS = ("claude-code", "codex")
+AGENTS = ("claude-code", "codex", "antigravity")
+#: Those that also answer a single question with a structured result and no
+#: tools (``codenib.llm``), as the pages that explain and write do.
+READERS = ("claude-code", "codex")
+
+
+def reader_for(agent: str) -> str:
+    """Who writes an explanation in a thread or a page that is ``agent``'s."""
+
+    if agent not in AGENTS or agent in READERS:
+        return agent
+    from ..llm import claude_code, codex_cli
+
+    if not claude_code.available() and codex_cli.available():
+        return "codex"
+    return "claude-code"
 
 
 #: A model name as an agent's ``--model`` takes it: an alias or a full id.
@@ -1615,7 +1668,16 @@ MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}$")
 EFFORTS: Dict[str, Tuple[str, ...]] = {
     "claude-code": ("low", "medium", "high", "xhigh", "max"),
     "codex": ("low", "medium", "high", "xhigh", "max", "ultra", "persistent"),
+    "antigravity": ("none", "low", "medium", "high", "xhigh", "max"),
 }
+
+
+def modes_of(agent: str) -> Tuple[str, ...]:
+    """What a change's agent may be told it may do without asking."""
+
+    if agent == "claude-code":
+        return MODES
+    return ("", "plan", *ASKS) if agent == "antigravity" else ("", "plan")
 
 
 def agent_for(
@@ -1639,7 +1701,7 @@ def agent_for(
         )
     if model and not MODEL_NAME.match(model):
         raise ValueError(f"not a model name: {model!r}")
-    if mode not in MODES or (name != "claude-code" and mode not in ("", "plan")):
+    if mode not in modes_of(name):
         raise ValueError(f"{name} has no mode {mode!r}")
     if effort and effort not in EFFORTS.get(name, ()):
         raise ValueError(f"{name} takes no effort {effort!r}")
@@ -1649,6 +1711,17 @@ def agent_for(
             model=model or os.environ.get("CODENIB_TASK_CODEX_MODEL") or None,
             effort=effort or None,
             plan=plan,
+            timeout=question_timeout,
+            change_timeout=change_timeout,
+        )
+    if name == "antigravity":
+        from .antigravity import Antigravity
+
+        return Antigravity(
+            model=model or None,
+            effort=effort or None,
+            plan=plan,
+            mode=mode,
             timeout=question_timeout,
             change_timeout=change_timeout,
         )

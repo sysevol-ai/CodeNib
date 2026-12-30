@@ -556,7 +556,11 @@ _SIGNED = (
     ("Copilot", re.compile(r"^co-authored-by:.*copilot", re.I | re.M)),
     ("Cursor", re.compile(r"^co-authored-by:.*cursor", re.I | re.M)),
 )
-_AGENTS = {"claude-code": "Claude Code", "codex": "Codex"}
+_AGENTS = {
+    "claude-code": "Claude Code",
+    "codex": "Codex",
+    "antigravity": "Antigravity",
+}
 
 
 @functools.lru_cache(maxsize=2048)

@@ -67,6 +67,7 @@
       agents: [
         { id: "claude-code", name: "Claude Code", installed: true, signed_in: true, detail: "Claude Max plan", path: "/usr/local/bin/claude", install: "curl -fsSL https://claude.ai/install.sh | bash", docs: "https://code.claude.com/docs/en/setup" },
         { id: "codex", name: "Codex", installed: false, signed_in: false, detail: null, path: null, install: "npm install -g @openai/codex", docs: "https://developers.openai.com/codex/cli" },
+        { id: "antigravity", name: "Antigravity", installed: false, signed_in: false, detail: null, path: null, install: "curl -fsSL https://antigravity.google/cli/install.sh | bash", docs: "https://antigravity.google/docs/getting-started/" },
       ],
       github: { signed_in: true, login: "octocat", name: "The Octocat", source: "git", device_sign_in: false, problem: null },
       mine: [

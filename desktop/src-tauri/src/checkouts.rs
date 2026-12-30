@@ -486,6 +486,19 @@ pub fn read_probe(
         problem: None,
         version: None,
     });
+    let agy = section(out, "agy");
+    let agy_ok = section(out, "agy-ok").is_some();
+    let (signed_in, detail) = agy
+        .map(|text| accounts::antigravity_detail(agy_ok, text))
+        .unwrap_or((false, None));
+    view.agents.push(HostAgent {
+        id: "antigravity",
+        installed: agy.is_some(),
+        signed_in,
+        detail,
+        problem: None,
+        version: None,
+    });
     view
 }
 
@@ -497,6 +510,7 @@ echo '#cn:herdr'; command -v herdr; \
 if command -v {p} >/dev/null 2>&1; then echo '#cn:codenib'; {p} --version 2>/dev/null; echo '#cn:codenib-api'; {p} --api-level 2>/dev/null; fi; \
 if command -v claude >/dev/null 2>&1; then echo '#cn:claude'; claude auth status --json 2>&1 </dev/null; echo '#cn:claude-version'; claude --version 2>/dev/null </dev/null; fi; \
 if command -v codex >/dev/null 2>&1; then echo '#cn:codex'; if codex login status 2>&1; then echo '#cn:codex-ok'; fi; fi; \
+if command -v agy >/dev/null 2>&1; then echo '#cn:agy'; if agy login --status 2>&1 </dev/null; then echo '#cn:agy-ok'; fi; fi; \
 echo '#cn:end'",
         p = program
     )
@@ -857,6 +871,8 @@ pub fn agent_on_host(alias: String, agent: String, action: String) -> Result<(),
         ("claude-code", "update") => "claude update",
         ("codex", "sign-in") => "codex login --device-auth || codex login",
         ("codex", "update") => "npm install -g @openai/codex@latest",
+        ("antigravity", "sign-in") => "agy login --no-browser",
+        ("antigravity", "update") => "agy update",
         _ => return Err(format!("nothing to do for {agent} {action}")),
     };
     accounts::run_in_terminal(&format!(
@@ -1510,7 +1526,7 @@ mod tests {
 
     #[test]
     fn reads_what_a_host_has() {
-        let out = "#cn:hello\n#cn:git\n/usr/bin/git\n#cn:herdr\n/home/me/.local/bin/herdr\n#cn:codenib\ncodenib 0.2.7\n#cn:claude\n{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"subscriptionType\": \"max\"}\n#cn:codex\nNot logged in\n#cn:end\n";
+        let out = "#cn:hello\n#cn:git\n/usr/bin/git\n#cn:herdr\n/home/me/.local/bin/herdr\n#cn:codenib\ncodenib 0.2.7\n#cn:claude\n{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"subscriptionType\": \"max\"}\n#cn:codex\nNot logged in\n#cn:agy\nSigned in as me@example.com (Google OAuth).\n#cn:agy-ok\n#cn:end\n";
         let view = read_probe("box", None, true, out, "");
         assert!(view.reachable && view.git && view.probed && view.herdr);
         assert_eq!(view.version.as_deref(), Some("codenib 0.2.7"));
@@ -1519,6 +1535,9 @@ mod tests {
         assert_eq!(view.agents[1].id, "codex");
         assert!(view.agents[1].installed);
         assert!(!view.agents[1].signed_in);
+        assert_eq!(view.agents[2].id, "antigravity");
+        assert!(view.agents[2].installed && view.agents[2].signed_in);
+        assert_eq!(view.agents[2].detail.as_deref(), Some("Google OAuth"));
     }
 
     #[test]
