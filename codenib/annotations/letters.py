@@ -118,7 +118,7 @@ def short(task_id: str) -> str:
 def called(repo: Path, task: Task) -> str:
     from .runner import _title
 
-    title = _title(repo, task, None)
+    title = task.title or _title(repo, task, None)
     return f"“{title}” ({_AGENTS.get(task.agent, task.agent)})"
 
 

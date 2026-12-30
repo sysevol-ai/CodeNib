@@ -179,6 +179,9 @@ jobs:
       - name: Check the comments on a change
         run: node --experimental-strip-types desktop/app/tools/comments-check.mts
 
+      - name: Check which reads share a request
+        run: node --experimental-strip-types desktop/app/tools/reads-check.mts
+
       - name: Check where the Inbox's rows lead
         run: node --experimental-strip-types desktop/app/tools/inbox-check.mts
 

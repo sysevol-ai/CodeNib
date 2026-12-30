@@ -127,9 +127,9 @@ export function withModel(s: Pick<Settings, "agent" | "effort">, id: string, lis
   return effortsOf(s.agent, id, listed).includes(s.effort) ? { model: id } : { model: id, effort: "" };
 }
 
-function Pick({ name, title, icon, label, children }: { name: string; title: string; icon: ReactNode; label: string; children: ReactNode }) {
+function Pick({ name, title, icon, label, onOpen, children }: { name: string; title: string; icon: ReactNode; label: string; onOpen?: () => void; children: ReactNode }) {
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => open && onOpen?.()}>
       <DropdownMenuTrigger asChild>
         <button type="button" className="wb-pick mp-pick" aria-label={`${name}: ${label}`} title={title}>
           {icon}
@@ -160,7 +160,9 @@ function Choice({ on, label, says, onPick }: { on: boolean; label: string; says?
  *  button each, whose list says what each choice means. */
 export function SettingPicks({ repo, settings, plain = false }: { repo: string; settings: Settings; plain?: boolean }) {
   const { agent, model, effort, mode, modes, set, setAgent } = settings;
-  const listed = useOffers(repo, agent)?.models;
+  // Opening the list asks for the models again when they are from a while ago.
+  const [looks, setLooks] = useState(0);
+  const listed = useOffers(repo, agent, true, looks)?.models;
   const [older, setOlder] = useState(false);
   const models = modelsOf(agent, listed);
   const efforts = effortsOf(agent, model, listed);
@@ -194,7 +196,13 @@ export function SettingPicks({ repo, settings, plain = false }: { repo: string; 
         </Pick>
       )}
       {models.length > 1 && (
-        <Pick name="Model" title="The model it runs on" icon={icon(<Sparkle />)} label={modelName(agent, model, listed)}>
+        <Pick
+          name="Model"
+          title="The model it runs on"
+          icon={icon(<Sparkle />)}
+          label={modelName(agent, model, listed)}
+          onOpen={() => setLooks((n) => n + 1)}
+        >
           {models
             .filter((m) => !m.older || older || m.id === model)
             .map((m) => (

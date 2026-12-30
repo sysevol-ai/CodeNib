@@ -23,7 +23,7 @@ import {
 } from "./backend";
 import { useMachines } from "./machines";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
-import { isDocPage, recentThreads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
+import { isDocPage, recentThreads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type Task, type ThreadsInbox, type Tree } from "./model";
 import { agentState, dropDeletedTalk, showAgent, talkTo } from "./agent";
 import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
@@ -450,9 +450,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const askThreads = useCallback((path: string) => {
     const turn = (asked.current[path] = (asked.current[path] ?? 0) + 1);
     const at = Date.now();
-    return (tasks: { id: string }[]) => {
+    return (tasks: Pick<Task, "id" | "status">[]) => {
       if (turn < (told.current[path] ?? 0)) return false;
       told.current[path] = turn;
+      const was = new Map(dataRef.current[path]?.notes?.tasks.map((t) => [t.id, t.status]));
+      if (tasks.some((t) => was.has(t.id) && was.get(t.id) !== t.status)) backend.threadsMoved(path);
       dropDeletedTalk(path, tasks, at);
       return true;
     };

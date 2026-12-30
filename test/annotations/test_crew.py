@@ -725,6 +725,42 @@ def test_two_agents_on_the_same_lines_are_noticed_while_they_work(
     assert len(told) == 1 and "shop/pricing.py around line 1" in told[0][1]
 
 
+def test_a_part_whose_worktree_goes_changes_no_lines(
+    shop: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The files a failed part's worktree loses as it is removed are not lines
+    that part is changing: nobody is told to keep off them."""
+
+    from codenib.annotations import runner
+    from codenib.work import changes
+
+    tasks, base, parts = TaskStore(shop), _git(shop, "rev-parse", "HEAD").strip(), []
+    for name in ("works", "fails"):
+        task = tasks.create([], "change")
+        worktree = runner.task_worktree(shop, task.id)
+        runner._make_workspace(shop, worktree, base, task.id, False)
+        tasks.update(task.id, status="running", base=base, worktree=str(worktree))
+        part = {"id": name, "title": name, "state": "running", "task": task.id}
+        parts.append({**part, "files": [], "creates": []})
+    works, fails = (runner.task_worktree(shop, p["task"]) for p in parts)
+    _swap("shop/pricing.py", '"apple": 3', '"apple": 4')(None, works)
+    compute, told = changes.compute, []
+
+    def as_it_goes(root: Path, since: str):
+        if root == fails:
+            tasks.update(parts[1]["task"], worktree="")
+            (fails / "shop/pricing.py").unlink()
+        return compute(root, since)
+
+    monkeypatch.setattr(changes, "compute", as_it_goes)
+    monkeypatch.setattr(runner, "steer_task", lambda *a, **k: told.append(a) or "sent")
+    both = crew.Crew(id=tasks.create([], "change").id, goal="", parts=parts)
+    crew.CrewStore(shop).save(both)
+    crew._watch(shop, both)
+
+    assert told == []
+
+
 def test_one_agent_instead_keeps_what_the_planning_found(shop: Path) -> None:
     agent = _three()
     lead = _planned(shop, agent)

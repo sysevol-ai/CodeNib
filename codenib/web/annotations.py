@@ -1132,6 +1132,26 @@ async def get_task(repo_id: str, task_id: str, request: Request) -> dict:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+class TaskPatch(BaseModel):
+    #: The task's name; blank to go by its first request's words again.
+    title: str = Field(max_length=200)
+
+
+@router.patch("/api/repos/{repo_id}/tasks/{task_id}")
+async def rename_task(
+    repo_id: str, task_id: str, body: TaskPatch, request: Request
+) -> dict:
+    """Name a task, at any point in its life; nothing else about it changes."""
+
+    space = await _space(request, repo_id)
+    tasks = TaskStore(space.repo, space.state)
+    title = " ".join(body.title.split())
+    try:
+        return (await asyncio.to_thread(tasks.update, task_id, title=title)).to_json()
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/diff")
 async def get_task_diff(
     repo_id: str, task_id: str, request: Request, turn: bool = False
