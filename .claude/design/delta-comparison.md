@@ -603,18 +603,18 @@ window, and quicker than a terminal with a profiler. Delta has nothing for it.
 - **What was wrong at first.** Two good versions were compared by their savings
   over the old code, which a noisy machine moves by more than they differ. They
   now run side by side.
-- **On real GPUs.** A row softmax, 4,096 by 4,096, measured by the program itself
-  and not yet through the window. *Kept on the chip* reads each row once and
+- **On an H100.** A row softmax, 4,096 by 4,096, measured by the program itself
+  and not through the window, twice. *Kept on the chip* reads each row once and
   works on it in the chip's own memory; *stored early* writes the exponentials
   to the output first.
 
-  | | Apple M6 | NVIDIA H100, two runs |
-  | --- | --- | --- |
-  | Before | 2.07 ms | 0.086, 0.094 ms |
-  | Of it, waiting for memory | 46% | 32%, 42% |
-  | Kept on the chip | 11.5% saved | 15.3%, 17.4% saved |
-  | Stored early | no gain | no gain |
-  | Moving the data once | 0.90 ms | 0.081 ms |
+  | | NVIDIA H100, two runs |
+  | --- | --- |
+  | Before | 0.086, 0.094 ms |
+  | Of it, waiting for memory | 32%, 42% |
+  | Kept on the chip | 15.3%, 17.4% saved |
+  | Stored early | no gain |
+  | Moving the data once | 0.081 ms |
 
   Kept on the chip, the H100's kernel takes 0.079 to 0.081 ms, as long as moving
   its data once, so little is left to win. From the source to why it is slow, by
@@ -624,5 +624,33 @@ window, and quicker than a terminal with a profiler. Delta has nothing for it.
   time and its lines about 70% of theirs. The lines' figure was the GPU's own
   stall reasons, which count threads that wait while others work. Every line is
   now measured the way the whole is.
-- **Not shown.** No agent has tuned a GPU kernel in the window yet, and nothing
-  here was timed against Nsight. On a Mac the lines stay unknown.
+- **On an M6, the terminal won.** The same words to Claude Code for the same
+  softmax, once in the window and once in a terminal. The models differed too,
+  so the times and costs are no fair comparison; the result is.
+
+  | | The window | The terminal |
+  | --- | --- | --- |
+  | To the end | 10 min 24 s | 5 min 55 s |
+  | Cost | $1.16 | $0.43 |
+  | What was said | 31% saved | 5 to 10% saved |
+  | What is true | 6 to 7% slower than before | 6 to 8% saved |
+
+- **Why: the clock was wrong on a Mac.** To keep the GPU from slowing down,
+  something runs right before the kernel. It was not waited for, and a Mac's GPU
+  ran both at once: the kernel read 2.0 ms where it takes 0.95 ms. Versions that
+  spare memory looked good because they shared it better, and the agent followed.
+  The terminal's own benchmark had no such thing in it, and showed the mistake.
+- **And too short.** Woken for 2 ms, an M6 computes at two thirds of its speed in
+  one process and at all of it in the next, so the same code waited for memory
+  0% or 54% of its time. After 8 ms the same code says 48% and 49%.
+- **What to take from it.** Taking turns, new data and many repeats do not catch
+  a clock that is wrong for both sides. Each kind of chip needs its times held
+  against a benchmark written apart from this one before its verdicts are shown
+  to anyone. That is done for the M6 now (0.93 to 0.97 ms here, 0.94 to 1.00 ms
+  there). On the H100 an earlier, separate program agreed on which version wins,
+  with 11.6% saved.
+- **Small gains can be missed.** Of two rounds on the terminal's version one said
+  5.9% faster, 12 of 12 turns; the other stopped after 7 turns as no real step.
+- **Not shown.** No thread in the window has made a GPU kernel faster. Nothing
+  here was timed against Nsight: on the server at hand its command-line tool
+  stops at a lock file that another user left. On a Mac the lines stay unknown.
