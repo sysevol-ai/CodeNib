@@ -27,6 +27,8 @@ import shutil
 import statistics
 import subprocess
 import tempfile
+import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -100,10 +102,15 @@ def sides(known: List[Dict[str, Any]], kernel: str) -> List[int]:
 
 
 def run(
-    before: str, now: str, function: str, at: Optional[List[int]] = None
+    before: str,
+    now: str,
+    function: str,
+    at: Optional[List[int]] = None,
+    stop: Optional[threading.Event] = None,
 ) -> Dict[str, Any]:
     """Runs a kernel beside what it was, both as Metal source; what the runner
-    measured, as it wrote it down. ``at`` are the sizes, where they are known."""
+    measured, as it wrote it down. ``at`` are the sizes, where they are known;
+    it ends early once ``stop`` is set."""
 
     command = _command()
     if command is None:
@@ -121,23 +128,36 @@ def run(
         argv += ["--function", function, "--runs", str(RUNS)]
         if at:
             argv += ["--sides", ",".join(map(str, at))]
+        ran = subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=folder,
+        )
+        until = time.monotonic() + _TIMEOUT_SECONDS
         try:
-            done = subprocess.run(
-                argv,
-                capture_output=True,
-                text=True,
-                timeout=_TIMEOUT_SECONDS,
-                cwd=folder,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise CannotRun("It did not finish in fifteen minutes") from exc
-    if done.returncode:
+            while True:
+                try:
+                    out, err = ran.communicate(timeout=0.5)
+                    break
+                except subprocess.TimeoutExpired as exc:
+                    if stop is not None and stop.is_set():
+                        raise CannotRun("It was stopped") from exc
+                    if time.monotonic() > until:
+                        raise CannotRun("It did not finish in fifteen minutes") from exc
+        finally:
+            if ran.poll() is None:
+                ran.kill()
+                ran.communicate()
+    if ran.returncode:
         # The compiler of the runner may have said something before it.
-        said = re.search(r"^lens: (.+)$", done.stderr or "", re.M)
+        said = re.search(r"^lens: (.+)$", err or "", re.M)
         words = said.group(1) if said else "The measurement stopped without a word"
         raise CannotRun(words[:1].upper() + words[1:])
     try:
-        return json.loads(done.stdout)
+        return json.loads(out)
     except json.JSONDecodeError as exc:
         raise CannotRun("What was measured could not be read") from exc
 

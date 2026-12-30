@@ -1545,6 +1545,18 @@ large = [
     {"name": "18j-measured", "click": ".tp-measure", "wait": ".vs-row", "timeout": 30000, "settle": 500, "expect": measured},
     {"name": "18k-review", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": f"{marked} && !!document.querySelector('.vs-row')"},
 ]
+# The agent measures what it tries by itself: each version is there while it still
+# works, and both are when it kept neither.
+tried = """((v) => v.querySelectorAll('.vs-row').length === 2 && !v.querySelector('.status-mark[data-status="done"]')
+ && [...v.querySelectorAll('.vs-title')].map((t) => t.textContent).join() === 'Read colour.a once,Read as half4')(document.querySelector('.vs'))"""
+large += [
+    {"name": "18n-tries", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": ".start textarea", "timeout": 60000, "settle": 500},
+    {"name": "18o-first", "click": ".start textarea", "type": "Try two ways to make blur faster", "press": "Enter", "wait": ".vs-row", "timeout": 60000, "settle": 200,
+     "expect": "document.querySelectorAll('.vs-row').length === 1 && !document.body.innerText.includes('measure_kernel')"},
+    {"name": "18p-both", "wait": 'text="Neither way is faster, so the kernel is as it was."', "timeout": 60000, "settle": 700, "expect": f"{tried} && !document.querySelector('.tp-measure')"},
+    {"name": "18q-tried", "click": ".vs-row >> nth=1", "wait": 'text="Tried, not in the change"', "timeout": 15000, "settle": 500,
+     "expect": "/half4 colour/.test(document.querySelector('.rv-file').textContent) && /kept none of the versions/.test(document.querySelector('.review-sub').textContent)"},
+]
 small = [
     {"name": "18e-small", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": '.app-sidebar >> text="Write each result once"', "timeout": 60000, "settle": 500},
     {"name": "18f-again", "click": '.app-sidebar >> text="Write each result once"', "wait": ".tp-far", "timeout": 30000, "settle": 500, "expect": fits},

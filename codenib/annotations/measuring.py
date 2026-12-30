@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import threading
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from ..lens import sweep
 from .data_path import _before
@@ -22,6 +22,8 @@ from .model import AnnotationError
 
 #: The GPU runs one measurement at a time, or both are wrong.
 _ONE = threading.Lock()
+#: Said of a change with no kernel to measure.
+NOTHING = "this change has no kernel that can be measured here"
 
 
 def _diff(hunks: Iterable[Mapping[str, Any]], path: str) -> str:
@@ -96,22 +98,27 @@ def measure(
     kernels: Iterable[Mapping[str, Any]],
     trials: Mapping[str, Any],
     title: str,
+    stop: Optional[threading.Event] = None,
 ) -> Dict[str, Any]:
-    """The versions of a change with this one measured."""
+    """The versions of a change with this one measured. With ``stop`` it waits
+    for its turn on the GPU, and is given up once that is set."""
 
     sources = _sources(worktree, hunks, kernels)
     if not sources:
-        raise AnnotationError("this change has no kernel that can be measured here")
+        raise AnnotationError(NOTHING)
     path = sources[0][0]
     diff = _diff(hunks, path)
-    if not _ONE.acquire(blocking=False):
+    mine = _ONE.acquire(blocking=False)
+    while stop is not None and not mine and not stop.is_set():
+        mine = _ONE.acquire(timeout=0.5)
+    if not mine:
         raise sweep.CannotRun("Another kernel is being measured: try again after it")
     try:
         chips = {str(chip["id"]): chip for chip in trials.get("chips") or []}
         on: Dict[str, Any] = {}
         for _, name, before, now in sources:
             at = sweep.sides(list(chips.values()), name)
-            ran = sweep.run(before, now, name, at)
+            ran = sweep.run(before, now, name, at, stop)
             for one in sweep.results(ran, list(chips.values()), len(sources) > 1):
                 # What it took before is told once, by the first that was timed.
                 chips.setdefault(one["chip"]["id"], one["chip"])

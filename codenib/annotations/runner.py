@@ -44,12 +44,34 @@ import tempfile
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import (
+    Any,
+    Callable,
+    ContextManager,
+    Dict,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 from ..control import home
-from . import comments, context, letters, pictures, previews, sharing, travel, workspace
+from . import (
+    agent_measuring,
+    comments,
+    context,
+    letters,
+    pictures,
+    previews,
+    sharing,
+    travel,
+    workspace,
+)
 from .agents import (
     NEW_SESSION,
     STOPPED,
@@ -1446,11 +1468,50 @@ def _run_agent(
 ) -> AgentRun:
     """Run the agent; sessions and events only for an agent that takes them."""
 
-    if on_event is not None and _takes_sessions(agent):
-        return agent.run(  # type: ignore[call-arg]
-            prompt, session=session, on_event=on_event, **kwargs
-        )
-    return agent.run(prompt, **kwargs)
+    with _measuring(agent, on_event, kwargs):
+        if on_event is not None and _takes_sessions(agent):
+            return agent.run(  # type: ignore[call-arg]
+                prompt, session=session, on_event=on_event, **kwargs
+            )
+        return agent.run(prompt, **kwargs)
+
+
+def _measuring(
+    agent: Agent, emit: Optional[OnEvent], kwargs: Dict[str, Any]
+) -> ContextManager[None]:
+    """While an agent works on a change on the person's own machine, it can
+    measure the kernels there: it is told how, and what it asks for is run."""
+
+    if (
+        not isinstance(emit, _Emitter)
+        or emit.tasks.state is not None
+        or not kwargs.get("edit")
+        or getattr(agent, "plan", False)
+        or getattr(agent, "runs_app", False)
+    ):
+        return nullcontext()
+    told = agent_measuring.tool(kwargs["cwd"])
+    if not told:
+        return nullcontext()
+    kwargs["system"] += told
+    return agent_measuring.listening(emit.tasks, emit.task_id, kwargs["cwd"])
+
+
+def _trials_left(
+    tasks: TaskStore, task_id: str, diff: Mapping[str, Any], change: Path
+) -> Dict[str, Any]:
+    """The versions of a task as its turn ends: which the change holds now."""
+
+    trials = tasks.get(task_id).trials
+    if not trials:
+        return {}
+    pulled = set((diff.get("pulled") or {}).get("paths") or [])
+    files = parse_patch(read_patch(change)) if diff else []
+    left = [
+        {**hunk.to_json(), "lines": [shown(line) for line in hunk.lines]}
+        for hunk in all_hunks([one for one in files if one.path not in pulled])
+    ]
+    return {"trials": as_it_is(trials, left)}
 
 
 def own_system(agent: Agent) -> str:
@@ -2185,6 +2246,7 @@ def run_task(
             _remove_worktree(repo, worktree, shared)
             _drop_branch(repo, task.id, shared)
             cleared = {"worktree": "", "branch": "", "turns": []}
+        cleared.update(_trials_left(tasks, task.id, diff, run_dir / "diff.patch"))
         return tasks.update(
             task.id,
             status=status,
@@ -2735,15 +2797,8 @@ def follow_up(
             _drop_branch(repo, task.id, False)
             cleared = {"worktree": "", "branch": ""}
             turns = []
-        trials = tasks.get(task.id).trials
-        if trials:  # another turn may have left another version
-            pulled = set((diff.get("pulled") or {}).get("paths") or [])
-            files = parse_patch(read_patch(patch_path)) if diff else []
-            left_now = [
-                {**hunk.to_json(), "lines": [shown(line) for line in hunk.lines]}
-                for hunk in all_hunks([one for one in files if one.path not in pulled])
-            ]
-            cleared["trials"] = as_it_is(trials, left_now)
+        # Another turn may have left another version.
+        cleared.update(_trials_left(tasks, task.id, diff, patch_path))
         return tasks.update(
             task.id,
             **cleared,

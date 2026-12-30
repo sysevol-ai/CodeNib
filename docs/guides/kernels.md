@@ -186,6 +186,11 @@ measure before you keep such a change.
 When the agent changes the code again, measure again: the versions stand beside
 each other, and a click opens the code of each.
 
+An agent can measure by itself while it works. CodeNib tells it how when the
+project has a kernel that can be measured, and each version it measures is
+added to the list as it goes. They stay there when it keeps none of them, so
+you can see what was tried and what it cost.
+
 For now this works for a kernel that reads one picture, writes another and
 takes nothing else. A kernel with buffers or settings needs inputs that only
 its own project knows, and **Measure** is not shown for it. It needs Apple's

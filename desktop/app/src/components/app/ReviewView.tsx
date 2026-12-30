@@ -411,9 +411,15 @@ export function ReviewView({
         </div>
         <h2 className="review-title">{task ? taskTitle(task, annotations) : "A change"}</h2>
         <p className="review-sub">
-          {agentName(task?.agent)} changed{" "}
-          {hunks ? `${files.length} ${files.length === 1 ? "file" : "files"}` : "files"} in a separate worktree. Your working
-          tree stays as it is until you apply.
+          {hunks?.length === 0 && trials ? (
+            `${agentName(task?.agent)} kept none of the versions it tried. The code is as it was.`
+          ) : (
+            <>
+              {agentName(task?.agent)} changed{" "}
+              {hunks ? `${files.length} ${files.length === 1 ? "file" : "files"}` : "files"} in a separate worktree. Your working
+              tree stays as it is until you apply.
+            </>
+          )}
           {isDocPage(asked?.on.page) && (
             <>
               {" "}
@@ -524,7 +530,7 @@ export function ReviewView({
       )}
 
       {hunks === null && <p className="empty-wait">Reading the change…</p>}
-      {hunks?.length === 0 && <p className="empty-wait">This task changed no code.</p>}
+      {hunks?.length === 0 && !trials && <p className="empty-wait">This task changed no code.</p>}
       {pulled && (
         <p className="rv-count">
           Also pulled in: {pulledWords(pulled)}, which come along when you merge.{" "}

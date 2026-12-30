@@ -471,11 +471,14 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /** A command from where it does something: past what it exports and `cd`s. */
 const pastSetup = (command: string) =>
-  command.replace(/^\s*(?:(?:export(?:\s+\w+=(?:"[^"]*"|'[^']*'|[^\s;&"']*))+|cd\s+(?:"[^"]*"|'[^']*'|[^\s;&]+))\s*(?:;|&&|\n)\s*)+(?=\S)/, "");
+  named(command).replace(/^\s*(?:(?:export(?:\s+\w+=(?:"[^"]*"|'[^']*'|[^\s;&"']*))+|cd\s+(?:"[^"]*"|'[^']*'|[^\s;&]+))\s*(?:;|&&|\n)\s*)+(?=\S)/, "");
+
+/** CodeNib's own command that measures a kernel, without where it is kept. */
+const named = (command: string) => command.replace(/\S+(?: -I)? \S*\/measure_kernel\.py(?= )/, "measure");
 
 /** A command the agent ran, coloured as in an editor. */
 function Command({ text }: { text: string }) {
-  const html = useMemo(() => highlightCommand(text), [text]);
+  const html = useMemo(() => highlightCommand(named(text)), [text]);
   return <Coloured className="mono hljs tp-command" html={html} />;
 }
 
