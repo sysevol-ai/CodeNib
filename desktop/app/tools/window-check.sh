@@ -1525,7 +1525,8 @@ python3 - "$NORM" "$WORK" <<'PY'
 import json, sys
 from pathlib import Path
 norm, work = sys.argv[1:]
-rows = "[...document.querySelectorAll('.tp-far .tp-impact-row')].map((r) => r.innerText.replace(/\\s+/g, ' '))"
+# WebKit ends the text of a button like these with a line break.
+rows = "[...document.querySelectorAll('.tp-far .tp-impact-row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())"
 says = (f"((all) => all.length === 3 && /^src.k. also read on line 14 New .*:26$/.test(all[0])"
         f" && /^dst.k. no longer read back/.test(all[1])"
         f" && /^load_q8 no kernel was seen to run it .*:2$/.test(all[2]))({rows})")
@@ -1546,7 +1547,7 @@ beside = """((pres) => pres.length === 4 && pres.every((pre) => {
 measured = """((v) => v.querySelectorAll('.vs-row').length === 1 && v.querySelector('.vs-saved').textContent === 'Same'
  && [...v.querySelectorAll('.seg-option')].map((o) => o.textContent).join() === '512×512,8192×8192'
  && v.querySelector('h3').textContent === 'Time saved in blur on Stand-in'
- && document.querySelector('.tp-measure').innerText === 'Measure again: blur on the GPU')(document.querySelector('.vs'))"""
+ && document.querySelector('.tp-measure').innerText.trim() === 'Measure again: blur on the GPU')(document.querySelector('.vs'))"""
 marked = "[...document.querySelectorAll('.is-del .dp-move')].some((m) => m.title === 'Reads src.read(p) from device memory')"
 review = {"name": "18b-beside", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": beside}
 large = [
@@ -1561,7 +1562,7 @@ large = [
     # of its source stay beside the change.
     {"name": "18h-measuring", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": '.app-sidebar >> text="Write each result once"', "timeout": 60000, "settle": 500},
     {"name": "18i-measuring", "click": '.app-sidebar >> text="Write each result once"', "wait": ".tp-measure:enabled", "timeout": 30000, "settle": 300,
-     "expect": "document.querySelector('.tp-measure').innerText === 'Measure blur on the GPU' && !document.querySelector('.vs')"},
+     "expect": "document.querySelector('.tp-measure').innerText.trim() === 'Measure blur on the GPU' && !document.querySelector('.vs')"},
     {"name": "18j-measured", "click": ".tp-measure", "wait": ".vs-row", "timeout": 30000, "settle": 500, "expect": measured},
     {"name": "18k-review", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": f"{marked} && !!document.querySelector('.vs-row')"},
 ]
