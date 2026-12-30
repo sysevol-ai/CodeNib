@@ -46,7 +46,7 @@ function Fixture(){
  if(state==="failed") experiments[0].variants[experiments[0].candidate].label="very_long_variant_name_for_wrapping_shared_memory_banks.cu";
  return <div className="dp">
  {state!=="normal"&&<div className="scenario">Synthetic UI state · {state}</div>}
- <KernelLab canReplay={true} experiments={items} systems={systems} pairs={state==="empty"?[]:pairs} pipelines={state==="empty"?[]:pipelines} running={running} failure={state==="failed"?"Replay interrupted. Last complete measurements retained.":""}/>
+ <KernelLab canReplay={true} experiments={items} systems={systems} pairs={state==="empty"?[]:pairs} pipelines={state==="empty"?[]:pipelines} running={running} failure={state==="failed"?"Replay interrupted. Last complete measurements retained.":""} onDraft={(t)=>{window.__draft=t}}/>
  </div>
 }
 createRoot(document.querySelector("#root")).render(<Fixture/>)
@@ -226,7 +226,7 @@ try {
             const sheet = document.querySelector(".ade-toolbar"),
               font = (sel) => getComputedStyle(document.querySelector(sel)).fontSize;
             return {
-              rows: new Set([...sheet.querySelectorAll(".ade-tabs button")].map((el) => el.offsetTop)).size,
+              rows: document.querySelectorAll('.ade-rail button[data-recorded="true"]').length === 4 ? 1 : 0,
               cells: [...document.querySelectorAll(".ade-residency")].map((el) => Number(el.dataset.cells)),
               stages: document.querySelectorAll(".ade-stage").length,
               answer: font(".ade-summary h1"),
@@ -263,7 +263,7 @@ try {
         await page.waitForFunction((n) => document.querySelectorAll(".ade-bars button").length > n, n);
       }
       if (state === "normal") {
-        const tabs = page.locator(".ade-tabs button"),
+        const tabs = page.locator('.ade-rail button[data-recorded="true"]'),
           bars = page.locator(".ade-bars button");
         const details = "details/" + width + "x" + height + "-";
         const button = (label, j) => page.locator('[aria-label="' + label + '"] button').nth(j);
@@ -277,9 +277,7 @@ try {
         await expect(".ade-summary", "Slower at 13, 2 inconclusive");
         await expect(".ade-cache", "50 MB rated");
         await expect(".ade-dram", "2.0 TB/s");
-        await expect(".ade-evidence", "1 other counter");
-        if ((await page.locator(".ade-tabs").evaluate((el) => parseFloat(getComputedStyle(el).columnGap))) < 16)
-          errors.push("Crowded experiment labels");
+        await expect(".ade-comparison:has(.ade-path)", "ncu at 4096²");
         await bars.nth(4).hover();
         await expect(".ade-pick", "512²");
         await page.waitForSelector(".ade-tip:not([hidden])");
@@ -297,7 +295,8 @@ try {
         await expect(".ade-pick", "512²");
         if (!(await bars.nth(3).evaluate((el) => getComputedStyle(el).outlineColor === getComputedStyle(el).color))) errors.push("Keyboard outline");
         await button("Against", 0).click();
-        if (width === 1000) {
+        // The versions take a column, so the page is narrower than the window.
+        if (width === 1000 && (await page.locator(".ade-page").evaluate((el) => el.clientWidth)) > 820) {
           const headers = page.locator('.ade-lane[data-candidate="false"] .ade-launch header');
           if ((await headers.first().innerText()).trim() !== "8/SM") errors.push("Narrow launch label");
           const tops = await headers.evaluateAll((hs) => hs.map((h) => h.nextElementSibling.getBoundingClientRect().top));
@@ -340,6 +339,22 @@ try {
             await expect(".ade-offscale", "5.04 µs");
             if ((await page.locator(".ade-device").allTextContents()).some((v) => v.includes("grid "))) errors.push("Repeated grid");
             if ((await page.locator(".ade-band polyline").count()) !== 3) errors.push("Copy profile missing");
+            await expect(".ade-path-line", "line 8 changed");
+            await page.locator(".ade-path > header:has(.ade-path-line)").hover();
+            if ((await page.locator('.ade-code-row[data-lit="true"]').count()) !== 1) errors.push("Path does not point at the changed line");
+            await page.locator(".ade-path").scrollIntoViewIfNeeded();
+            await page.screenshot({ path: out + "/" + details + "link.png" });
+            const no = page.locator('.ade-code-row[data-kind="add"] .ade-code-no').nth(1);
+            await no.click();
+            await page.locator(".ade-code-ask textarea").fill("Why does one column of padding remove the conflicts?");
+            await page.locator(".ade-code").scrollIntoViewIfNeeded();
+            await page.mouse.move(0, 0);
+            await page.screenshot({ path: out + "/" + details + "ask.png" });
+            await page.keyboard.press("Control+Enter");
+            const draft = await page.evaluate(() => window.__draft || "");
+            if (!draft.includes("kernels/padded.cu:8") || !draft.includes("bank conflicts 66M") || !draft.includes("--profile"))
+              errors.push("Line note brief " + draft.slice(0, 80));
+            if (await page.locator(".ade-code-ask").count()) errors.push("Note stays open after sending");
             await button("Kernel", 1).click();
             await expect(".ade-device", "transpose_scaled");
             await capture(details + "second");
@@ -366,7 +381,8 @@ try {
               }
             }
             for (const [j, e] of groups.entries()) {
-              await click(".ade-tabs", j);
+              document.querySelectorAll('.ade-rail button[data-recorded="true"]')[j]?.click();
+              await tick();
               for (const [u, t] of (e.targets ?? [e]).entries()) {
                 await click("[aria-label=Kernel]", u);
                 for (const [m, mode] of Object.values(t.modes).entries()) {

@@ -308,3 +308,311 @@
     max-width: none;
   }
 }
+
+/* Versions: the tree of what was tried, beside the board. */
+.ade-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ade-overview[data-rail="true"] .ade-body {
+  grid-template-columns: 232px minmax(0, 1fr);
+}
+.ade-overview[data-rail="true"] .ade-toolbar {
+  max-width: none;
+}
+.ade-overview[data-rail="true"] .ade-page {
+  container: board / inline-size;
+  width: 100%;
+}
+.ade-rail {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: calc(100dvh - 36px);
+  overflow-y: auto;
+  border-inline-end: 1px solid var(--line-soft);
+  padding: 24px 12px 24px 16px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.ade-versions h2 {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-ink);
+  margin: 0 0 8px 8px;
+}
+.ade-versions ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.ade-root {
+  display: grid;
+  padding-block: 16px 4px;
+  color: var(--ink);
+}
+.ade-versions li.ade-root:first-child {
+  padding-top: 0;
+}
+.ade-root small,
+.ade-versions button small {
+  color: var(--muted-ink);
+  overflow-wrap: anywhere;
+}
+.ade-root small {
+  font-family: var(--font-mono);
+}
+.ade .ade-versions button {
+  width: 100%;
+  display: grid;
+  gap: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--ink-2);
+}
+.ade .ade-versions button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+.ade-version-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ade-version-head b {
+  flex: none;
+  white-space: nowrap;
+}
+.ade-version-name {
+  overflow-wrap: anywhere;
+}
+.ade-versions button[aria-pressed="true"] .ade-version-name {
+  color: var(--ink);
+}
+.ade-version-verdict {
+  color: var(--muted-ink);
+}
+.ade .ade-versions [data-status="faster"] b {
+  color: var(--ok);
+}
+.ade .ade-versions [data-status="slower"] b {
+  color: var(--danger);
+}
+.ade .ade-versions [data-status="mixed"] b {
+  color: var(--warn);
+}
+
+/* Where it is held up: one column per level, data flowing left to right. */
+.ade-path {
+  display: grid;
+  column-gap: 32px;
+  row-gap: 12px;
+  align-items: start;
+}
+.ade-path > header {
+  position: relative;
+  display: grid;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.ade-path > header small {
+  color: var(--muted-ink);
+}
+.ade-path > header + header:before {
+  content: "→";
+  position: absolute;
+  left: -24px;
+  top: 0;
+  color: var(--faint);
+}
+.ade-path-row {
+  display: contents;
+}
+.ade-path-name {
+  color: var(--muted-ink);
+  overflow-wrap: anywhere;
+}
+.ade-path-row[data-candidate="true"] .ade-path-name {
+  color: var(--nib);
+}
+.ade-path-cell {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 4px;
+}
+.ade-path-cell b {
+  font-size: 16px;
+}
+.ade-path-cell em {
+  font-style: normal;
+  color: var(--warn);
+}
+.ade-path-cell > small {
+  grid-column: 1 / -1;
+  color: var(--muted-ink);
+}
+.ade-path-meter {
+  grid-column: 1 / -1;
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--plate);
+}
+.ade-path-meter i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: var(--ink-2);
+}
+.ade-path-meter i[data-range="true"] {
+  opacity: 0.45;
+}
+.ade-path-row[data-candidate="true"] .ade-path-meter i {
+  background: var(--nib);
+}
+
+/* What changed in the code: the measured text of both versions. */
+.ade-code {
+  font: 13px/20px var(--font-mono);
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+  padding-block: 8px;
+  overflow-x: auto;
+}
+.ade-code-row,
+.ade-code-gap {
+  display: grid;
+  grid-template-columns: 4ch 4ch 2ch minmax(0, 1fr) auto;
+  column-gap: 8px;
+}
+.ade-code-row > span:not(.ade-code-tags),
+.ade-code-gap {
+  color: var(--faint);
+  text-align: end;
+  user-select: none;
+}
+.ade-code-gap span {
+  grid-column: 1 / 3;
+}
+.ade-code-row code {
+  white-space: pre;
+  color: var(--ink-2);
+}
+.ade-code-row[data-kind="add"] {
+  background: var(--add-bg);
+}
+.ade-code-row[data-kind="del"] {
+  background: var(--del-bg);
+}
+.ade-code-row[data-kind="add"] > span:nth-child(3) {
+  color: var(--add-fg);
+}
+.ade-code-row[data-kind="del"] > span:nth-child(3) {
+  color: var(--del-fg);
+}
+.ade-code-row[data-kind="add"] code {
+  color: var(--ink);
+}
+.ade-code-tags {
+  color: var(--muted-ink);
+  font-family: var(--font-sans);
+  padding-inline-end: 8px;
+}
+.ade-code-note {
+  color: var(--muted-ink);
+}
+
+/* With the versions beside it, the page is narrower than the window. */
+@container board (max-width: 1000px) {
+  .ade-summary {
+    --answer-size: 32px;
+    --readout-size: 64px;
+  }
+}
+@container board (max-width: 760px) {
+  .ade-summary {
+    --answer-size: 28px;
+    --readout-size: 48px;
+    gap: 12px 24px;
+  }
+}
+.ade .ade-code-no {
+  display: block;
+  padding: 0;
+  color: var(--faint);
+  text-align: end;
+  font: inherit;
+  border-radius: 0;
+}
+.ade .ade-code-no:enabled:hover {
+  color: var(--nib);
+  background: none;
+}
+.ade-code-row[data-asking="true"] {
+  outline: 1px solid var(--nib);
+  outline-offset: -1px;
+}
+.ade-code-ask {
+  display: grid;
+  gap: 8px;
+  padding: 8px 8px 12px calc(10ch + 24px);
+  background: var(--well);
+  font-family: var(--font-sans);
+}
+.ade-code-ask textarea {
+  width: 100%;
+  resize: vertical;
+  font: 14px/20px var(--font-sans);
+  color: var(--ink);
+  background: var(--sheet);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+.ade-code-ask textarea:focus {
+  outline: none;
+  border-color: var(--nib);
+}
+.ade-code-ask > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ade-code-ask small {
+  color: var(--muted-ink);
+}
+.ade .ade-code-ask button {
+  background: var(--primary);
+  border: 1px solid var(--primary-line);
+  border-radius: 6px;
+  color: var(--primary-foreground);
+  padding: 2px 12px;
+}
+.ade .ade-code-ask button:disabled {
+  opacity: 0.5;
+}
+.ade-path-line {
+  color: var(--nib) !important;
+}
+.ade-path > header[data-lit="true"] {
+  border-bottom-color: var(--nib);
+}
+.ade-path > header[data-lit="true"] strong {
+  color: var(--nib);
+}
+.ade-code-row[data-lit="true"] {
+  outline: 1px solid var(--nib);
+  outline-offset: -1px;
+}
+.ade-code-tags > span {
+  cursor: default;
+}
+.ade-code-tags > span:hover {
+  color: var(--nib);
+}
