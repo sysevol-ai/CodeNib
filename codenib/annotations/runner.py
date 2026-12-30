@@ -44,12 +44,34 @@ import tempfile
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import (
+    Any,
+    Callable,
+    ContextManager,
+    Dict,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 from ..control import home
-from . import context, letters, pictures, previews, sharing, travel, workspace
+from . import (
+    agent_measuring,
+    comments,
+    context,
+    letters,
+    pictures,
+    previews,
+    sharing,
+    travel,
+    workspace,
+)
 from .agents import (
     NEW_SESSION,
     STOPPED,
@@ -61,6 +83,7 @@ from .agents import (
     carry_cost,
     may_start,
     new_session_id,
+    said_in,
     saved_conversation,
     session_cost,
     stop_agent,
@@ -82,6 +105,7 @@ from .events import (
 )
 from .hunks import all_hunks, parse_patch, patch_for
 from .live_input import talk_in
+from .measuring import as_it_is
 from .model import Annotation, AnnotationError, AnnotationStore, utc_now
 from .places import Place, PlaceError, branch_worktree, resolve
 from .prompt import (
@@ -255,9 +279,8 @@ def _said_so_far(
     only what came after that event."""
 
     tasks = TaskStore(repo, state)
-    source = tasks.get(parent)
-    log_ = EventLog(tasks.run_dir(source.id) / EVENTS_FILE)
-    last = _turn_of(source, until).get("seq") if until else None
+    log_ = EventLog(tasks.run_dir(parent) / EVENTS_FILE)
+    last = _turn_of(tasks.get(parent), until).get("seq") if until else None
     parts: List[str] = []
     room = MAX_HANDED_OVER
     for event in reversed(log_.read(limit=100_000)):
@@ -644,14 +667,20 @@ def _edited_since(worktree: Path, tree: str) -> bool:
 
 
 def _has_changes(worktree: Path, base: str) -> bool:
+    """Whether anything was changed there, or git cannot tell."""
+
     if not worktree.is_dir():
         return False
     head = _git(worktree, "rev-parse", "HEAD", check=False).strip()
     if base and head and head not in (base, _snapshot_parent(worktree, base)):
         return True
     if not base or head == base:
-        return bool(_git(worktree, "status", "--porcelain", check=False).strip())
-    return _edited_since(worktree, _tree_of(worktree, base))
+        done = _git_run(worktree, "status", "--porcelain")
+        return done.returncode != 0 or bool(done.stdout.strip())
+    try:
+        return _snapshot_tree(worktree) != _tree_of(worktree, base)
+    except AnnotationError:
+        return True
 
 
 # --- Dispatch and the run ------------------------------------------------------
@@ -942,7 +971,8 @@ def _diff(worktree: Path, base: str) -> Dict[str, Any]:
 
 def _change(repo: Path, worktree: Path, base: str, run_dir: Path) -> Dict[str, Any]:
     """``_diff``, and what the agent did where git does not look: ignored
-    files and submodules (``workspace.outside_patch``)."""
+    files and submodules (``workspace.outside_patch``). A submodule that cannot
+    be read ends it: the change would look whole without those edits."""
 
     workspace.unnest(worktree, run_dir)
     found = _diff(worktree, base)
@@ -951,6 +981,8 @@ def _change(repo: Path, worktree: Path, base: str, run_dir: Path) -> Dict[str, A
         found["pulled"] = pulled
     try:
         outside = workspace.outside_patch(repo, worktree, run_dir)
+    except workspace.SubmoduleUnread:
+        raise
     except Exception:  # noqa: BLE001 - the change itself is still there
         log.exception("could not read the ignored files of %s", worktree)
         outside = ""
@@ -1274,6 +1306,22 @@ def _remove_worktree(repo: Path, worktree: Path, shared: bool = False) -> None:
         _git(repo, "worktree", "prune", check=False)
 
 
+def _clear_away(
+    repo: Path, tasks: TaskStore, task_id: str, worktree: Path
+) -> Dict[str, Any]:
+    """Remove the worktree and branch of a run that changed nothing; the fields
+    of the task that change with it.
+
+    The task has no worktree from before the first file goes: whoever reads its
+    change meanwhile (``review``) would take the missing files for deleted ones.
+    """
+
+    tasks.update(task_id, worktree="")
+    _remove_worktree(repo, worktree)
+    _drop_branch(repo, task_id, False)
+    return {"worktree": "", "branch": ""}
+
+
 def _parent_worktree(repo: Path, tasks: TaskStore, task: Task) -> List[Path]:
     """The worktree a fork came from, when it is there."""
 
@@ -1436,11 +1484,50 @@ def _run_agent(
 ) -> AgentRun:
     """Run the agent; sessions and events only for an agent that takes them."""
 
-    if on_event is not None and _takes_sessions(agent):
-        return agent.run(  # type: ignore[call-arg]
-            prompt, session=session, on_event=on_event, **kwargs
-        )
-    return agent.run(prompt, **kwargs)
+    with _measuring(agent, on_event, kwargs):
+        if on_event is not None and _takes_sessions(agent):
+            return agent.run(  # type: ignore[call-arg]
+                prompt, session=session, on_event=on_event, **kwargs
+            )
+        return agent.run(prompt, **kwargs)
+
+
+def _measuring(
+    agent: Agent, emit: Optional[OnEvent], kwargs: Dict[str, Any]
+) -> ContextManager[None]:
+    """While an agent works on a change on the person's own machine, it can
+    measure the kernels there: it is told how, and what it asks for is run."""
+
+    if (
+        not isinstance(emit, _Emitter)
+        or emit.tasks.state is not None
+        or not kwargs.get("edit")
+        or getattr(agent, "plan", False)
+        or getattr(agent, "runs_app", False)
+    ):
+        return nullcontext()
+    told = agent_measuring.tool(kwargs["cwd"])
+    if not told:
+        return nullcontext()
+    kwargs["system"] += told
+    return agent_measuring.listening(emit.tasks, emit.task_id, kwargs["cwd"])
+
+
+def _trials_left(
+    tasks: TaskStore, task_id: str, diff: Mapping[str, Any], change: Path
+) -> Dict[str, Any]:
+    """The versions of a task as its turn ends: which the change holds now."""
+
+    trials = tasks.get(task_id).trials
+    if not trials:
+        return {}
+    pulled = set((diff.get("pulled") or {}).get("paths") or [])
+    files = parse_patch(read_patch(change)) if diff else []
+    left = [
+        {**hunk.to_json(), "lines": [shown(line) for line in hunk.lines]}
+        for hunk in all_hunks([one for one in files if one.path not in pulled])
+    ]
+    return {"trials": as_it_is(trials, left)}
 
 
 def own_system(agent: Agent) -> str:
@@ -1518,6 +1605,8 @@ class _Emitter:
         self.roots, self.label = list(roots), label
         self.held: Optional[Dict[str, Any]] = None
         self.last = 0.0
+        #: Whether the task's state still tells of a lost connection.
+        self.away = False
         #: The subagents this run started; see ``Task.subagents``.
         self.subagents: List[Dict[str, Any]] = []
         #: The tree the turn starts from, and each edited file as last seen:
@@ -1526,6 +1615,8 @@ class _Emitter:
         self._seen: Dict[str, str] = {}
         #: Tool calls that wrote a message to another thread: shown as that.
         self._writing: Set[str] = set()
+        #: What the log shows for the mark of a comment, "" for no mark at all.
+        self._named: Dict[str, str] = {}
         self.drop_asks()  # of a run cut off with the service
 
     def drop_asks(self) -> None:
@@ -1598,6 +1689,10 @@ class _Emitter:
         )
         if event.get("kind") == "letter" and event.get("call"):
             letters.given(self.tasks.repo, self.task_id, [str(event["call"])])
+        if event.get("kind") == "you" and event.get("comments"):
+            # Before it counts as heard, or they would seem unsent for a moment.
+            store = AnnotationStore(self.tasks.repo, self.tasks.state)
+            comments.reached(store, self.task_id, event["comments"])
         if event.get("kind") == "you" and event.get("call"):
             heard = self.tasks.get(self.task_id).heard
             self.tasks.update(
@@ -1685,7 +1780,13 @@ class _Emitter:
         event = relativize(event, self.roots)
         if event.get("kind") == "doing":
             set_doing(self.task_id, event)
+            if self.away and event.get("what") not in ("", "retrying", "waiting"):
+                # It has its connection back, before its next step says so.
+                self.away = False
+                self.tasks.update(self.task_id, progress=f"{self.label} is working")
             return
+        if event.get("kind") in ("text", "result", "saying") and event.get("text"):
+            event = {**event, "text": self._readable(event)}
         if event.get("kind") == "saying":
             self.flush()
             set_saying(self.task_id, str(event.get("text") or ""))
@@ -1712,11 +1813,24 @@ class _Emitter:
             self._write(event)
         self._tell(event)
 
+    def _readable(self, event: Dict[str, Any]) -> str:
+        """An event's words, with the place of a comment for its mark."""
+
+        text = str(event["text"])
+        new = set(comments.marks_in(text)) - set(self._named)
+        if new:
+            store = AnnotationStore(self.tasks.repo, self.tasks.state)
+            found = comments.names(comments.of_task(store, self.task_id))
+            self._named.update({key: found.get(key, "") for key in new})
+        named = {key: name for key, name in self._named.items() if name}
+        return comments.readable(text, named, unfinished=event["kind"] == "saying")
+
     def _tell(self, event: Dict[str, Any]) -> None:
         now = time.monotonic()
         progress = _describe(event, self.label)
         if progress and (event.get("kind") == "wait" or now - self.last >= 0.25):
             self.last = now
+            self.away = event.get("kind") == "wait"
             self.tasks.update(self.task_id, progress=progress)
 
 
@@ -1755,6 +1869,30 @@ def _record_end(emit: Optional[_Emitter], run: AgentRun) -> None:
         emit.end()
     except Exception:  # noqa: BLE001 - the log is a view, the task goes on
         log.exception("could not record the end of a run")
+
+
+def _settle_comments(
+    tasks: TaskStore,
+    task_id: str,
+    texts: Sequence[str],
+    error: str,
+    message: str = "",
+) -> None:
+    """Store an ended run's answers to the comments it had."""
+
+    store = AnnotationStore(tasks.repo, tasks.state)
+    try:
+        comments.settle(store, task_id, texts, error=error, message=message)
+    except Exception:  # noqa: BLE001 - the conversation has the answers too
+        log.exception("could not store the answers to comments on %s", task_id)
+        _give_back_comments(store, task_id)
+
+
+def _give_back_comments(store: AnnotationStore, task_id: str) -> None:
+    try:
+        comments.give_back(store, task_id)
+    except Exception:  # noqa: BLE001 - the task still has to end
+        log.exception("could not give back the comments on %s", task_id)
 
 
 def run_task(
@@ -1847,6 +1985,7 @@ def run_task(
         results: Dict[str, Dict[str, Any]] = {}
         usage: Dict[str, Any] = dict(task.usage)  # a crew's planning, if any
         last_error = ""
+        said: List[str] = []
         pending = list(inputs)
         for attempt in (1, 2):
             note = ""
@@ -1959,6 +2098,7 @@ def run_task(
             _record_end(emit, run)
             usage = add_usage(usage, run.usage)
             last_error = run.error
+            said += said_in(run)
             results.update(_match_all(run, pending))
             if (
                 (command or plain)
@@ -1969,9 +2109,9 @@ def run_task(
                 # A command's own output (``/context``, a bare ``/goal``) is
                 # its answer; asking again would only repeat it. A failed run
                 # keeps its error in ``text`` too, so it is not an answer.
-                said = [t for t in (*run.earlier_text, run.text.strip()) if t]
+                words = [t for t in (*run.earlier_text, run.text.strip()) if t]
                 results[pending[0].id] = {
-                    "answer": "\n\n".join(said)
+                    "answer": "\n\n".join(words)
                     or "The agent finished without saying anything."
                 }
             pending = [a for a in inputs if a.id not in results]
@@ -1979,6 +2119,8 @@ def run_task(
                 # A run the person stopped is not tried again, nor one that
                 # already waited for its connection several times.
                 break
+        if keep:
+            _settle_comments(tasks, task.id, said, last_error)
         if names_session and (session or "").startswith(NEW_SESSION):
             # Nobody has heard the request yet: the next turn is told it.
             tasks.update(task.id, heard_to=0)
@@ -2042,6 +2184,7 @@ def run_task(
                 tasks.update(task.id, turns=turns)
 
         written: List[str] = []
+        named = comments.names(comments.of_task(store, task.id)) if keep else {}
         for annotation in inputs:
             result = results.get(annotation.id)
             if result is None:
@@ -2052,7 +2195,9 @@ def run_task(
             )
             reply = store.create(
                 kind="answer" if answers else "summary",
-                text=_with_fix(str(result["answer"]).strip(), answers, fixes),
+                text=comments.readable(
+                    _with_fix(str(result["answer"]).strip(), answers, fixes), named
+                ),
                 on=annotation.on,
                 author="agent",
                 status="open",
@@ -2114,9 +2259,8 @@ def run_task(
         elif edit and not diff and (not results or _only_asked(store, task)):
             # No change to review. An answered request makes its worktree anew
             # if a follow-up needs one (``start_follow_up``).
-            _remove_worktree(repo, worktree, shared)
-            _drop_branch(repo, task.id, shared)
-            cleared = {"worktree": "", "branch": "", "turns": []}
+            cleared = {**_clear_away(repo, tasks, task.id, worktree), "turns": []}
+        cleared.update(_trials_left(tasks, task.id, diff, run_dir / "diff.patch"))
         return tasks.update(
             task.id,
             status=status,
@@ -2134,12 +2278,16 @@ def run_task(
                 store.update(annotation_id, status="failed")
             except AnnotationError:
                 pass
+        _give_back_comments(store, task.id)
         cleared = {}
-        if edit and (shared or not made or not _has_changes(worktree, base)):
-            _remove_worktree(repo, worktree, shared)
-            _drop_branch(repo, task.id, shared)
+        unread = isinstance(exc, workspace.SubmoduleUnread)
+        if edit and (
+            shared or not made or not (unread or _has_changes(worktree, base))
+        ):
             if keep:
-                cleared = {"worktree": "", "branch": ""}
+                cleared = _clear_away(repo, tasks, task.id, worktree)
+            else:
+                _remove_worktree(repo, worktree, shared)
         message = str(exc) or exc.__class__.__name__
         if emit is not None:
             try:
@@ -2228,6 +2376,7 @@ def start_follow_up(
     go: bool = False,
     by_letter: bool = False,
     by: str = "",
+    asked: Sequence[str] = (),
 ) -> Task:
     """Check a message can go to the task's agent; record it; mark it running.
 
@@ -2235,6 +2384,7 @@ def start_follow_up(
     session, and that is not running takes a message. Run ``follow_up`` next.
     ``go``: the person told the agent to carry out its plan. ``by_letter``:
     other threads' messages carry it on, and the person said nothing.
+    ``asked``: the comments the message is made of, by id.
     """
 
     if shared:
@@ -2264,6 +2414,7 @@ def start_follow_up(
             raise AnnotationError(
                 "part of this change is already applied; finish its review first"
             )
+        comments.reached(store, task.id, asked)
         if text:
             EventLog(tasks.run_dir(task.id) / EVENTS_FILE).append(
                 "you", text=text, name=by or None
@@ -2357,6 +2508,7 @@ def _check_and_fix(
             log_dir=tasks.run_dir(task_id),
         )
         _record_end(emit, run)
+        _settle_comments(tasks, task_id, said_in(run), run.error)
         usage = add_usage(usage, run.usage)
         session = run.session or session
         message = run.message or message
@@ -2515,7 +2667,9 @@ def follow_up(
         for letter in mail:
             emit(letter.event())
         news = letters.prompt_of(mail)
-        more = f"\n\n{given.text}" if given.text else ""
+        # Those it was sent with, or, resumed after a restart, still has.
+        notes = comments.note_for(comments.under_way(store, task.id))
+        more = "".join(f"\n\n{part}" for part in (notes, given.text) if part)
         hint = test_hint(worktree, repo, run_dir)
         intro = parking.lost_note(worktree, run_dir) + lead_note(repo, task)
         bare = bool(getattr(agent, "trusted", False))
@@ -2581,6 +2735,9 @@ def follow_up(
             run.usage = add_usage(judged.usage, run.usage)
             run.session = run.session or judged.session
         _record_end(emit, run)
+        # With nothing else said to it meanwhile, its reply answers the message.
+        alone = tasks.get(task.id).heard == task.heard and not mail
+        _settle_comments(tasks, task.id, said_in(run), run.error, text if alone else "")
         left = _index_of(worktree)
         if run.error != STOPPED and _has_changes(worktree, base):
             # Only a turn that changed files is sent back to its tests: an
@@ -2650,10 +2807,10 @@ def follow_up(
                 continue
         cleared: Dict[str, Any] = {}
         if not diff and not run.error and _only_asked(store, task):
-            _remove_worktree(repo, worktree)
-            _drop_branch(repo, task.id, False)
-            cleared = {"worktree": "", "branch": ""}
+            cleared = _clear_away(repo, tasks, task.id, worktree)
             turns = []
+        # Another turn may have left another version.
+        cleared.update(_trials_left(tasks, task.id, diff, patch_path))
         return tasks.update(
             task.id,
             **cleared,
@@ -2674,6 +2831,7 @@ def follow_up(
                 emit({"kind": "error", "text": message})
             except Exception:  # noqa: BLE001 - the task still has to end
                 pass
+        _give_back_comments(store, task.id)
         return tasks.update(
             task.id, status="failed", error=message, finished=utc_now(), progress=""
         )
@@ -2711,12 +2869,14 @@ def steer_task(
     ident: str,
     text: str,
     state: Optional[Path] = None,
+    asked: Sequence[str] = (),
 ) -> str:
     """Say something to the agent of a change while it works.
 
     ``sent``: it hears it at its next step, and ``ident`` is then in the
     task's ``heard``. ``soon``: nobody listens just now (it is starting, or
-    its tests run). ``later``: this waits until the agent is done.
+    its tests run). ``later``: this waits until the agent is done. ``asked``:
+    the comments the message is made of; the agent has them once it hears it.
     """
 
     task = TaskStore(repo, state).get(task_id)
@@ -2735,8 +2895,14 @@ def steer_task(
     if worktree is None or talk is None:
         return "soon"
     given = context.for_message(repo, worktree, text)
-    prompt = f"{text.strip()}\n\n{given.text}" if given.text else text.strip()
-    return "sent" if talk.say(ident, text.strip(), prompt, given.said) else "soon"
+    text = text.strip()
+    going = comments.sendable(AnnotationStore(repo, state), task.id, asked)
+    parts = (text, comments.note_for(going), given.text)
+    prompt = "\n\n".join(part for part in parts if part)
+    event = {"kind": "you", "text": text, "call": ident}
+    if going:
+        event["comments"] = [comment.id for comment in going]
+    return "sent" if talk.say(ident, text, prompt, given.said, event) else "soon"
 
 
 def take_back(
@@ -3016,6 +3182,13 @@ def _live_patch(repo: Path, task: Task) -> Optional[Tuple[str, Dict[str, Any]]]:
     return _text(done.stdout)[:_MAX_PATCH_BYTES], pulled
 
 
+def _run_of(task: Task) -> Tuple[str, str, str]:
+    """Differs once the run a live patch was read in is over, also when the
+    next one has begun in a worktree at the same path."""
+
+    return task.status, task.worktree, task.finished
+
+
 def _mark(repo: Path, task: Task, status: str, state: Optional[Path] = None) -> None:
     store = AnnotationStore(repo, state)
     for annotation_id in task.inputs + task.results:
@@ -3067,13 +3240,18 @@ def review(
     read, and are decided on in the whole change.
     """
 
-    task = TaskStore(repo, state).get(task_id)
+    tasks = TaskStore(repo, state)
+    task = tasks.get(task_id)
     if turn and not task.diff.get("turn"):
         return {"patch": "", "hunks": []}
     patch = None
     pulled = task.diff.get("pulled")
     if task.status == "running" and task.kind == "change" and not turn:
         live = _live_patch(repo, task)
+        if _run_of(tasks.get(task_id)) != _run_of(task):
+            # It ended while its files were read, and a worktree without a
+            # change is removed then: what was missing is not the agent's doing.
+            return review(repo, task_id, state)
         if live is not None:
             patch, pulled = live
     elif pulled is None and task.diff.get("commits"):
@@ -3460,6 +3638,10 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             raise FinishConflict("The change it was forked from has no base commit")
         worktree = own_worktree(repo, task)
         _join_outside(repo, task, worktree, into, state, check=True)
+        # Read again after the merge: said now if it cannot be.
+        workspace.outside_patch(
+            _checkout_of(repo, parent, state), into, tasks.run_dir(parent.id)
+        )
         if worktree is not None and worktree.is_dir():
             _commit_all(worktree, _title(repo, task, state))
         _commit_all(into, _title(repo, parent, state))

@@ -17,8 +17,15 @@
     line: "",
     port: r.port,
     session: r.session,
+    clones: r.clones || [],
+    no_git: !!r.no_git,
+    part_of: r.part_of || null,
     startDelayMs: r.startDelayMs || 0,
   }));
+  // localStorage "codenib.mock-saved" = [path]: projects of the app that did not
+  // open yet when it came back; each is another copy of the first.
+  for (const path of JSON.parse(localStorage.getItem("codenib.mock-saved") || "[]"))
+    repos.push({ ...repos[0], path, clones: [], status: "stopped", port: undefined, session: undefined });
   const handlers = {};
   const usage = (window.__USAGE__ = Object.assign({ enabled: false, since: null, days: {} }, window.__MOCK_USAGE__ || {}));
   const usageStatus = () => ({
@@ -48,6 +55,8 @@
     generate: !!r.writer,
     writer: r.writer || null,
     remote: r.remote || null,
+    no_git: !!r.no_git,
+    part_of: r.part_of || null,
     status: r.status,
     error: r.error,
     line: r.line,
@@ -71,9 +80,25 @@
   // __MOCK_CHANGES__ = { checkoutKey: Changes }, __MOCK_HOSTS__ = [HostView].
   const checkouts = window.__MOCK_CHECKOUTS__ || {};
   const changes = window.__MOCK_CHANGES__ || {};
-  const hosts = window.__MOCK_HOSTS__ || [];
+  // localStorage "codenib.mock-away" = an alias: that machine does not answer.
+  const away = localStorage.getItem("codenib.mock-away");
+  const hosts = (window.__MOCK_HOSTS__ || []).map((h) => (h.alias === away ? { ...h, reachable: false } : h));
   const sourceOf = (repo) => ({ key: repo, host: "This Mac", alias: null, path: repo, branch: "main", head: "e9a8857f193c", kind: "source", task: null, dirty: 0, clone: repo, error: null });
   const taskTrees = {};
+  // Open a project just added: with a real service, if there is one for it.
+  const serve = (added) => {
+    // window.__MOCK_SERVICES__ = { path: {port, session, no_git} }: real
+    // services of projects that are not open yet.
+    const service = (window.__MOCK_SERVICES__ || {})[added.path];
+    if (!service) return false;
+    Object.assign(added, service);
+    setTimeout(() => {
+      added.status = "ready";
+      emit("codenib://status", view(added));
+    }, 200);
+    return true;
+  };
+  const placing = {};
   const commands = {
     // With the worktrees of its tasks, as `git worktree list` would have them.
     checkouts: ({ repo }) => [
@@ -106,7 +131,11 @@
       if (h) h.added = false;
       return hosts;
     },
-    install_on_host: () => null,
+    install_codenib_on_host: async ({ alias }) => {
+      await new Promise((r) => setTimeout(r, 400));
+      Object.assign(hosts.find((h) => h.alias === alias), { version: "codenib 0.2.7", outdated: false });
+      return { ok: true, log: "", from_app: true };
+    },
     // Folders on a host, as the listing script would answer: the subfolders
     // of the typed path's parent whose names start with its last part.
     list_host_folders: ({ dir }) => {
@@ -130,17 +159,80 @@
     shows_repository: () => null,
     launch_repository: () => window.__MOCK_OPEN_REPO__ ?? null,
     pick_folder: () => window.__MOCK_PICK__ || null,
-    start_repository: ({ path }) => view(repos.find((r) => r.path === path)),
+    // window.__MOCK_NO_START__ = "why": one that is closed does not open.
+    start_repository: ({ path }) => {
+      const r = repos.find((x) => x.path === path);
+      if (r.status === "stopped" || r.status === "failed") {
+        (window.__STARTED__ = window.__STARTED__ || []).push(path);
+        Object.assign(r, { status: "starting", error: "" });
+        if (window.__MOCK_NO_START__)
+          setTimeout(() => {
+            Object.assign(r, { status: "failed", error: window.__MOCK_NO_START__ });
+            emit("codenib://status", view(r));
+          }, 300);
+        else serve(r);
+      }
+      return view(r);
+    },
     restart_repository: ({ path }) => view(repos.find((r) => r.path === path)),
     add_repository: ({ path: typed }) => {
-      const path = typed.replace(/^~(?=\/)/, "/Users/me");
+      const asked = typed.replace(/^~(?=\/)/, "/Users/me");
+      // window.__MOCK_PARTS__ = { folder: top }: a folder of a repository.
+      const path = (window.__MOCK_PARTS__ || {})[asked] || asked;
+      const part = path === asked ? null : asked;
       const known = repos.find((r) => r.path === path);
-      if (known) return { ...view(known), joined: null };
+      if (known) return { ...view(known), joined: null, part };
       const added = { path, name: path.split("/").pop(), generate: false, status: "starting", error: "", line: "Auto preset: graph" };
       repos.push(added);
+      if (serve(added)) return { ...view(added), joined: null, part };
       setTimeout(() => emit("codenib://progress", { repo: path, line: "Views:" }), 200);
       setTimeout(() => emit("codenib://progress", { repo: path, line: "  bm25           fresh (0.41s)" }), 400);
-      return { ...view(added), joined: null };
+      return { ...view(added), joined: null, part };
+    },
+    identify_repository: ({ path }) => view(repos.find((r) => r.path === path)),
+    open_clone: ({ repo, clone }) => {
+      const main = repos.find((r) => r.path === repo);
+      let there = repos.find((r) => r.path === clone);
+      if (!there) {
+        repos.push((there = { path: clone, name: main.name, id: main.id, remote: main.remote, status: "starting", error: "", line: "" }));
+        serve(there);
+      }
+      return view(there);
+    },
+    // window.__MOCK_REFUSED__ = "access" | "network": the machine cannot
+    // clone it. window.__MOCK_PLACE_MS__: how long each step takes.
+    place_project: async ({ run, alias, folder, repo, slug, copy, fresh }) => {
+      const mine = (placing[run] = { on: true });
+      const at = folder.replace(/^~(?=\/)/, alias ? "/home/dev" : "/Users/me");
+      const clone = alias ? `${alias}:${at}` : at;
+      const main = repos.find((r) => r.path === repo) || (fresh ? { name: folder.split("/").pop(), id: `path:${clone}`, clones: [] } : { name: slug.split("/").pop(), id: `github.com/${slug.toLowerCase()}`, remote: slug, clones: [] });
+      const ended = (project, refused = null) => ({ project, refused, copy: !!repo && repo.startsWith("/") });
+      window.__PLACED__ = { alias, folder, repo, slug, copy, fresh };
+      for (const [step, percent] of fresh ? [["connect", null]] : [["connect", null], ["receive", 12], ["receive", 62], ["receive", 100], ["unpack", null]]) {
+        emit("codenib://placing", { run, step, percent });
+        await new Promise((r) => setTimeout(r, window.__MOCK_PLACE_MS__ || 150));
+        if (!mine.on) return ended(null);
+        if (alias && !copy && !fresh && window.__MOCK_REFUSED__) return ended(null, window.__MOCK_REFUSED__);
+      }
+      if (folder.includes("/full")) throw `${folder} on ${alias || "This Mac"} has other files in it. Choose another folder`;
+      const host = hosts.find((h) => h.alias === alias);
+      if (host) host.added = true;
+      main.clones = [...(main.clones || []), clone];
+      if (repo) return ended(commands.open_clone({ repo, clone }));
+      const there = { ...main, path: clone, clones: [], status: "starting", error: "", line: "" };
+      repos.push(there);
+      serve(there);
+      return ended(view(there));
+    },
+    stop_placing: ({ run }) => (placing[run] && (placing[run].on = false)) || null,
+    agent_on_host: (asked) => (window.__ON_HOST__ = asked) && null,
+    // The folder is a real one, so git is really started in it.
+    start_git: async ({ path }) => {
+      const answer = await fetch("/__start-git", { method: "POST" });
+      if (!answer.ok) throw "git did not start";
+      const kept = repos.find((r) => r.path === path);
+      kept.no_git = false;
+      return view(kept);
     },
     remove_repository: ({ path }) => {
       const i = repos.findIndex((r) => r.path === path);
@@ -173,6 +265,7 @@
       const m = /([\w.-]+)\/([\w.-]+?)(\.git)?\/?$/.exec(input.trim().replace(/^https?:\/\/github\.com\//, ""));
       if (!m) throw "Enter a GitHub repository as owner/repo or its github.com address";
       const slug = `${m[1]}/${m[2]}`;
+      if (slug === "acme/vault") throw "acme/vault was not found. If it is private, sign in to GitHub first";
       const known = accounts.mine.find((r) => r.full_name === slug);
       return {
         repository: known || { full_name: slug, description: null, private: false, pushed_at: null, language: null },
@@ -225,6 +318,12 @@
       if (window.__MOCK_HOLD__ && new RegExp(window.__MOCK_HOLD__).test(line)) {
         (window.__HELD__ = window.__HELD__ || []).push(line);
         while (window.__MOCK_HOLD__) await new Promise((done) => setTimeout(done, 100));
+      }
+      // window.__MOCK_FAIL__ = "POST .*/pictures$": what matches is lost on its
+      // way, as when a machine's connection drops.
+      if (window.__MOCK_FAIL__ && new RegExp(window.__MOCK_FAIL__).test(line)) {
+        window.__FAILED__ = (window.__FAILED__ || 0) + 1;
+        throw "The connection was lost";
       }
       const response = await fetch(`/__proxy/${r.port}${path}`, {
         method,

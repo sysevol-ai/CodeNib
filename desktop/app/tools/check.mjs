@@ -40,6 +40,9 @@ async function audit(page, label) {
       if (el.scrollLeft && getComputedStyle(el).overflowX === "hidden") issues.push(`moved sideways by ${el.scrollLeft}: ${el.className}`);
       if (room > 1 && el.matches(".tv-head, .toolbar, .sub-head")) issues.push(`${el.className} too wide by ${room}: ${[...el.children].map((c) => `${c.className.toString().slice(0, 24)} ${c.offsetWidth}`).join(", ")}`);
     }
+    // Bars side by side at the top of the window end on one line.
+    const bars = [...document.querySelectorAll(".ag-head, .toolbar")].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.top < 60);
+    if (new Set(bars.map((r) => Math.round(r.bottom))).size > 1) issues.push(`bars end at different heights: ${bars.map((r) => r.bottom).join(", ")}`);
     // Margin notes must not overlap each other.
     const notes = [...document.querySelectorAll(".note")].map((n) => n.getBoundingClientRect()).filter((r) => r.height);
     for (let i = 0; i < notes.length; i++)
@@ -132,6 +135,15 @@ for (const name of engines) {
         await page.evaluate(`window.__drag = ${JSON.stringify(seen)}`);
         // back: and out again in the same move.
         if (step.back) await page.mouse.move(x, y, { steps: 4 });
+        await page.mouse.up();
+      }
+      // hold: pressed on the first, let go once the script has moved the page.
+      if (step.hold) {
+        const box = await page.locator(step.hold[0]).first().boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.evaluate(step.hold[1]);
+        await page.waitForTimeout(120);
         await page.mouse.up();
       }
       if (step.rightclick) await page.locator(step.rightclick).first().click({ button: "right" });

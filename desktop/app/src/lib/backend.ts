@@ -46,6 +46,11 @@ export interface RepoView {
   writer: WriterId | null;
   /** The GitHub repository the folder was cloned from, as owner/repo. */
   remote: string | null;
+  /** A folder git keeps nothing of: an agent has no copy to work on. */
+  no_git: boolean;
+  /** For a project saved on a folder of a repository, as earlier versions
+   *  could: the repository's top, which is where agents work. */
+  part_of: string | null;
   status: RepoStatus;
   error: string;
   line: string;
@@ -188,6 +193,8 @@ export interface AgentStatus {
   path: string | null;
   install: string;
   docs: string;
+  /** The host it is on, when that is not this Mac. */
+  host?: string;
 }
 
 export type GitHubSource = "codenib" | "github-cli" | "environment" | "git";
@@ -223,6 +230,22 @@ export interface DeviceCode {
   expires_in: number;
 }
 
+/** How far a project is on its way to a machine that does not have it. */
+export interface PlaceProgress {
+  run: string;
+  step: "connect" | "receive" | "unpack";
+  percent: number | null;
+}
+
+/** How that ended. With neither a project nor a refusal, it was stopped. */
+export interface Placed {
+  project: RepoView | null;
+  /** Why the machine could not get it where it comes from. */
+  refused: "access" | "network" | null;
+  /** This Mac has a copy to send instead. */
+  copy: boolean;
+}
+
 export interface CloneProgress {
   slug: string;
   line: string;
@@ -255,15 +278,16 @@ async function askApi<T>(repo: string, method: string, path: string, body?: unkn
 // to any other would wait behind them.
 const reading = new Map<string, { after: number; answer: Promise<unknown> }>();
 const changes = new Map<string, number>();
+const changed = (repo: string) => void changes.set(repo, (changes.get(repo) ?? 0) + 1);
 
 /** One forwarded request; the same read asked twice at once goes out once. A
  *  read never joins one from before a change, which may not know of it. */
 function callApi<T>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
   const after = changes.get(repo) ?? 0;
   if (method !== "GET") {
-    const changed = () => void changes.set(repo, (changes.get(repo) ?? 0) + 1);
     const answer = askApi<T>(repo, method, path, body);
-    void answer.then(changed, changed);
+    const over = () => changed(repo);
+    void answer.then(over, over);
     return answer;
   }
   const key = `${repo}\0${path}`;
@@ -294,12 +318,21 @@ export const backend = {
   showsRepository: (path: string | null) => invoke<void>("shows_repository", { path }).catch(() => undefined),
   launchRepository: () => invoke<string | null>("launch_repository").catch(() => null),
   pickFolder: () => invoke<string | null>("pick_folder"),
+  /** `joined` and `part` name the folder asked for, when it is another
+   *  checkout of the project, or a folder in the one that opened instead. */
   add: (path: string) =>
-    invoke<RepoView & { joined: string | null }>("add_repository", { path, writer: null }),
+    invoke<RepoView & { joined: string | null; part: string | null }>("add_repository", { path, writer: null }),
+  /** Have git keep a project's folder; its files stay as they are. */
+  startGit: (path: string) => invoke<RepoView>("start_git", { path }),
+  /** Look again which project it is, for one that had no commits. */
+  identify: (path: string) => invoke<RepoView>("identify_repository", { path }),
   remove: (path: string) => invoke<void>("remove_repository", { path }),
   start: (path: string) => invoke<RepoView>("start_repository", { path }),
   restart: (path: string) => invoke<RepoView>("restart_repository", { path }),
   api: <T>(repo: string, method: string, path: string, body?: unknown) => callApi<T>(repo, method, path, body),
+  /** A thread of the project began or ended. That is a change too: what is
+   *  read because of it must not be the answer to a question from before. */
+  threadsMoved: (repo: string) => changed(repo),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   showInFinder: (path: string) => invoke<void>("show_in_finder", { path }),
   agents: () => invoke<AgentStatus[]>("agents_status"),
@@ -325,6 +358,11 @@ export const backend = {
   openInHerdr: (checkout: string, label: string) => invoke<void>("open_in_herdr", { checkout, label }),
   setWikiSource: (repo: string, checkout: string) => invoke<RepoView>("set_wiki_source", { repo, checkout }),
   openClone: (repo: string, clone: string) => invoke<RepoView>("open_clone", { repo, clone }),
+  /** Put a project (one in the app, a GitHub one by its name, or a new, empty
+   *  one) in a folder on a machine and open it there; no alias is this Mac. */
+  placeProject: (ask: { run: string; alias: string | null; folder: string; repo: string | null; slug: string | null; copy: boolean; fresh: boolean }) =>
+    invoke<Placed>("place_project", ask),
+  stopPlacing: (run: string) => invoke<void>("stop_placing", { run }),
   hosts: () => invoke<HostView[]>("hosts"),
   probeHost: (alias: string) => invoke<HostView>("probe_host", { alias }),
   hostFolders: (alias: string, typed: string) => invoke<HostFolders>("host_folders", { alias, typed }),

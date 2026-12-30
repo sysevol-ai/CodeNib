@@ -123,7 +123,7 @@ window.addEventListener("drop", (e) => {
 
 /** Pictures and files in a box the person writes in: they are part of its text, kept
  *  out of the words shown, and stand in a row above them. */
-export function usePastedPictures({ repo, thread, text, setText }: { repo: string; thread?: string; text: string; setText: (text: string | ((was: string) => string)) => void }) {
+export function usePastedPictures({ repo, kept, thread, text, setText }: { repo: string; /** Those another project keeps: that one, by their path. */ kept?: Record<string, string>; thread?: string; text: string; setText: (text: string | ((was: string) => string)) => void }) {
   const { data, call } = useStore();
   const [coming, setComing] = useState(0);
   const { words, paths } = splitPictures(text);
@@ -205,7 +205,7 @@ export function usePastedPictures({ repo, thread, text, setText }: { repo: strin
     row: (paths.length > 0 || coming > 0) && (
       <div className="pics is-draft">
         {paths.map((p) => (
-          <Added key={p} repo={repo} path={p} onDrop={() => setText(joinPictures(words, paths.filter((x) => x !== p)))} />
+          <Added key={p} repo={kept?.[p] ?? repo} path={p} onDrop={() => setText(joinPictures(words, paths.filter((x) => x !== p)))} />
         ))}
         {coming > 0 && (
           <span className="pic is-coming" role="status" aria-label="Adding the file">

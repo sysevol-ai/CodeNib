@@ -282,7 +282,8 @@ def follow(store, annotations, cache: Optional[Dict[str, tuple]] = None) -> List
     for annotation in annotations:
         on = annotation.on
         root = _code_root(store.repo, str(on.get("at") or ""))
-        if not on.get("path") or root is None:
+        # A line of a change (``side``) is in that change's worktree, not here.
+        if not on.get("path") or on.get("side") or root is None:
             result.append(annotation)
             continue
         file = root / str(on["path"])

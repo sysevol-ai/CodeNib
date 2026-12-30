@@ -198,7 +198,13 @@ def test_labels_and_passing_checks_wake_nobody_but_a_failing_check_does(home, tm
         event_address(REPO, 7, "check", 10), 7, "check", "actions",
         "2026-01-02T00:01:00Z", True, "", {"conclusion": "success"},
     )  # fmt: skip
-    home.store.append(7, [labeled, passed])
+    # A cancelled check did not pass, and the context says so, but it asks for
+    # nothing.
+    cancelled = ThreadEvent(
+        event_address(REPO, 7, "check", 12), 7, "check", "actions",
+        "2026-01-02T00:01:30Z", True, "", {"conclusion": "cancelled"},
+    )  # fmt: skip
+    home.store.append(7, [labeled, passed, cancelled])
     assert [r.outcome for r in _pass(home, agent, tmp_path).runs] == ["skipped"]
     assert len(agent.prompts) == 1
 

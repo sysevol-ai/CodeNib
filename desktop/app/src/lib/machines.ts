@@ -3,9 +3,9 @@
 // them, and a thread's work from one to another.
 
 import { useEffect, useRef } from "react";
-import { backend, type RepoView, type WriterId } from "./backend";
-import { taskTitle, type NotesState, type Task } from "./model";
-import { repoPath, type RepoData } from "./store";
+import { backend, hostOf, pathOf, type AgentStatus, type HostView, type RepoView, type WriterId } from "./backend";
+import { agentName, mergeThreads, recentThreads, taskTitle, type NotesState, type RecentThread, type Task } from "./model";
+import { repoPath, useStore, type RepoData } from "./store";
 import { taskEffort, taskMode, taskModel } from "./taskModel";
 
 type Data = Record<string, RepoData>;
@@ -24,6 +24,151 @@ export function siblings(repos: RepoView[], path: string): RepoView[] {
   const here = repos.find((r) => r.path === path);
   if (!here?.id) return [];
   return repos.filter((r) => r.path !== path && r.id === here.id && r.host !== here.host);
+}
+
+export const THIS_MAC = "This Mac";
+
+/** One machine that a project can be worked on. */
+export interface Machine {
+  /** The SSH alias; none for this Mac. */
+  alias: string;
+  name: string;
+  /** The project there, as this app names it; none where it is not. */
+  key?: string;
+  /** Its folder there. */
+  folder?: string;
+  /** The project in the app that knows this copy, when it is not open yet. */
+  via?: string;
+}
+
+/** The machines a project can run on: where it is, then this Mac and the
+ *  hosts in use that do not have it. One that is not in the app is nowhere. */
+export function machinesFor(repos: RepoView[], hosts: HostView[], path: string): Machine[] {
+  const here = repos.find((r) => r.path === path);
+  const all: Machine[] = (here ? [here, ...repos.filter((r) => r !== here && here.id && r.id === here.id)] : []).map((r) => ({
+    alias: r.alias ?? "",
+    name: r.host,
+    key: r.path,
+    folder: pathOf(r.path),
+  }));
+  const open = new Set(all.map((m) => m.alias));
+  for (const { key: via } of [...all])
+    for (const clone of repos.find((r) => r.path === via)?.clones ?? []) {
+      const alias = hostOf(clone) ?? "";
+      if (open.has(alias) || all.some((m) => m.key === clone)) continue;
+      all.push({ alias, name: alias || THIS_MAC, key: clone, folder: pathOf(clone), via });
+    }
+  for (const alias of ["", ...hosts.filter((h) => h.added).map((h) => h.alias)])
+    if (!all.some((m) => m.alias === alias)) all.push({ alias, name: alias || THIS_MAC });
+  const place = (m: Machine) => (m.alias ? 1 + hosts.findIndex((h) => h.alias === m.alias) || hosts.length + 1 : 0);
+  return all.sort((a, b) => place(a) - place(b));
+}
+
+/** Each project once, whatever machines it is open on: as the one in use, else
+ *  where the person last worked on it, else its first. */
+export function projectsOnce(projects: RepoView[], using: string): Once[] {
+  const groups = new Map<string, RepoView[]>();
+  for (const r of projects) groups.set(r.id ?? r.path, [...(groups.get(r.id ?? r.path) ?? []), r]);
+  return [...groups.entries()].map(([id, all]) => {
+    const last = lastUsed()[id];
+    return { repo: all.find((r) => r.path === using) ?? all.find((r) => r.path === last) ?? all[0], on: [...new Set([...all.map((r) => r.host), ...all.flatMap((r) => r.clones).map((c) => hostOf(c) ?? THIS_MAC)])], all };
+  });
+}
+
+export interface Once {
+  repo: RepoView;
+  /** The machines that have it, by name. */
+  on: string[];
+  /** As what it is open, on one or several of them. */
+  all: RepoView[];
+}
+
+/** What tells one copy of a project from its others: the machine, if that is
+ *  not this Mac, and the folder, if the machine has more than one. */
+export function placeName(repo: RepoView, all: RepoView[]): string {
+  const more = all.some((r) => r !== repo && r.host === repo.host);
+  return [repo.alias, more && pathOf(repo.path).split("/").pop()].filter(Boolean).join(" · ");
+}
+
+/** A thread among all of its project's. Copies of a project can hold the same
+ *  thread, so `id` (and `parent`) also say which copy it is in. */
+export interface ListedThread extends RecentThread {
+  repo: RepoView;
+  /** Its id in that copy. */
+  task: string;
+  /** From the service there, not as last seen. */
+  live: boolean;
+}
+
+export const listedId = (repo: string, task: string) => `${task} ${repo}`;
+
+const threadsOf = new WeakMap<NotesState, RecentThread[]>();
+function threadsIn(notes: NotesState): RecentThread[] {
+  const known = threadsOf.get(notes) ?? recentThreads(notes);
+  threadsOf.set(notes, known);
+  return known;
+}
+
+/** The threads of a project from every machine it is open on, in one list: a
+ *  person looks for what they asked for, not for where it runs. One continued
+ *  on another machine stands under the thread it came from, as any fork. */
+export function projectThreads(all: RepoView[], data: Data): ListedThread[] {
+  const lists = all.map((repo) => {
+    const { notes, recent } = data[repo.path] ?? {};
+    return (notes ? threadsIn(notes) : (recent ?? [])).map((t): ListedThread => ({
+      ...t,
+      id: listedId(repo.path, t.id),
+      parent: t.parent && listedId(repo.path, t.parent),
+      repo,
+      task: t.id,
+      live: !!notes,
+    }));
+  });
+  const threads = all.length > 1 ? lists.flat() : [];
+  for (const t of threads) {
+    if (t.parent || !t.from) continue;
+    const { machine, id } = t.from;
+    t.parent = threads.find((o) => o.repo !== t.repo && o.task === id && machineName(o.repo.host) === machine)?.id;
+  }
+  return mergeThreads(lists, (t) => t.task);
+}
+
+/** The latest a person worked on, first; one with no thread stays in its place
+ *  after those that have some. */
+export function byRecency(projects: Once[], data: Data): Once[] {
+  const at = (r: RepoView) =>
+    (data[r.path]?.notes?.tasks.map((t) => t.started || t.created) ?? data[r.path]?.recent?.map((t) => t.at) ?? []).reduce((a, b) => (b > a ? b : a), "");
+  const last = new Map(projects.map((p) => [p, p.all.map(at).reduce((a, b) => (b > a ? b : a), "")]));
+  return [...projects].sort((a, b) => last.get(b)!.localeCompare(last.get(a)!));
+}
+
+const LAST = "codenib.machine-of";
+function lastUsed(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(LAST) ?? "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+/** The person works on this project there from now on. */
+export function worksThere(id: string | null | undefined, path: string) {
+  if (id) localStorage.setItem(LAST, JSON.stringify({ ...lastUsed(), [id]: path }));
+}
+
+/** The agents of the machine a project is on, or of *alias*; null until that
+ *  machine was asked. */
+export function useAgentsAt(repo: string, alias?: string): AgentStatus[] | null {
+  const { agents, hosts } = useStore();
+  return agentsAt(agents, hosts, alias ?? hostOf(repo) ?? "");
+}
+
+export function agentsAt(agents: AgentStatus[] | null, hosts: HostView[], alias: string): AgentStatus[] | null {
+  if (!alias) return agents;
+  const host = hosts.find((h) => h.alias === alias);
+  if (!host?.probed || !host.reachable) return null;
+  return host.agents
+    .filter((a) => !a.problem)
+    .map((a) => ({ ...a, name: agentName(a.id), detail: a.detail, path: null, install: "", docs: "", host: alias }));
 }
 
 /** The thread that `<machine>--<end of its id>` names, seen from *path*. */

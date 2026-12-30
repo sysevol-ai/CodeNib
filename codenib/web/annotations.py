@@ -52,6 +52,7 @@ from ..annotations import (
     AnnotationError,
     AnnotationStore,
     TaskStore,
+    comments,
     letters,
     pictures,
     travel,
@@ -59,6 +60,7 @@ from ..annotations import (
 from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents
 from ..annotations.anchoring import context, follow, head_commit, locate
 from ..annotations.crew_plan import graph_uses
+from ..annotations.data_path import data_path
 from ..annotations.doing import doing
 from ..annotations.doing import stamp as doing_stamp
 from ..annotations.edits import (
@@ -69,7 +71,9 @@ from ..annotations.edits import (
     save_page,
 )
 from ..annotations.events import EVENTS_FILE, EventLog, saying, search_logs
-from ..annotations.model import HUMAN_KINDS
+from ..annotations.kernels import kernels
+from ..annotations.measuring import can_measure, measure
+from ..annotations.model import COMMENT_KIND, HUMAN_KINDS
 from ..annotations.parking import look, park_idle, wake
 from ..annotations.places import Place, PlaceError, resolve
 from ..annotations.reach import reach
@@ -104,6 +108,7 @@ from ..annotations.sandbox import available as sandbox_available
 from ..annotations.sandbox import check_key, provider_of
 from ..annotations.session import session_view
 from ..annotations.tasks import Task
+from ..lens import sweep
 from ..paths import repo_state_dir
 from ..wiki.left_behind import left_behind
 from ..wiki.repo_docs import is_doc_id
@@ -293,7 +298,8 @@ def _repo(repo_id: str) -> tuple:
     if probe.returncode != 0:
         raise HTTPException(
             status_code=409,
-            detail="Annotations need the repository to be a git checkout",
+            detail="Agents work on a copy that git makes: run `git init` in this "
+            "folder first",
         )
     return path, str(name or repo_id)
 
@@ -392,13 +398,16 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
                     store.update(annotation_id, status="failed")
             except AnnotationError:
                 pass
+        comments.give_back(store, task.id)
 
 
 class AnnotationIn(BaseModel):
-    kind: Literal["question", "change", "request", "note"]
+    kind: Literal["question", "change", "request", "note", "comment"]
     text: str = Field(min_length=1, max_length=20_000)
     on: Dict[str, Any] = Field(default_factory=dict)
     reply_to: Optional[str] = None
+    # The change a comment is on; nothing else takes one.
+    task: Optional[str] = None
 
 
 class AnnotationPatch(BaseModel):
@@ -446,10 +455,12 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
     repo = space.repo
     _recover(repo, space.state, space)
     store, tasks = AnnotationStore(repo, space.state), TaskStore(repo, space.state)
+    # Tasks first: what one is said to have heard or done is then in what is
+    # read of its annotations, never the other way round.
+    recent = tasks.list()
     # Code moves under its annotations; follow it before showing them.
     annotations = follow(store, store.list(page), _anchor_cache)
     task_ids = {a.task for a in annotations if a.task}
-    recent = tasks.list()
     shown = [t for t in recent if page is None or t.id in task_ids][-20:]
     active = tasks.active()
     if active is not None and active not in shown:
@@ -504,6 +515,14 @@ async def create_annotation(repo_id: str, body: AnnotationIn, request: Request) 
             raise AnnotationError(
                 f"This browser has {HOSTED_MAX_ANNOTATIONS} annotations on this "
                 "Wiki; resolve or delete some first"
+            )
+        if body.kind == COMMENT_KIND:
+            if space.hosted:
+                raise AnnotationError(
+                    "Comments on a change need the Wiki on your machine"
+                )
+            return comments.write(
+                repo, body.task or "", body.text, body.on, space.state
             )
         on = dict(body.on)
         state = ""
@@ -563,6 +582,8 @@ async def update_annotation(
             raise AnnotationError("an agent's annotation can only be resolved")
         if ("text" in changes or "kind" in changes) and current.status == "dispatched":
             raise AnnotationError("this annotation is in a running task")
+        if "kind" in changes and current.kind == COMMENT_KIND:
+            raise AnnotationError("a comment on a change stays one")
         return store.update(annotation_id, **changes).to_json()
 
     try:
@@ -1114,6 +1135,26 @@ async def get_task(repo_id: str, task_id: str, request: Request) -> dict:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+class TaskPatch(BaseModel):
+    #: The task's name; blank to go by its first request's words again.
+    title: str = Field(max_length=200)
+
+
+@router.patch("/api/repos/{repo_id}/tasks/{task_id}")
+async def rename_task(
+    repo_id: str, task_id: str, body: TaskPatch, request: Request
+) -> dict:
+    """Name a task, at any point in its life; nothing else about it changes."""
+
+    space = await _space(request, repo_id)
+    tasks = TaskStore(space.repo, space.state)
+    title = " ".join(body.title.split())
+    try:
+        return (await asyncio.to_thread(tasks.update, task_id, title=title)).to_json()
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/diff")
 async def get_task_diff(
     repo_id: str, task_id: str, request: Request, turn: bool = False
@@ -1128,21 +1169,36 @@ async def get_task_diff(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-def _reach(space: Space, task_id: str) -> List[Dict[str, Any]]:
+def _own_hunks(space: Space, task_id: str) -> tuple[Path, List[Dict[str, Any]]]:
+    """A change's worktree and what it edited there itself; no hunks when it
+    has no worktree any more."""
+
     task = look(space.repo, task_id, space.state)
     if task.kind != "change" or not task.worktree or not Path(task.worktree).is_dir():
-        return []
+        return Path(space.repo), []
     found = review(space.repo, task_id, space.state)["hunks"]
-    hunks = [hunk for hunk in found if not hunk.get("pulled")]
-    if not hunks:
-        return []
-    uses = None
+    return Path(task.worktree), [hunk for hunk in found if not hunk.get("pulled")]
+
+
+def _uses(space: Space) -> Any:
+    """Who uses a symbol, from the project's graph where there is one."""
+
     try:
         graph = _access.graph(space.repo_id) if _access and _access.graph else None
-        uses = graph_uses(graph) if graph is not None else None
+        return graph_uses(graph) if graph is not None else None
     except Exception:  # noqa: BLE001 - the files say it too, less exactly
         log.exception("could not read the symbol graph of %s", space.repo_id)
-    return reach(Path(task.worktree), hunks, uses)
+        return None
+
+
+def _reach(space: Space, task_id: str) -> List[Dict[str, Any]]:
+    worktree, hunks = _own_hunks(space, task_id)
+    return reach(worktree, hunks, _uses(space)) if hunks else []
+
+
+def _kernels(space: Space, task_id: str) -> Dict[str, Any]:
+    worktree, hunks = _own_hunks(space, task_id)
+    return kernels(worktree, hunks, lambda: _uses(space))
 
 
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/reach")
@@ -1152,6 +1208,91 @@ async def get_task_reach(repo_id: str, task_id: str, request: Request) -> dict:
     space = await _space(request, repo_id)
     try:
         return {"places": await asyncio.to_thread(_reach, space, task_id)}
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/kernels")
+async def get_task_kernels(repo_id: str, task_id: str, request: Request) -> dict:
+    """The GPU kernels the functions this change edited are compiled into."""
+
+    space = await _space(request, repo_id)
+    try:
+        return await asyncio.to_thread(_kernels, space, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _data_path(space: Space, task_id: str) -> Dict[str, Any]:
+    worktree, hunks = _own_hunks(space, task_id)
+    return data_path(worktree, hunks, lambda: _uses(space))
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/data-path")
+async def get_task_data_path(repo_id: str, task_id: str, request: Request) -> dict:
+    """Which memory each line of the kernel code this change edited goes to."""
+
+    space = await _space(request, repo_id)
+    try:
+        return await asyncio.to_thread(_data_path, space, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _can_measure(space: Space, task_id: str) -> List[str]:
+    if space.hosted or not sweep.here():
+        return []
+    worktree, hunks = _own_hunks(space, task_id)
+    found = kernels(worktree, hunks, lambda: _uses(space))["kernels"] if hunks else []
+    return can_measure(worktree, hunks, found)
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/measure")
+async def get_task_measure(repo_id: str, task_id: str, request: Request) -> dict:
+    """The kernels of this change that this machine can measure."""
+
+    space = await _space(request, repo_id)
+    try:
+        return {"kernels": await asyncio.to_thread(_can_measure, space, task_id)}
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+class Measuring(BaseModel):
+    #: What tells this version from the others: what the person asked for.
+    title: str = Field(default="", max_length=400)
+
+
+def _measure(space: Space, task_id: str, title: str) -> Dict[str, Any]:
+    worktree, hunks = _own_hunks(space, task_id)
+    found = kernels(worktree, hunks, lambda: _uses(space))["kernels"]
+    tasks = TaskStore(space.repo, space.state)
+    told = measure(worktree, hunks, found, tasks.get(task_id).trials, title.strip())
+    if tasks.get(task_id).status in ("queued", "running"):
+        told["now"] = ""  # its agent went on meanwhile
+    return tasks.update(task_id, trials=told).trials
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/measure")
+async def measure_task(
+    repo_id: str, task_id: str, body: Measuring, request: Request
+) -> dict:
+    """Run the kernels of a change beside what they were, on this machine."""
+
+    space = await _space(request, repo_id)
+    if space.hosted:
+        raise HTTPException(
+            status_code=403, detail="Kernels run only in the app on your machine"
+        )
+    try:
+        task = await asyncio.to_thread(look, space.repo, task_id, space.state)
+        if task.status in ("queued", "running"):
+            raise HTTPException(
+                status_code=409, detail="The agent is working in this worktree"
+            )
+        return {"trials": await asyncio.to_thread(_measure, space, task_id, body.title)}
+    except sweep.CannotRun as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -1533,9 +1674,15 @@ def _task_stamp(tasks: TaskStore, task_id: str) -> str:
     for path in (tasks.run_dir(task_id) / EVENTS_FILE, tasks.path(task_id)):
         try:
             told = path.stat()
-            marks.append(f"{told.st_size:x}.{told.st_mtime_ns:x}")
         except OSError:
             marks.append("")
+            continue
+        mark = f"{told.st_size:x}"
+        # The steps are only ever added to. Their file's time moves a moment
+        # before its size does, when the new step cannot be read yet.
+        if path.name != EVENTS_FILE:
+            mark += f".{told.st_mtime_ns:x}"
+        marks.append(mark)
     now = f"{saying(task_id)}\0{doing_stamp(task_id)}".encode("utf-8", "replace")
     return "-".join([*marks, f"{zlib.crc32(now):x}"])
 
@@ -1757,6 +1904,8 @@ class MessageIn(BaseModel):
     text: str = Field(min_length=1, max_length=20_000)
     # The person pressed "Carry out the plan": nothing is left to judge.
     go: bool = False
+    # The comments on lines of the change that the text is made of, by id.
+    comments: List[str] = Field(default_factory=list, max_length=200)
 
 
 @router.post("/api/repos/{repo_id}/tasks/{task_id}/messages")
@@ -1783,7 +1932,12 @@ async def send_task_message(
             _running.add(task_id)
         try:
             task = start_follow_up(
-                space.repo, task_id, body.text, state=space.state, go=body.go
+                space.repo,
+                task_id,
+                body.text,
+                state=space.state,
+                go=body.go,
+                asked=body.comments,
             )
         except AnnotationError as exc:
             _not_started(space.repo, task_id, space.state)
@@ -1800,6 +1954,7 @@ async def send_task_message(
 class SteerIn(BaseModel):
     id: str = Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
     text: str = Field(min_length=1, max_length=20_000)
+    comments: List[str] = Field(default_factory=list, max_length=200)
 
 
 @router.post("/api/repos/{repo_id}/tasks/{task_id}/steer")
@@ -1814,7 +1969,13 @@ async def steer_task_run(
         return {"status": "later"}
     try:
         status = await asyncio.to_thread(
-            steer_task, space.repo, task_id, body.id, body.text, space.state
+            steer_task,
+            space.repo,
+            task_id,
+            body.id,
+            body.text,
+            space.state,
+            body.comments,
         )
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

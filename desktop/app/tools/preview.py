@@ -6,12 +6,17 @@ session header the page passes. tools/bridge-mock.js stands in for the app's
 Tauri bridge and sends its `api` calls here.
 
     python tools/preview.py 8735
+
+With PREVIEW_NO_GIT set to a folder, a POST to /__start-git runs `git init` in
+it, as the app does when a person asks for it.
 """
 
 from __future__ import annotations
 
 import http.client
 import http.server
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -83,6 +88,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):  # noqa: N802
+        folder = os.environ.get("PREVIEW_NO_GIT")
+        if self.path == "/__start-git" and folder:
+            ran = subprocess.run(["git", "init", "-q", folder], check=False)
+            self.send_response(200 if ran.returncode == 0 else 500)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         self._proxy()
 
     def do_PATCH(self):  # noqa: N802

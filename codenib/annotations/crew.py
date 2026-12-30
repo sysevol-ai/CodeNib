@@ -606,6 +606,8 @@ def _bring_in(repo: Path, crew: Crew, part: Dict[str, Any], hands: Hands) -> Non
         try:
             clashes = workspace.join_outside(*outside, check=True)[1]
             why = f"It conflicts in {', '.join(clashes[:8])}" if clashes else ""
+        except workspace.SubmoduleUnread as exc:
+            why = str(exc)
         except OSError as exc:
             why = f"Its ignored files could not be read: {exc}"
         if why:
@@ -704,7 +706,10 @@ def _watch(repo: Path, crew: Crew) -> None:
         task = tasks.get(part["task"])
         worktree = runner.own_worktree(repo, task)
         if task.status == "running" and task.base and worktree is not None:
-            going.append((part, task, compute(worktree, task.base)))
+            changes = compute(worktree, task.base)
+            # One that ended meanwhile may have lost its worktree under the look.
+            if runner._run_of(tasks.get(task.id)) == runner._run_of(task):
+                going.append((part, task, changes))
     told = {(tuple(a["parts"]), a["path"]) for a in crew.alerts}
     for i, (part, task, changes) in enumerate(going):
         for other, other_task, theirs in going[i + 1 :]:

@@ -132,7 +132,7 @@ TYPE_EXTENSIONS: Dict[str, Tuple[str, ...]] = {
     "rust": (".rs",),
     "rs": (".rs",),
     "c": (".c", ".h"),
-    "cpp": (".cpp", ".cc", ".cxx", ".hpp", ".hh", ".h"),
+    "cpp": (".cpp", ".cc", ".cxx", ".hpp", ".hh", ".h", ".cu", ".cuh"),
     "java": (".java",),
     "rb": (".rb",),
     "ruby": (".rb",),

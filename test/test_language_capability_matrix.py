@@ -24,8 +24,8 @@ def test_language_capability_doc_is_current():
     assert replace_block(text, render_block()) == text
 
 
-def test_homepage_language_strip_is_current():
-    path = Path("landing/index.html")
+def test_wiki_page_language_strip_is_current():
+    path = Path("landing/wiki/index.html")
     text = path.read_text(encoding="utf-8")
 
     assert replace_landing_strip(text, render_landing_strip()) == text

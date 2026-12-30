@@ -6,9 +6,14 @@ import subprocess
 
 import pytest
 
-from codenib.threads.events import ThreadEvent, ThreadHeader, event_address
+from codenib.threads.events import (
+    ThreadEvent,
+    ThreadHeader,
+    check_outcome,
+    event_address,
+)
 from codenib.threads.extract import clean_body, failing_lines, mentions
-from codenib.threads.github_source import fetch_thread
+from codenib.threads.github_source import connect, fetch_thread
 from codenib.threads.log_store import ThreadStore
 from codenib.threads.serve import build_packet, count_tokens, load_bundle, short
 from codenib.threads.sync import sync_thread
@@ -387,6 +392,109 @@ def test_jobs_sharing_a_name_are_all_checked(store):
     text = build_packet(load_bundle(store, 9)).text
     assert "Checks at def45678: 1 failing, 1 passing." in text
     assert "error: matrix leg a" in text
+
+
+def _check(ident, name, conclusion, status="completed"):
+    return {"id": ident, "name": name, "status": status, "conclusion": conclusion,
+            "started_at": "2026-01-03T01:00:02Z", "app": {"slug": "actions"}}  # fmt: skip
+
+
+def _synced(tmp_path, number):
+    store = ThreadStore(REPO, tmp_path / "synced")
+    sync_thread(connect(), store, number)
+    return load_bundle(store, number)
+
+
+def _status(text):
+    return next(line for line in text.splitlines() if line.startswith("Status"))
+
+
+@pytest.mark.parametrize(
+    ("conclusion", "outcome"),
+    [
+        ("success", "passed"),
+        ("failure", "failed"),
+        ("timed_out", "failed"),
+        ("cancelled", "did not finish"),
+        ("action_required", "did not finish"),
+        ("stale", "did not finish"),
+        ("a conclusion GitHub adds later", "did not finish"),
+        ("skipped", "skipped"),
+        ("neutral", "neutral"),
+        ("in_progress", "still running"),
+        ("waiting", "still running"),
+        ("?", "still running"),
+        (None, "still running"),
+    ],
+)
+def test_only_success_is_a_pass(conclusion, outcome):
+    assert check_outcome(conclusion) == outcome
+
+
+def test_a_check_that_did_not_finish_is_named_when_none_failed(github, tmp_path):
+    github.check_conclusion = "success"
+    github.extra_checks = [
+        _check(502, "Build the macOS app", "cancelled"),
+        _check(503, "deploy", "action_required"),
+        _check(504, "publish", "skipped"),
+        _check(505, "scan", "neutral"),
+        _check(506, "docs", None, status="waiting"),
+    ]
+    text = build_packet(_synced(tmp_path, 9)).text
+    assert (
+        "CI: 7 checks, none failing, 2 did not finish (Build the macOS app: "
+        "cancelled, deploy: action required), 1 running, 1 neutral, 1 skipped"
+    ) in _status(text)
+    # Everything but the passing checks is in that line, so this stays true.
+    assert "quoted replies, passing CI. Reading #9" in text
+
+
+def test_checks_that_all_passed_read_as_before(github, tmp_path):
+    github.check_conclusion = "success"
+    text = build_packet(_synced(tmp_path, 9)).text
+    assert _status(text).split("CI: ")[1].startswith("2 checks, none failing · ")
+    assert "did not finish" not in text
+
+
+def test_unfinished_and_skipped_checks_are_not_counted_as_passing(github, tmp_path):
+    github.extra_checks = [
+        _check(502, "Build the macOS app", "cancelled"),
+        _check(503, "publish", "skipped"),
+        _check(504, "docs", None, status="in_progress"),
+    ]
+    text = build_packet(_synced(tmp_path, 9)).text
+    assert (
+        "Checks at head111: 1 failing, 1 passing, 1 did not finish, 1 running, "
+        "1 skipped. Did not finish: Build the macOS app (cancelled) [#9/check/502]."
+    ) in text
+    assert (
+        "CI: 1 failing (unit), 1 did not finish (Build the macOS app: cancelled)"
+        in _status(text)
+    )
+
+
+def test_a_long_list_of_unfinished_checks_says_how_many_it_leaves_out(github, tmp_path):
+    github.extra_checks = [_check(510 + n, f"leg {n}", "cancelled") for n in range(11)]
+    text = build_packet(_synced(tmp_path, 9)).text
+    assert "11 did not finish (leg 0: cancelled, " in _status(text)
+    assert "leg 3: cancelled and 7 more)" in _status(text)
+    assert "leg 7 (cancelled) [#9/check/517] and 3 more." in text
+
+
+def test_coverage_says_when_the_budget_drops_an_unfinished_check(github, tmp_path):
+    github.check_conclusion = "cancelled"
+    bundle = _synced(tmp_path, 7)
+    seen = set()
+    for budget in range(20, 400, 20):
+        text = build_packet(bundle, budget=budget).text
+        named = "1 did not finish (unit: cancelled)" in text
+        left_out = (
+            "passing CI and, for budget, 1 check of linked threads that did not finish"
+            in text
+        )
+        assert named != left_out, budget
+        seen.add(named)
+    assert seen == {True, False}  # the range covers both cases
 
 
 def _linked_store(tmp_path):

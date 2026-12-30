@@ -37,6 +37,9 @@ _DEFAULT_EXTENSIONS: Set[str] = {
     ".hpp",
     ".h",
     ".hxx",
+    ".cu",
+    ".cuh",
+    ".metal",
     # Rust
     ".rs",
     # Go
