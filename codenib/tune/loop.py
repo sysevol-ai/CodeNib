@@ -270,7 +270,8 @@ class Tune:
                 f"waiting for memory {was['split'][1]:.4g} -> {waiting:.4g} ms."
             )
         if now.least:
-            out.append(f"Moving its data once: {now.least:.4g} ms.")
+            left = lens.LITTLE_LEFT if now.done else ""
+            out.append(f"Moving its data once: {now.least:.4g} ms.{left}")
         return "\n".join([*out, *lens.by_line(now, folder / "tree", 5)])
 
     def _same_as(self, tree: Path) -> Optional[int]:

@@ -83,6 +83,10 @@ export const BEFORE = "0";
 export const trialsOf = (task?: { trials?: Trials | Record<string, never> }): Trials | null =>
   task?.trials && "versions" in task.trials && (task.trials.looking || task.trials.chips.some((c) => c.before !== undefined)) ? (task.trials as Trials) : null;
 
+/** Whether a time is about what moving the data once takes: as in
+ *  codenib/tune/lens.py, which tells the agent so. */
+export const atItsLeast = (took: number, least: number) => took <= least * 1.1;
+
 /** A diff's hunks, from the text of it. */
 export function hunksOf(diff: string): { header: string; lines: string[] }[] {
   const hunks: { header: string; lines: string[] }[] = [];

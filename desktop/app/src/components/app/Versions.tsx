@@ -7,7 +7,7 @@ import { CornerDownLeft } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Need } from "@/lib/model";
-import { BEFORE, ms, percent, type Chip, type Held, type Result, type Seen, type Trials } from "@/lib/trials";
+import { atItsLeast, BEFORE, ms, percent, type Chip, type Held, type Result, type Seen, type Trials } from "@/lib/trials";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
 import { CodeLine } from "./CodeLines";
@@ -76,12 +76,14 @@ function said(trials: Trials, chip: Chip, id: string): string[] {
     : r.over.verdict === "same"
       ? `Beside version ${r.over.id}, the best until then, it was quicker in ${r.over.won[0]} of ${r.over.won[1]} turns: no real gain.`
       : `It takes ${percent(r.over.saved ?? 0)} ${(r.over.saved ?? 0) > 0 ? "less" : "more"} than version ${r.over.id}, the best until then.`;
+  const time = (chip.before ?? 0) * (1 - r.saved);
+  const least = chip.limit && r.saved > 0 && atItsLeast(time, chip.limit.ms) ? "That is about what moving its data once takes, so little is left to win." : "";
   const right = `Its answer is right on new data${r.checked && r.checked > 1 ? ` at ${r.checked} sets of sizes` : ""}.`;
   const again =
     r.again?.state === "timed" && r.again.saved !== undefined
       ? `Measured again as you kept it: ${percent(r.again.saved)} ${r.again.saved > 0 ? "less" : "more"} time.`
       : "";
-  return [why, verdict, over, elsewhere(trials, chip, v.on), right, again];
+  return [why, verdict, over, least, elsewhere(trials, chip, v.on), right, again];
 }
 
 export function Versions({

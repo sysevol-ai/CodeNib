@@ -35,6 +35,8 @@ from .launch import Launch
 LEAST_SHARE = 0.02
 #: Under it, no second look is taken for which line waits.
 LEAST_WAITING = 0.05
+#: Up to this many times the least, little is left to win.
+AT_LEAST = 1.1
 LOOKS = 3
 
 
@@ -60,8 +62,15 @@ class Sight:
             return None
         return min(1.0, max(0.0, 1 - self.near / self.ms))
 
+    @property
+    def done(self) -> bool:
+        """Whether it takes about what moving its data once takes."""
+
+        return self.least is not None and self.ms <= self.least * AT_LEAST
+
 
 Place = Tuple[str, int]
+LITTLE_LEFT = " It takes about that already: little is left to win."
 
 
 def _lines(
@@ -236,7 +245,7 @@ def words(sight: Sight, tree: Path) -> str:
     if sight.least:
         out.append(
             f"Reading its inputs and writing its outputs once takes "
-            f"{sight.least:.4g} ms here."
+            f"{sight.least:.4g} ms here." + (LITTLE_LEFT if sight.done else "")
         )
     if sight.lines:
         out += ["By line:", *by_line(sight, tree, 8)]

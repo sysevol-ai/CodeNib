@@ -281,6 +281,14 @@ def test_what_is_seen_says_how_much_is_waiting():
     assert lens.Sight("A chip", ms=10.0, near=11.0, least=None).waiting == 0
 
 
+def test_a_kernel_as_quick_as_its_data_moves_is_said_to_be_done(tmp_path):
+    # As a softmax kept on the chip took on an H100.
+    done = lens.Sight("H100", ms=0.0790, near=0.0479, least=0.0805)
+    assert "little is left to win" in lens.words(done, tmp_path)
+    far = lens.Sight("Xeon", ms=5.6, near=4.7, least=0.4)
+    assert "little is left" not in lens.words(far, tmp_path)
+
+
 # ---------- the whole loop ----------
 
 
