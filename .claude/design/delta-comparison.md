@@ -603,6 +603,26 @@ window, and quicker than a terminal with a profiler. Delta has nothing for it.
 - **What was wrong at first.** Two good versions were compared by their savings
   over the old code, which a noisy machine moves by more than they differ. They
   now run side by side.
-- **Not shown.** No GPU has run this yet: the CUDA part compiles, the Metal part
-  compiles on a Mac. So nothing here compares it with Nsight.
+- **On real GPUs.** A row softmax, 4,096 by 4,096, measured by the program itself
+  and not yet through the window. *Kept on the chip* reads each row once and
+  works on it in the chip's own memory; *stored early* writes the exponentials
+  to the output first.
 
+  | | Apple M6 | NVIDIA H100, two runs |
+  | --- | --- | --- |
+  | Before | 2.07 ms | 0.086, 0.094 ms |
+  | Of it, waiting for memory | 46% | 32%, 42% |
+  | Kept on the chip | 11.5% saved | 15.3%, 17.4% saved |
+  | Stored early | no gain | no gain |
+  | Moving the data once | 0.90 ms | 0.081 ms |
+
+  Kept on the chip, the H100's kernel takes 0.079 to 0.081 ms, as long as moving
+  its data once, so little is left to win. From the source to why it is slow, by
+  line, took 21 and 30 s, and a version's verdict 18 to 32 s. The first run
+  shared the GPU with someone's training.
+- **What the GPU showed to be wrong.** The kernel waited for memory 32% of its
+  time and its lines about 70% of theirs. The lines' figure was the GPU's own
+  stall reasons, which count threads that wait while others work. Every line is
+  now measured the way the whole is.
+- **Not shown.** No agent has tuned a GPU kernel in the window yet, and nothing
+  here was timed against Nsight. On a Mac the lines stay unknown.
