@@ -18,6 +18,10 @@ All notable user-facing changes are recorded here. CodeNib follows
   uses your own sign-in, takes messages while it works, and can plan first or
   ask before it acts. On a Mac it runs inside a sandbox that keeps what it
   writes in the thread's worktree.
+- `codenib threads page LINK` writes a pull request or an issue as one HTML file
+  to send to someone who was not there: where it stands, why, what fails, the
+  change with each review comment under its line, and what was said. The file
+  needs no account, runs no script and loads nothing.
 - Threads in the Mac app can be renamed: right-click one in the sidebar, or
   *Go > Rename Task…*. An empty name goes back to the words it began with.
 - *Ask CodeNib* in the Mac app: say what you want done, in which project and by
