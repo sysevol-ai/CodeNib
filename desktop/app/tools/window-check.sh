@@ -996,6 +996,15 @@ print(json.dumps([
     {"name": "14t8n0c-file", "click": ".tv-side .tv-file >> text=pricing.py", "wait": ".tv-file-pane", "timeout": 20000, "settle": 500},
     {"name": "14t8n0d-shut", "run": "document.querySelector('.tp-ask').focus()", "press": "Escape", "settle": 500,
      "expect": "!document.querySelector('.tv-file-pane') && !!document.querySelector('.tp-ask [data-answer=yes]:not(:disabled)')"},
+    # The same with a file over the conversation. However narrow that leaves
+    # it, every answer and the stop are in sight.
+    {"name": "14t8n0e-over", "click": ".tv-side .rt-row >> text=checkout.py", "wait": ".window-body[data-over] .agent-panel .tp-ask", "timeout": 20000, "settle": 500},
+    {"name": "14t8n0f-narrow", "drag": [".file-edge", -900], "settle": 300,
+     "expect": "((list, row) => list.width < 330 && [...row.querySelectorAll('button')].filter((b) => { const x = b.getBoundingClientRect(); return x.width > 0 && x.left >= list.left && x.right <= list.right; }).length === 4)"
+               "(document.querySelector('.agent-panel .tp-events').getBoundingClientRect(), document.querySelector('.agent-panel .tp-ask-row'))"},
+    {"name": "14t8n0g-usual", "run": "document.querySelector('.file-edge').dispatchEvent(new MouseEvent('dblclick', {bubbles: true})); document.querySelector('.agent-panel .tp-ask').focus()", "settle": 200},
+    {"name": "14t8n0h-back", "press": "Escape", "wait": ".task-view .tp-ask", "timeout": 20000, "settle": 500,
+     "expect": "!document.querySelector('.window-body[data-over]') && !!document.querySelector('.tp-ask [data-answer=yes]:not(:disabled)')"},
     # The Esc that closes a menu does not also answer, nor stop the agent.
     {"name": "14t8n1-menu", "click": ".tv-by [aria-label^=Mode]", "wait": ".mp-menu >> text=Never asks", "settle": 200},
     {"name": "14t8n2-esc", "press": "Escape", "settle": 1500,

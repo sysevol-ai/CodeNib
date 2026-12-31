@@ -2345,8 +2345,13 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .tp-ask-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.tp-ask-row > .ag-send {
+  margin-left: auto;
 }
 
 /* The keys are told while they go here. Where the line has no room for all of

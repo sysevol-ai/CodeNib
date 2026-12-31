@@ -107,8 +107,9 @@ export function AskBox({
   const press = (ev: React.KeyboardEvent<HTMLLIElement>) => {
     if (ev.defaultPrevented || ev.nativeEvent.isComposing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if (ev.key === "Escape") {
-      // With a file open beside it Esc closes that, as it does without a request.
-      if (ev.currentTarget.closest(".tv-body.has-file")) return;
+      // With a file open beside the conversation, or over it, Esc closes that,
+      // as it does without a request.
+      if (ev.currentTarget.closest(".tv-body.has-file, .window-body[data-over]")) return;
       ev.preventDefault();
       if (!ev.repeat) tell(false);
       return;
