@@ -257,7 +257,7 @@
 }
 
 .toolbar > .pane-toggle + .pane-toggle {
-  margin-left: -8px;
+  margin-left: -10px;
 }
 
 .crumbs .crumb-sep {
@@ -886,7 +886,9 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .toolbar-own .tv-actions [data-slot="button"] {
+  height: 26px;
   margin: 0;
+  padding: 0 5px;
   border-color: transparent;
   background: transparent;
   box-shadow: none;
@@ -1806,7 +1808,7 @@ input:is([type="radio"], [type="checkbox"]) {
   align-items: center;
   gap: 4px;
   height: 34px;
-  padding-right: 10px;
+  padding-right: 14px;
   border-bottom: 1px solid var(--line-soft);
 }
 

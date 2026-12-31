@@ -3,7 +3,7 @@
 
 .toolbar {
   height: 42px;
-  padding: 0 8px 0 16px;
+  padding: 0 14px 0 16px;
   gap: 12px;
 }
 
@@ -25,8 +25,16 @@
   gap: 2px;
 }
 
-.toolbar-own:not(:empty) + .icon-tool {
-  margin-left: 8px;
+/* A bar's tools stand in one row: each has 6px around what is drawn in it and
+   2px to the next, so icons and words alike are 14px apart, and the last ends
+   where the column under it does. */
+:is(.toolbar-tools, .file-tools) .icon-tool {
+  margin-left: 0;
+}
+
+/* A switch is seen by its fill, so its own edge keeps that distance. */
+.toolbar-tools > .seg {
+  margin-right: 6px;
 }
 
 .crumbs .crumb-sep {

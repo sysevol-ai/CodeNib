@@ -377,6 +377,12 @@ def place(name, at):
     return f"window.__{name} = {words % at}"
 def still(name, at):
     return f"((now) => {{ window.__now = now; return now.every((x, i) => Math.abs(x - window.__{name}[i]) < 1); }})({words % at})"
+# The tools of a bar stand in one row, 26px each with 2px between, and the last
+# ends where the text of the column under it does.
+bar = ("[...document.querySelectorAll('.toolbar-tools, .file-tools')].every((b) => {"
+       " const all = [...b.querySelectorAll('button:not(.seg *)')].map((x) => x.getBoundingClientRect()).filter((r) => r.width);"
+       " const end = b.closest('.toolbar, .file-tabs').getBoundingClientRect().right;"
+       " return all.every((r, i) => Math.abs(r.height - 26) < 1 && Math.abs((all[i + 1]?.left ?? end - 12) - r.right - 2) < 1); })")
 # A page in a small window has the docs and files put away; its button brings
 # them back, in the sidebar's place.
 # The docs and files stand beside the code: neither covers the other.
@@ -484,7 +490,7 @@ print(json.dumps([
      "expect": "document.querySelector('.dh-what').getBoundingClientRect().width > 180"},
     # A document has the tools a code file has; those about lines show them.
     {"name": "3-0-tools", "wait": ".file-tabs [aria-label='Who wrote each line']", "settle": 100,
-     "expect": "['Edit the source', 'Find in this file', 'Comment on lines', 'More for this file'].every((x) => document.querySelector(`.file-tabs [aria-label='${x}']`)) && !document.querySelector('.toolbar [aria-label=\\'Find in this file\\']')"},
+     "expect": "['Edit the source', 'Find in this file', 'Comment on lines', 'More for this file'].every((x) => document.querySelector(`.file-tabs [aria-label='${x}']`)) && !document.querySelector('.toolbar [aria-label=\\'Find in this file\\']') && " + bar},
     {"name": "3-0-find", "click": "[aria-label='Find in this file']", "wait": ".find-bar input", "settle": 100},
     {"name": "3-0-found", "press": "Escape", "settle": 100, "expect": "!document.querySelector('.find-bar')"},
     {"name": "3-0-who", "click": "[aria-label='Who wrote each line']", "wait": ".cm-who-row > span", "timeout": 20000, "settle": 200},
@@ -868,7 +874,7 @@ print(json.dumps([
     {"name": "14t8c1-column", "run": "window.__col = [...document.querySelectorAll('.tv-events > .tp-say .tp-say-text')].at(-1).getBoundingClientRect().left", "settle": 50},
     {"name": "14t8d-review", "press": "Meta+Shift+r", "wait": ".rv-hunk .diff-n-pick", "timeout": 20000, "settle": 300,
      # What is done with the whole change is in the title bar, as in the task.
-     "expect": "/Merge/.test(document.querySelector('.toolbar').textContent) && !document.querySelector('.review-page .tv-actions')"},
+     "expect": "/Merge/.test(document.querySelector('.toolbar').textContent) && !document.querySelector('.review-page .tv-actions') && " + bar},
     {"name": "14t8d1-same", "wait": ".review-title", "settle": 100,
      "expect": "Math.abs(document.querySelector('.review-title').getBoundingClientRect().left - window.__col) < 2"},
     {"name": "14t8e-comment", "click": ".diff-row.is-add .diff-n-pick", "wait": ".rv-note textarea", "settle": 100},
@@ -1055,7 +1061,9 @@ print(json.dumps([
      "expect": "/SUMMER/.test(document.querySelector('.tp-letter .sb-link').textContent)"},
     {"name": "14t11a-answered", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 1500},
     # A fork can go to both kinds of agent; the other kind is handed the talk.
-    {"name": "14t11b-forks", "click": "[aria-label=\"More for this thread\"]", "settle": 250},
+    # A menu holds the focus until a row does, and is not ringed for it.
+    {"name": "14t11b-forks", "click": "[aria-label=\"More for this thread\"]", "wait": "[role=menu]", "settle": 250,
+     "expect": "getComputedStyle(document.querySelector('[role=menu]')).outlineStyle === 'none' && " + bar},
     {"name": "14t11b1-fork", "click": "[role=menuitem] >> text=Fork into a new thread", "wait": ".new-task .fork-takers", "settle": 200},
     {"name": "14t11c-both", "click": ".fork-takers >> text=Codex", "settle": 200,
      "expect": "document.querySelectorAll('.fork-takers [aria-pressed=true]').length === 2 && /hands\\s+over/.test(document.querySelector('.new-task').textContent)"},

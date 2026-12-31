@@ -258,6 +258,9 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- The buttons at the top right of the Mac app stand at equal distances, and the
+  last one lines up with the column under it. Menus opened with the mouse no
+  longer have a white ring.
 - Bold words that end in Chinese, Japanese or Korean punctuation, such as
   `**完成。**接着`, show as bold in the Mac app and the web Wiki. The asterisks
   showed instead.
