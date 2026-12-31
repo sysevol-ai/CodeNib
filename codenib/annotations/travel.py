@@ -178,7 +178,7 @@ def pack(repo: Path, task_id: str, have: List[str]) -> Dict[str, Any]:
             raise AnnotationError("wait until its agent has finished this turn")
         worktree = own_worktree(repo, task)
         if worktree is not None and worktree.is_dir():
-            _commit_all(worktree, _title(repo, task, None))
+            _commit_all(worktree)
         found = _git(repo, "rev-parse", f"refs/heads/{branch_name(task.id)}")
         # Another thread builds on these commits now, so the next turn here
         # keeps them (see ``runner._resume``): else, coming home, what both

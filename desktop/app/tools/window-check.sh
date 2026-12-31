@@ -889,11 +889,26 @@ print(json.dumps([
     # A dropped connection is said while it lasts, then only in passing.
     # The review stands in the very column its conversation has.
     {"name": "14t8c1-column", "run": "window.__col = [...document.querySelectorAll('.tv-events > .tp-say .tp-say-text')].at(-1).getBoundingClientRect().left", "settle": 50},
+    # The thread's own menu opens the same window, and closing it leaves the page
+    # to be clicked again.
+    {"name": "14t8c2-more", "click": "[aria-label=\"More for this thread\"]", "wait": "[role=menuitem] >> text=Push and open a pull request", "settle": 200},
+    {"name": "14t8c3-pull", "click": "[role=menuitem] >> text=Push and open a pull request", "wait": "[role=dialog] input:not([disabled])", "settle": 300,
+     "expect": "/^Add [A-Z]+$/.test(document.querySelector('[role=dialog] input').value)"},
+    {"name": "14t8c4-back", "press": "Escape", "settle": 500,
+     "expect": "!document.querySelector('[role=dialog]') && getComputedStyle(document.body).pointerEvents !== 'none'"},
     {"name": "14t8d-review", "press": "Meta+Shift+r", "wait": ".rv-hunk .diff-n-pick", "timeout": 20000, "settle": 300,
      # What is done with the whole change is in the title bar, as in the task.
      "expect": "/Merge/.test(document.querySelector('.toolbar').textContent) && !document.querySelector('.review-page .tv-actions') && " + bar},
     {"name": "14t8d1-same", "wait": ".review-title", "settle": 100,
      "expect": "Math.abs(document.querySelector('.review-title').getBoundingClientRect().left - window.__col) < 2"},
+    # Before a branch is pushed, what its pull request will say can be read and
+    # changed. A key pressed in that window decides nothing about the change.
+    {"name": "14t8d2-pull", "click": ".toolbar >> text=Pull request", "wait": "[role=dialog] input:not([disabled])", "settle": 300,
+     "expect": "((d) => /^Add [A-Z]+$/.test(d.querySelector('input').value) && d.querySelector('textarea').value.startsWith('## Summary')"
+               " && d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().bottom < innerHeight)(document.querySelector('[role=dialog]'))"},
+    {"name": "14t8d3-back", "run": "document.querySelector('[role=dialog] [type=submit]').focus()", "type": "x", "press": "Escape", "settle": 500,
+     "expect": "!document.querySelector('[role=dialog]') && !document.querySelector('[data-sonner-toast]')"
+               " && /Merge/.test(document.querySelector('.toolbar').textContent)"},
     {"name": "14t8e-comment", "click": ".diff-row.is-add .diff-n-pick", "wait": ".rv-note textarea", "settle": 100},
     {"name": "14t8f-type", "click": ".rv-note textarea", "type": "Is this ten percent?", "settle": 100},
     # Kept, it is among the repository's notes: opened anew, the window has it.

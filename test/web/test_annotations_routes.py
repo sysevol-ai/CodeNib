@@ -245,8 +245,26 @@ def test_change_round_trip(
     assert behind.status_code == 200 and behind.json() == {"docs": []}
     assert client.get("/api/repos/calc/tasks/none/docs").status_code == 404
 
+    words = f"/api/repos/calc/tasks/{done['id']}/pull-request"
+    told = {"title": "Change calc.py", "body": "", "opened": ""}
+    assert client.get(words).json() == told
+    missing = words.replace(done["id"], "0" * 26)
+    assert client.get(missing).status_code == 404
+    took = {}
+
+    def taking(*args, **kwargs):
+        took.update(kwargs)
+        raise routes.AnnotationError("not now")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(routes, "accept", taking)
+        said = {"mode": "pull_request", "title": "fix: add", "body": ""}
+        refused = client.post(f"/api/repos/calc/tasks/{done['id']}/accept", json=said)
+    assert refused.status_code == 409 and took == said
+
     accepted = client.post(f"/api/repos/calc/tasks/{done['id']}/accept")
     assert accepted.status_code == 200, accepted.text
+    assert client.get(words).status_code == 409  # decided: nothing to open
     assert "a + b" in (repo / "calc.py").read_text()
     again = client.post(f"/api/repos/calc/tasks/{done['id']}/accept")
     assert again.status_code == 409
