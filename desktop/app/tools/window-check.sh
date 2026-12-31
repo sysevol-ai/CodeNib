@@ -1247,7 +1247,9 @@ print(json.dumps([
     # It answers before they are done, and once more when they are.
     {"name": "14x7-over", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500,
      "expect": "/^3 agents/.test(document.querySelector('.sub-about').textContent) && !document.querySelector('.tp-handed[data-live=yes]')"},
-    {"name": "14x8-thread", "press": "Escape", "settle": 2500,
+    # The thread writes its answer after the workflow is over. What is sent
+    # before it is done goes to this turn, and the next steps want a new one.
+    {"name": "14x8-thread", "press": "Escape", "wait": ".tv-events[data-live=no]", "timeout": 60000, "settle": 500,
      "expect": "!document.querySelector('.sub-view') && /Three agents are looking at it/.test(document.querySelector('.tv-log').textContent) && /adds up/.test([...document.querySelectorAll('.tp-say')].pop().textContent) && !/Stopped/.test(document.querySelector('.tv-log').textContent) && document.querySelector('.app-sidebar [data-subagent] .is-done')"},
     # Where the person is asked first, they read the script and say yes or no.
     {"name": "14x9-manual", "click": ".tv-box textarea", "type": "/mode man", "press": "Enter", "wait": ".tv-by >> text=Manual", "timeout": 20000, "settle": 200},
