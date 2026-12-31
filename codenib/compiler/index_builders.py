@@ -3275,8 +3275,15 @@ def register_default_builders(
     allow_native_graph_build: bool = False,
 ) -> None:
     """Register all standard index builders with sensible defaults."""
+    from ..languages import normalize_graph_language
+
     selected = _snapshot_source_selection(source_selection)
     langs = languages or ["python"]
+    # Swift and Lua are searched but have no symbol graph: one such file must
+    # not cost the others theirs. With nothing else, its build says why.
+    graph_langs = [
+        language for language in langs if normalize_graph_language(language)
+    ] or list(langs)
     chunk_ignore_dirs = sorted(set(additional_chunk_ignore_dirs or ()))
     registry.register(
         "bm25",
@@ -3335,8 +3342,8 @@ def register_default_builders(
     registry.register(
         "symbol_graph",
         SymbolGraphBuilder(
-            language=langs[0],
-            languages=list(langs),
+            language=graph_langs[0],
+            languages=graph_langs,
             graph_route=graph_route,
             allow_partial_languages=allow_partial_graph_languages,
             allow_partial_index=allow_partial_graph_index,

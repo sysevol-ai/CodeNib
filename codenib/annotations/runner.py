@@ -58,6 +58,7 @@ from typing import (
     Set,
     Tuple,
 )
+from urllib.parse import quote
 
 from ..control import home
 from ..tune import loop as tuning
@@ -99,6 +100,7 @@ from .live_input import talk_in
 from .model import Annotation, AnnotationError, AnnotationStore, utc_now
 from .places import Place, PlaceError, branch_worktree, resolve
 from .prompt import (
+    COMMIT_NOTE,
     OWN_SYSTEM_PROMPT,
     RESULT_SCHEMA,
     SYSTEM_PROMPT,
@@ -1210,16 +1212,91 @@ def _tip_ref(task_id: str) -> str:
     return f"refs/codenib/tips/{task_id.lower()}"
 
 
-def _commit_staged(worktree: Path, message: str) -> bool:
-    """Commit what is staged on the task's branch; False when nothing is."""
+#: What an agent writes in its worktree for CodeNib to commit with: the message
+#: for what is not committed yet (a follow-up's commit takes the place of the one
+#: before, see ``_resume``), and the title and description of its pull request.
+COMMIT_FILE = Path(".codenib") / "commit.md"
+PULL_FILE = Path(".codenib") / "pull_request.md"
+_MAX_WORDS = 30_000
+_MAX_TITLE = 200
+
+
+def _take_words(worktree: Path, file: Path) -> str:
+    """What the agent wrote in ``file``, which is taken away; "" if nothing."""
+
+    path = worktree / file
+    try:
+        if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+            return ""
+        with path.open(encoding="utf-8", errors="replace") as opened:
+            text = opened.read(_MAX_WORDS)
+        path.unlink()
+    except OSError:
+        log.exception("could not read %s", path)
+        return ""
+    return text.replace("\0", "").strip()
+
+
+def _names_files(paths: Sequence[str]) -> str:
+    """A subject for a change its agent did not describe: the files in it."""
+
+    names = [" ".join(shown(Path(path).name).split()) for path in paths]
+    if not names:
+        return "Change files"
+    more = len(names) - 1
+    rest = f" and {more} more file{'s' if more > 1 else ''}" if more else ""
+    return f"Change {names[0]}{rest}"
+
+
+def _changed_names(where: Path, *what: str) -> List[str]:
+    found = _git(where, "diff", "--name-only", "-z", *what, "--", ".", *_EXCLUDE)
+    return [path for path in found.split("\0") if path]
+
+
+def _commit_turn(tasks: TaskStore, task_id: str, worktree: Path, note: str) -> None:
+    """Commit what a turn left staged, in its agent's words, and keep what it
+    says of the whole change. The person's request is never the message: it says
+    what they asked, not what was done."""
+
+    message = _take_words(worktree, COMMIT_FILE)
+    title, _, body = _take_words(worktree, PULL_FILE).partition("\n")
+    title = " ".join(title.lstrip("# ").split())
+    if not title and message and not tasks.get(task_id).change_title:
+        title = " ".join(message.splitlines()[0].split())
+    if title:
+        tasks.update(task_id, change_title=title[:_MAX_TITLE])
+    if body.strip():
+        tasks.update(task_id, change_body=body.strip())
+    message = message or _names_files(_changed_names(worktree, "--cached"))
+    _commit_staged(worktree, f"{message}\n\n{note}")
+
+
+def _pull_title(repo: Path, task: Task, base: str, tip: str) -> str:
+    """What the change's pull request is called."""
+
+    commits = task.diff.get("commits") or []
+    named = task.title if task.title != task.auto_title else ""
+    title = (
+        named
+        or task.change_title
+        or (str(commits[0].get("subject") or "") if commits else "")
+        or _names_files(_changed_names(repo, f"{base}...{tip}"))
+    )
+    return title[:_MAX_TITLE]
+
+
+def _commit_staged(worktree: Path, message: str = "") -> bool:
+    """Commit what is staged on the task's branch, named by its files without
+    a ``message``; False when nothing is."""
 
     if _git_run(worktree, "diff", "--cached", "--quiet").returncode == 0:
         return False
+    message = message or _names_files(_changed_names(worktree, "--cached"))
     _git(worktree, *_IDENTITY, "commit", "-q", "--no-verify", "-m", message)
     return True
 
 
-def _commit_all(worktree: Path, message: str) -> bool:
+def _commit_all(worktree: Path, message: str = "") -> bool:
     """Commit everything in the worktree, the person's own edits included."""
 
     _git(worktree, "add", "-A", "--", ".", *_EXCLUDE)
@@ -1608,12 +1685,14 @@ class _Emitter:
         self._send()
 
     def _is_letter(self, event: Dict[str, Any]) -> bool:
-        """Whether a step only writes a message to another thread."""
+        """Whether a step only writes a message to another thread, or the
+        words CodeNib commits with."""
 
         call = str(event.get("call") or "")
         if event.get("kind") == "edit":
             path = str(event.get("path") or "")
-            if path.startswith(f"{letters.SEND}/"):
+            words = (str(COMMIT_FILE), str(PULL_FILE))
+            if path.startswith(f"{letters.SEND}/") or path in words:
                 self._writing.add(call)
                 return True
         return bool(call) and event.get("kind") == "out" and call in self._writing
@@ -2037,6 +2116,7 @@ def run_task(
                 )
             if keep:
                 prompt += test_hint(worktree, repo, run_dir)
+                prompt += "" if plain else COMMIT_NOTE
                 prompt += letters.directory(repo, task)
             command = (
                 _runs_commands(agent)
@@ -2148,8 +2228,7 @@ def run_task(
             if commits and not found:
                 found = {"patch": "", "files": [], "ranges": {}}
             if found:
-                title = task_title([a.text for a in inputs], task.id)
-                _commit_staged(worktree, f"{title}\n\nCodeNib task {task.id}")
+                _commit_turn(tasks, task.id, worktree, f"CodeNib task {task.id}")
                 if commits:
                     found["commits"] = commits
                 if keep and _snapshot_parent(repo, base):
@@ -2658,6 +2737,7 @@ def follow_up(
         hint = test_hint(worktree, repo, run_dir)
         intro = parking.lost_note(worktree, run_dir)
         bare = bool(getattr(agent, "trusted", False))
+        hint += "" if bare else COMMIT_NOTE
 
         session = task.session
         if not session:  # from another machine or agent: this is its first here
@@ -2760,10 +2840,8 @@ def follow_up(
                 found["commits"] = commits
             if _snapshot_parent(repo, base):
                 found["on_edits"] = True
-            subject = task_title([text or ""], task.id)
-            if not text or tasks.get(task.id).joining:
-                subject = _title(repo, task, None)  # not the person's words
-            _commit_staged(worktree, f"{subject}\n\nCodeNib task {task.id}, follow-up")
+            note = f"CodeNib task {task.id}, follow-up"
+            _commit_turn(tasks, task.id, worktree, note)
             patch = found.pop("patch")
             ranges = found.pop("ranges")
             write_patch(patch_path, patch)
@@ -3470,7 +3548,7 @@ def _merge(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             into, "status", "--porcelain", "--untracked-files=no", "--", ".", *_EXCLUDE
         ).splitlines()
         if worktree is not None and worktree.is_dir():
-            _commit_all(worktree, _title(repo, task, state))
+            _commit_all(worktree)
         head = _git(into, "rev-parse", "HEAD").strip()
         tip = _replay(repo, head, branch, run_dir)
         identity: Tuple[str, ...] = ()
@@ -3624,8 +3702,8 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             _checkout_of(repo, parent, state), into, tasks.run_dir(parent.id)
         )
         if worktree is not None and worktree.is_dir():
-            _commit_all(worktree, _title(repo, task, state))
-        _commit_all(into, _title(repo, parent, state))
+            _commit_all(worktree)
+        _commit_all(into)
         branch = branch_name(task.id)
         merged = _git_run(into, *_IDENTITY, "merge", "--no-edit", branch)
         if merged.returncode != 0:
@@ -3817,7 +3895,7 @@ def settled(repo: Path, task_id: str) -> bool:
         return False
     assert mine is not None
     if _merge_open(mine):
-        _commit_all(mine, _title(repo, task, None))
+        _commit_all(mine, "Merge the change this one was forked from")
         if _merge_open(mine):  # settled to exactly what it had
             _git(mine, *_IDENTITY, "commit", "-q", "--no-edit")
     return True
@@ -3853,7 +3931,7 @@ def _merge_into_empty(
             "the change hunk by hunk"
         )
     if worktree is not None and worktree.is_dir():
-        _commit_all(worktree, _title(repo, task, state))
+        _commit_all(worktree)
     commit = _git(repo, "rev-parse", branch).strip()
     _git(repo, "update-ref", f"refs/heads/{target}", commit, "")
     # The files on disk are the change's base; write its result over them.
@@ -3878,24 +3956,39 @@ def _merge_into_empty(
     )
 
 
-def compare_url(remote: str, branch: str, base: str = "") -> str:
-    """GitHub's page for opening a pull request from ``branch``; "" if not GitHub."""
+#: GitHub refuses an address much longer than this.
+_MAX_URL = 7000
+
+
+def compare_url(
+    remote: str, branch: str, base: str = "", title: str = "", body: str = ""
+) -> str:
+    """GitHub's page for opening a pull request from ``branch``; "" if not GitHub.
+    A ``body`` too long for an address is left out."""
 
     match = _GITHUB.search(remote.strip())
     if not match:
         return ""
     head = f"{base}...{branch}" if base else branch
     owner, name = match.group(1), match.group(2)
-    return f"https://github.com/{owner}/{name}/compare/{head}?expand=1"
+    url = f"https://github.com/{owner}/{name}/compare/{head}?expand=1"
+    if title:
+        url += f"&title={quote(title, safe='')}"
+    more = f"&body={quote(body, safe='')}" if body else ""
+    return url + more if len(url + more) <= _MAX_URL else url
 
 
-def _open_pull_request(where: Path, branch: str, base: str) -> str:
-    """``gh pr create --fill``; the pull request's address, or "" without one."""
+def _open_pull_request(
+    where: Path, branch: str, base: str, title: str, body: Optional[str]
+) -> str:
+    """``gh pr create``, filled from the commits when ``body`` is None; the pull
+    request's address, or "" without one."""
 
     gh = shutil.which("gh")
     if not gh:
         return ""
-    argv = [gh, "pr", "create", "--fill", "--head", branch]
+    said = ["--fill"] if body is None else ["--body", body]
+    argv = [gh, "pr", "create", *said, "--title", title, "--head", branch]
     if base:
         argv += ["--base", base]
     try:
@@ -3920,7 +4013,30 @@ def _open_pull_request(where: Path, branch: str, base: str) -> str:
     return found[-1] if found else ""
 
 
-def _pull_request(repo: Path, task_id: str, state: Optional[Path]) -> Task:
+def pull_request_words(
+    repo: Path, task_id: str, state: Optional[Path] = None
+) -> Dict[str, str]:
+    """What a change's pull request would say, to read before it is pushed.
+    ``opened`` is the one it has already: a push updates that one's commits and
+    leaves its words alone."""
+
+    task = TaskStore(repo, state).get(task_id)
+    _ready_to_finish(repo, task, state)
+    opened = _PULL_URL.search(task.pull_request or "")
+    return {
+        "title": _pull_title(repo, task, task.base, branch_name(task.id)),
+        "body": task.change_body,
+        "opened": opened.group(0) if opened else "",
+    }
+
+
+def _pull_request(
+    repo: Path,
+    task_id: str,
+    state: Optional[Path],
+    title: Optional[str] = None,
+    body: Optional[str] = None,
+) -> Task:
     tasks = TaskStore(repo, state)
     with tasks.lock:
         task = tasks.get(task_id)
@@ -3935,7 +4051,7 @@ def _pull_request(repo: Path, task_id: str, state: Optional[Path]) -> Task:
         worktree = own_worktree(repo, task)
         where = worktree if worktree is not None and worktree.is_dir() else repo
         if where is not repo:
-            _commit_all(where, _title(repo, task, state))
+            _commit_all(where)
         try:
             place = resolve(repo, _asked_at(_inputs(repo, task, state)))
         except PlaceError:
@@ -3959,12 +4075,16 @@ def _pull_request(repo: Path, task_id: str, state: Optional[Path]) -> Task:
         if tip != head:
             push = ("push", "--force", "origin", f"{tip}:refs/heads/{branch}")
             head = tip
+        title = " ".join((title or "").split()) or _pull_title(repo, task, ours, head)
     # Pushing and opening the pull request talk to the network: not under the
     # lock, which every annotation write of this repository takes.
     pushed = _git_run(where, *push, timeout=_NETWORK_TIMEOUT_SECONDS)
     if pushed.returncode != 0:
         raise FinishConflict(f"Could not push {branch}: {_last_line(pushed)}")
-    url = _open_pull_request(where, branch, base) or compare_url(remote, branch, base)
+    if body is None:
+        body = task.change_body or None
+    url = _open_pull_request(where, branch, base, title, body)
+    url = url or compare_url(remote, branch, base, title, body or "")
     with tasks.lock:
         task = tasks.get(task_id)
         _mark(repo, task, "applied", state)
@@ -3984,6 +4104,8 @@ def accept(
     state: Optional[Path] = None,
     shared: bool = False,
     mode: str = "apply",
+    title: Optional[str] = None,
+    body: Optional[str] = None,
 ) -> Task:
     """Finish a change by taking it; ``mode`` says how.
 
@@ -4001,6 +4123,8 @@ def accept(
     - ``pull_request``: commit, push the branch to ``origin`` and open a pull
       request with ``gh`` (else record GitHub's compare page). The worktree
       and the branch stay, so a follow-up can update the pull request.
+      ``title`` and ``body`` are the person's words for it, else its agent's
+      (see ``pull_request_words``).
     """
 
     if mode not in ACCEPT_MODES:
@@ -4023,7 +4147,7 @@ def accept(
         return _merge(repo, task_id, state)
     if mode == "parent":
         return _merge_into_parent(repo, task_id, state)
-    return _pull_request(repo, task_id, state)
+    return _pull_request(repo, task_id, state, title, body)
 
 
 def reject(

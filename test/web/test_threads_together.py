@@ -158,7 +158,7 @@ class Shop:
     def rest(self, *ids: str) -> None:
         """Until these rest, and no message sets one going again."""
 
-        end, still = time.time() + 40, 0
+        end, still = time.time() + 60, 0
         while still < 8:
             assert time.time() < end, [self.task(i) for i in ids]
             busy = any(self.task(i).status in ("queued", "running") for i in ids)

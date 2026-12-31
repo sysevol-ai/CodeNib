@@ -17,13 +17,19 @@ import pytest
 from codenib.annotations import AnnotationError, AnnotationStore, TaskStore
 from codenib.annotations.model import new_id
 from codenib.annotations.runner import (
+    COMMIT_FILE,
+    PULL_FILE,
     FinishConflict,
     _make_workspace,
+    _open_pull_request,
+    _pull_title,
     accept,
     branch_name,
     compare_url,
     dispatch,
     drop_worktree,
+    follow_up,
+    pull_request_words,
     reject,
     run_task,
     task_patch,
@@ -73,7 +79,7 @@ def test_a_change_works_in_a_visible_worktree_that_stays(
     assert done.session, "the agent session is kept for follow-ups"
     assert "a - b" in (git_repo / "calc.py").read_text()
     log = git(folder, "log", "-1", "--format=%s%n%b")
-    assert log.startswith("Make add add.\n") and f"CodeNib task {done.id}" in log
+    assert log.startswith("Change calc.py\n") and f"CodeNib task {done.id}" in log
 
     applied = accept(git_repo, done.id)
 
@@ -260,6 +266,9 @@ def test_a_pull_request_pushes_the_branch_and_keeps_the_worktree(
     launcher.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}:{Path(sys.executable).parent}:/usr/bin:/bin")
     monkeypatch.setenv("FAKE_GH_LOG", str(tmp_path / "gh.json"))
+    body = "## Summary\n- It subtracted.\n\n## Testing\n- [x] pytest"
+    said = f"# fix(calc): add instead of subtracting\n\n{body}\n"
+    monkeypatch.setenv("FAKE_AGENT_PULL_REQUEST", said)
     done, change = _change(git_repo, fake_agent)
 
     opened = accept(git_repo, done.id, mode="pull_request")
@@ -271,7 +280,10 @@ def test_a_pull_request_pushes_the_branch_and_keeps_the_worktree(
     assert call["argv"] == [
         "pr",
         "create",
-        "--fill",
+        "--body",
+        body,
+        "--title",
+        "fix(calc): add instead of subtracting",
         "--head",
         branch,
         "--base",
@@ -290,6 +302,38 @@ def test_a_pull_request_pushes_the_branch_and_keeps_the_worktree(
     assert AnnotationStore(git_repo).get(change.id).status == "applied"
 
 
+def test_a_pull_request_says_what_the_person_confirmed(
+    git_repo: Path, fake_agent, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    git(git_repo, "remote", "add", "origin", str(remote))
+    monkeypatch.setenv("FAKE_AGENT_PULL_REQUEST", "fix: add\n\nIt subtracted.")
+    done, _ = _change(git_repo, fake_agent)
+
+    words = pull_request_words(git_repo, done.id)
+
+    assert words == {"title": "fix: add", "body": "It subtracted.", "opened": ""}
+    assert git(git_repo, "ls-remote", "origin") == ""  # nothing is pushed yet
+    said = []
+
+    def opens(where, branch, base, title, body):
+        said.append((title, body))
+        return "https://github.com/acme/calc/pull/7"
+
+    monkeypatch.setattr("codenib.annotations.runner._open_pull_request", opens)
+    # A description they emptied stays empty.
+    accept(git_repo, done.id, mode="pull_request", title=" fix:\n sum ", body="")
+    assert said == [("fix: sum", "")]
+
+    # Pushed again after a follow-up, it is the pull request it was.
+    calc = Path(done.worktree) / "calc.py"
+    calc.write_text(calc.read_text() + "# more\n")
+    follow_up(git_repo, done.id, "more", agent=fake_agent)
+    again = pull_request_words(git_repo, done.id)
+    assert again["opened"] == "https://github.com/acme/calc/pull/7"
+
+
 def test_without_gh_the_pull_request_is_a_compare_page(
     git_repo: Path, fake_agent, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -306,6 +350,67 @@ def test_without_gh_the_pull_request_is_a_compare_page(
         "https://github.com/acme/calc/compare/main...codenib/task-x?expand=1"
     )
     assert compare_url("https://gitlab.com/a/b.git", "x") == ""
+    github = "git@github.com:acme/calc.git"
+    full = compare_url(github, "x", "main", "fix", "## Summary\nyes")
+    assert full.endswith("&title=fix&body=%23%23%20Summary%0Ayes")
+    assert compare_url(github, "x", "main", "fix", "y" * 9000).endswith("&title=fix")
+    titled = compare_url("git@github.com:acme/calc.git", "x", "main", "fix: a & b")
+    assert titled.endswith("...x?expand=1&title=fix%3A%20a%20%26%20b")
+
+
+def test_a_change_is_committed_in_the_agents_words(
+    git_repo: Path, fake_agent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said = "fix(calc): add the numbers\n\nIt subtracted them.\n"
+    monkeypatch.setenv("FAKE_AGENT_COMMIT", said)
+
+    done, _ = _change(git_repo, fake_agent, text="这个加法好像不对吧")
+
+    folder = Path(done.worktree)
+    log = git(folder, "log", "-1", "--format=%B").strip()
+    assert log == f"{said.strip()}\n\nCodeNib task {done.id}"
+    assert done.change_title == "fix(calc): add the numbers"
+    assert not (folder / COMMIT_FILE).exists()
+    assert "commit.md" in fake_agent.prompt_path.read_text()
+
+    # A later turn has a message of its own, and names the whole change anew.
+    calc = folder / "calc.py"
+
+    def turn(text: str, message: str = "", pull: str = "") -> None:
+        calc.write_text(calc.read_text() + "# more\n")
+        monkeypatch.setenv("FAKE_AGENT_COMMIT", message)
+        monkeypatch.setenv("FAKE_AGENT_PULL_REQUEST", pull)
+        follow_up(git_repo, done.id, text, agent=fake_agent)
+
+    turn("我不懂", "docs(calc): say more", "fix(calc): add, and say so\n\nWhy.")
+    assert git(folder, "log", "-1", "--format=%s") == "docs(calc): say more\n"
+    kept = TaskStore(git_repo).get(done.id)
+    assert kept.change_title == "fix(calc): add, and say so"
+    assert kept.change_body == "Why."
+    assert not (folder / PULL_FILE).exists()
+
+    # One that says nothing is named by its files, never by the request.
+    turn("再改一下")
+    assert git(folder, "log", "-1", "--format=%s") == "Change calc.py\n"
+    last = TaskStore(git_repo).get(done.id)
+    assert (last.change_title, last.change_body) == (kept.change_title, "Why.")
+
+
+def test_a_pull_request_without_a_title_is_named_by_its_files(
+    git_repo: Path, fake_agent
+) -> None:
+    done, _ = _change(git_repo, fake_agent, text="这个加法好像不对吧")
+    tip = git(git_repo, "rev-parse", branch_name(done.id)).strip()
+
+    assert _pull_title(git_repo, done, done.base, tip) == "Change calc.py"
+    done.diff["commits"] = [{"commit": tip, "subject": "fix: mine"}]
+    assert _pull_title(git_repo, done, done.base, tip) == "fix: mine"
+    done.change_title = "fix: the agent's"
+    assert _pull_title(git_repo, done, done.base, tip) == "fix: the agent's"
+    done.title = done.auto_title = "Named by its request"
+    assert _pull_title(git_repo, done, done.base, tip) == "fix: the agent's"
+    done.title = "The person's"
+    assert _pull_title(git_repo, done, done.base, tip) == "The person's"
 
 
 def test_a_pull_request_needs_an_origin(git_repo: Path, fake_agent) -> None:
@@ -416,7 +521,10 @@ def test_a_change_runs_in_a_repository_with_no_commits(
 
     assert merged.status == "done" and merged.diff["merged_into"] == "main"
     log = git(unborn_repo, "log", "--format=%s", "main").splitlines()
-    assert log == ["Make add add.", f"Files as they were before CodeNib task {done.id}"]
+    assert log == [
+        "Change calc.py",
+        f"Files as they were before CodeNib task {done.id}",
+    ]
     assert "a + b" in (unborn_repo / "calc.py").read_text()
     assert (unborn_repo / "docs" / "design.md").read_text().startswith("# Design")
     assert (
@@ -462,3 +570,19 @@ def test_a_snapshot_keeps_tracked_files_an_ignore_rule_matches(git_repo):
         text=True,
     ).stdout.split()
     assert listed == [".gitignore", "README.md", "data.log"]
+
+
+def test_a_pull_request_without_a_description_is_filled_from_the_commits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "gh.py").write_text(FAKE_GH)
+    gh = tmp_path / "gh"
+    gh.write_text(f'#!/bin/sh\nexec {sys.executable} {tmp_path / "gh.py"} "$@"\n')
+    gh.chmod(0o755)
+    monkeypatch.setenv("FAKE_GH_LOG", str(tmp_path / "gh.json"))
+    monkeypatch.setattr("codenib.annotations.runner.shutil.which", lambda _: str(gh))
+
+    assert _open_pull_request(tmp_path, "x", "", "fix: it", None).endswith("/pull/7")
+
+    argv = json.loads((tmp_path / "gh.json").read_text())["argv"]
+    assert argv == ["pr", "create", "--fill", "--title", "fix: it", "--head", "x"]

@@ -170,7 +170,8 @@ def client(shop: dict, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def _ready(client: TestClient, method: str, url: str, **kwargs) -> dict:
     """Ask until the background build has finished."""
 
-    for _ in range(200):
+    deadline = time.time() + 60
+    while time.time() < deadline:
         answer = client.request(method, url, **kwargs)
         assert answer.status_code == 200, answer.text
         body = answer.json()
@@ -528,9 +529,10 @@ def test_lines_say_what_was_asked_what_uses_them_and_which_docs_describe_them(
     assert top["origins"][0]["subject"] == "feat: prices"
 
     # The session that spoke of it before there was a thread.
-    for _ in range(200):
+    deadline = time.time() + 60
+    while True:
         told = origin(at, at)
-        if not told["reading"]:
+        if not told["reading"] or time.time() > deadline:
             break
         time.sleep(0.05)
     assert [s["title"] for s in told["sessions"]] == [

@@ -1,0 +1,264 @@
+/* The hero's tiled answers: twelve answers the System ADE gave on recorded
+   H100 runs, one pane each, tiled on a plane that leans back beside the
+   headline. One pane is big and its deciding numbers lift off it; choosing a
+   small pane swaps the two.
+   Units are the capture's CSS pixels (a pane is 987 x 772 before scaling);
+   deck.js places every pane from the deck's data-layout and sets --k. */
+.hero-top {
+  --col: calc(max(var(--gutter), (100% - var(--wrap)) / 2 + var(--gutter)) + 600px);
+}
+/* The words' column is 480px wide between 1024 and 1180 (index.html). */
+@media (min-width: 1024px) and (max-width: 1180px) {
+  .hero-top {
+    --col: calc(var(--gutter) + 480px);
+  }
+}
+.deck {
+  --k: 0.8;
+  position: absolute;
+  inset: 0 0 calc(-1 * clamp(72px, 8vw, 128px)) 0;
+  z-index: 0;
+  overflow: hidden;
+  overflow: clip;
+  pointer-events: none;
+}
+.deck-stage {
+  position: absolute;
+  top: clamp(20px, 2.5vw, 40px);
+  left: calc(var(--col) + 44px);
+  perspective: 2400px;
+  perspective-origin: 0 40%;
+}
+.deck-world {
+  --rx: 5deg;
+  --ry: 12deg;
+  position: relative;
+  width: 987px;
+  height: 772px;
+  transform-style: preserve-3d;
+  transform-origin: 0 0;
+  transform: scale(var(--k)) rotateX(var(--rx)) rotateY(var(--ry)) rotateZ(1.5deg);
+  transition: opacity 0.6s;
+}
+.deck-pane {
+  --tx: 0;
+  --ty: 0;
+  --tz: 0;
+  --ts: 1;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 987px;
+  height: 772px;
+  border-radius: 20px;
+  background: #0f1113;
+  box-shadow: 0 0 0 2px rgba(232, 234, 237, 0.1);
+  transform-origin: 0 0;
+  transform-style: preserve-3d;
+  transform: translate3d(calc(var(--tx) * 1px), calc(var(--ty) * 1px), calc(var(--tz) * 1px)) scale(var(--ts));
+  transition: transform 0.75s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.2s;
+  pointer-events: auto;
+}
+.deck-pane > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  opacity: 0.42;
+  transition: opacity 0.3s;
+}
+.deck-pane.is-big {
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px rgba(232, 234, 237, 0.16), 0 60px 140px -40px rgba(0, 0, 0, 0.95);
+}
+.deck-pane.is-big > img {
+  opacity: 1;
+}
+.deck-pane:not(.is-big):hover > img,
+.deck-pane:not(.is-big):focus-within > img {
+  opacity: 0.8;
+}
+.deck-pane:not(.is-big):hover,
+.deck-pane:not(.is-big):focus-within {
+  box-shadow: 0 0 0 4px rgba(232, 234, 237, 0.4);
+}
+.deck-pane:has(.deck-pick:focus-visible) {
+  box-shadow: 0 0 0 7px var(--ink);
+}
+/* The whole pane is one button: a small pane comes forward, the big one opens
+   in the System ADE below. */
+.deck-pick {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.deck-pick:focus-visible {
+  outline: none;
+}
+/* Each small pane's answer, at a size the plane can be read at. The font is
+   set in pane units so it reaches the screen at about 15px. */
+.deck-tag {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.6em;
+  padding: 1.2em 0.85em 0.65em;
+  border-radius: 0 0 20px 20px;
+  background: linear-gradient(0deg, rgba(10, 11, 12, 0.97) 55%, rgba(10, 11, 12, 0));
+  color: var(--ink-2);
+  font-size: calc(17px / (var(--k) * var(--ts)));
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+.deck-tag b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.deck-pane.is-big .deck-tag,
+.deck-pane.is-under .deck-tag {
+  opacity: 0;
+}
+.deck-pane.is-gone {
+  pointer-events: none;
+}
+/* The app's own colours for an answer: green is a yes (faster at every size
+   it could decide, slower at none), amber is mixed, red never wins; an A/A
+   run has no colour. */
+.r-yes {
+  color: #7fc98f;
+}
+.r-mixed {
+  color: #d9b55b;
+}
+.r-no {
+  color: #e07a72;
+}
+
+/* The big pane's lifted numbers. */
+.deck-pieces {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+.deck-socket,
+.deck-piece {
+  position: absolute;
+  left: calc(var(--x) * 1px);
+  top: calc(var(--y) * 1px);
+  width: calc(var(--w) * 1px);
+  height: calc(var(--h) * 1px);
+  border-radius: 10px;
+}
+/* Where a number lifted from, the pane is left empty. */
+.deck-socket {
+  background: #0b0c0e;
+  box-shadow: inset 0 0 0 1px rgba(232, 234, 237, 0.07), inset 0 10px 24px rgba(0, 0, 0, 0.5);
+}
+.deck-piece {
+  padding: 0;
+  border: 0;
+  background: var(--img) no-repeat;
+  background-size: 987px 772px;
+  background-position: calc(var(--x) * -1px) calc(var(--y) * -1px);
+  background-color: #111316;
+  box-shadow: 0 0 0 1px rgba(232, 234, 237, 0.2), 0 28px 56px -18px rgba(0, 0, 0, 0.85);
+  cursor: pointer;
+  pointer-events: auto;
+  transform-origin: var(--o, 50% 50%);
+  transform: translateZ(calc(var(--z) * 1px)) scale(var(--g, 1));
+  transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i) * 90ms + 150ms), opacity 0.2s calc(var(--i) * 90ms + 100ms), box-shadow 0.2s;
+}
+.deck-pieces.is-low .deck-piece {
+  transform: translateZ(0);
+  opacity: 0;
+  transition: none;
+}
+.deck-pieces.is-low .deck-socket {
+  opacity: 0;
+}
+.deck-piece:hover,
+.deck-piece:focus-visible,
+.deck-piece.is-named {
+  box-shadow: 0 0 0 1px rgba(232, 234, 237, 0.55), 0 34px 64px -18px rgba(0, 0, 0, 0.9);
+  outline: none;
+}
+.deck-piece:focus-visible {
+  box-shadow: 0 0 0 2px var(--ink), 0 34px 64px -18px rgba(0, 0, 0, 0.9);
+}
+
+/* Until the big pane has drawn, the plane waits hidden. */
+.deck.is-pending .deck-world {
+  opacity: 0;
+}
+.deck.is-pending .deck-pane {
+  transition: none;
+}
+.deck.is-failed,
+.deck.is-failed ~ .deck-foot,
+.deck.is-narrow,
+.deck.is-narrow ~ .deck-foot {
+  display: none;
+}
+/* The plane darkens toward the words and fades out under them. */
+.deck::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, var(--bg) 0, var(--bg) calc(var(--col) - 40px), rgba(18, 19, 21, 0.7) calc(var(--col) + 30px), rgba(18, 19, 21, 0) calc(var(--col) + 130px)),
+    linear-gradient(0deg, var(--bg) 0%, rgba(18, 19, 21, 0) 20%);
+}
+
+/* Under the big pane: what the pointer is on. */
+.deck-foot {
+  position: absolute;
+  z-index: 2;
+  left: calc(var(--col) + 44px);
+  right: max(var(--gutter), calc((100% - var(--wrap)) / 2 + var(--gutter)));
+  bottom: 0;
+  max-width: 620px;
+}
+.deck-say {
+  min-height: calc(3 * 1.5em);
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--t-meta);
+  line-height: 1.5;
+}
+.deck-say b {
+  color: var(--ink);
+  font-weight: 500;
+}
+.deck-say code {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: var(--t-meta);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1023px) {
+  .deck,
+  .deck-foot {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .deck-pane,
+  .deck-piece,
+  .deck-world,
+  .deck-tag,
+  .deck-pane > img {
+    transition: none;
+  }
+}
