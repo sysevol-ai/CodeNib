@@ -2031,9 +2031,11 @@ def _built_views(repo_path: Path) -> Mapping[str, Any]:
 
 
 def _graph_is_built(repo_path: Path) -> bool:
-    """Whether this repository's index already holds a symbol graph."""
+    """Whether this repository's index already holds a symbol graph. One that
+    could not be built the last time is noted there too, and is none."""
 
-    return "symbol_graph" in _built_views(repo_path)
+    noted = _built_views(repo_path).get("symbol_graph")
+    return noted is not None and getattr(noted, "status", "") != "failed"
 
 
 #: Opening a project only reads it: nothing is installed into it, and none of
@@ -2111,8 +2113,6 @@ def _run_wiki(args: argparse.Namespace) -> int:
     except ValueError as exc:
         raise CLIError(str(exc)) from exc
 
-    from .languages import normalize_graph_language
-
     repo_path = resolve_repo_path(args.repo)
     _prepare_state_folder(repo_path)
     resolved_selection = _resolve_repository_source_selection(repo_path, args)
@@ -2142,14 +2142,6 @@ def _run_wiki(args: argparse.Namespace) -> int:
             "No source code found yet: the Wiki opens on the repository's "
             "docs. Code you add later is indexed when the Wiki restarts."
         )
-    elif (
-        args.preset == "graph"
-        and not _split_values(args.view)
-        and "symbol_graph" in views
-        and not any(normalize_graph_language(language) for language in languages)
-    ):
-        views.remove("symbol_graph")
-        print("No symbol graph (Map and Impact) for: " + ", ".join(languages))
     # Views the auto preset chose on its own are extras: if one cannot be
     # built here, the Wiki still opens without it. The Wiki's Map and Impact
     # read the symbol graph, so it is built by default when the graph extra
@@ -2162,6 +2154,12 @@ def _run_wiki(args: argparse.Namespace) -> int:
             views.append("symbol_graph")
             optional_views.add("symbol_graph")
             print("Auto preset: adding the symbol graph (graph extra available)")
+    # The desktop app opens a project on whatever can be built. C, C++ and GPU
+    # code without a compile_commands.json has no graph, and is still a project
+    # to read, to change and to measure in.
+    opens_anyway = os.environ.get("CODENIB_WIKI_OPEN_FIRST", "") == "1"
+    if opens_anyway and not _split_values(args.view):
+        optional_views.update(view for view in views if view != "bm25")
     # A first open waits only for keyword search over the docs and code. The
     # symbol graph (minutes of language-server indexing on a big repository)
     # is built in the background once the Wiki is up; Map and Impact appear
@@ -2180,7 +2178,7 @@ def _run_wiki(args: argparse.Namespace) -> int:
     search_later = (
         bool(deferred_views)
         and "bm25" in views
-        and os.environ.get("CODENIB_WIKI_OPEN_FIRST", "") == "1"
+        and opens_anyway
         and not args.agent_wiki
         and not args.audit
         and not args.audit_json

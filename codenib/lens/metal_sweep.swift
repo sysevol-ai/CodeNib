@@ -5,7 +5,6 @@
 // Sweep a Metal compute kernel over picture sizes on this Mac's GPU.
 //
 //   swift metal_sweep.swift <kernel.metal> [--function name] [--runs 7]
-//                           [--against before.metal] [--sides 512,8192]
 //                           [--smallest 64] [--largest 8192] [--repeats n]
 //
 // The kernel is compiled from its source as it stands, and run on pictures
@@ -16,14 +15,7 @@
 // together say how much of the time is moving the data and how much is the
 // kernel's own work.
 //
-// With `--against`, the kernel is told beside what it was before a change, at
-// two sizes: where a pixel was cheapest and the largest, or `--sides`. Their
-// answers are compared first, and one that differs by more than rounding is not
-// timed. The two never run back to back: a kernel can leave the GPU slow for a
-// second after it, and the other would look slow for that alone. On an M6 one
-// took 80 ms by itself and 120 ms right after a heavier one.
-//
-// Prints one JSON object, read by `sweep.py` beside this file.
+// Prints one JSON object, `codenib.sweep/1`, read by `codenib lens`.
 // The kernel must take a picture to read at texture 0 and one to write at
 // texture 1, and run one thread for each pixel.
 
@@ -31,18 +23,16 @@ import Foundation
 import Metal
 
 func fail(_ words: String) -> Never {
-    FileHandle.standardError.write(("lens: " + words.split(separator: "\n").prefix(3).joined(separator: " ") + "\n").data(using: .utf8)!)
+    FileHandle.standardError.write((words + "\n").data(using: .utf8)!)
     exit(2)
 }
 
 var file = ""
 var wanted = ""
-var against = ""
 var runs = 7
 var smallest = 64
 var largest = 8192
 var fixed = 0
-var asked: [Int] = []
 var args = Array(CommandLine.arguments.dropFirst())
 while !args.isEmpty {
     let arg = args.removeFirst()
@@ -52,8 +42,6 @@ while !args.isEmpty {
     }
     switch arg {
     case "--function": wanted = value()
-    case "--against": against = value()
-    case "--sides": asked = value().split(separator: ",").compactMap { Int($0) }
     case "--runs": runs = max(3, Int(value()) ?? 7)
     case "--smallest": smallest = max(8, Int(value()) ?? 64)
     case "--largest": largest = Int(value()) ?? 8192
@@ -75,9 +63,6 @@ kernel void codenib_fill(texture2d<float, access::write> dst, uint2 at [[thread_
     float v = float(h & 0xffffu) / 65535.0;
     dst.write(float4(v, 1.0 - v, v * 0.5, 0.25 + 0.75 * v), at);
 }
-kernel void codenib_blank(texture2d<float, access::write> dst, uint2 at [[thread_position_in_grid]]) {
-    dst.write(float4(as_type<float>(0x7fc00000u)), at);
-}
 kernel void codenib_copy(texture2d<float, access::read> src, texture2d<float, access::write> dst,
                          uint2 at [[thread_position_in_grid]]) {
     dst.write(src.read(at), at);
@@ -91,15 +76,15 @@ func library(_ text: String, _ what: String) -> MTLLibrary {
 }
 
 let own = library(helpers, "the lens's own kernels")
-let theirs = library(source, "the kernel")
+let theirs = library(source, file)
 if wanted.isEmpty {
     // The first kernel the file declares.
     let found = try! NSRegularExpression(pattern: #"kernel\s+void\s+(\w+)"#)
         .firstMatch(in: source, range: NSRange(source.startIndex..., in: source))
-    guard let found, let name = Range(found.range(at: 1), in: source) else { fail("the file declares no kernel") }
+    guard let found, let name = Range(found.range(at: 1), in: source) else { fail("\(file) declares no kernel") }
     wanted = String(source[name])
 }
-guard let function = theirs.makeFunction(name: wanted) else { fail("the file has no kernel named \(wanted)") }
+guard let function = theirs.makeFunction(name: wanted) else { fail("\(file) has no kernel named \(wanted)") }
 
 func pipeline(_ function: MTLFunction, check: Bool) -> MTLComputePipelineState {
     do {
@@ -119,23 +104,14 @@ func pipeline(_ function: MTLFunction, check: Bool) -> MTLComputePipelineState {
 }
 
 let kernel = pipeline(function, check: true)
-var before: MTLComputePipelineState? = nil
-if !against.isEmpty {
-    guard let text = try? String(contentsOfFile: against, encoding: .utf8) else { fail("cannot read \(against)") }
-    guard let was = library(text, "the code before the change").makeFunction(name: wanted) else {
-        fail("the code before the change has no kernel named \(wanted)")
-    }
-    before = pipeline(was, check: true)
-}
 let copy = pipeline(own.makeFunction(name: "codenib_copy")!, check: false)
 let fill = pipeline(own.makeFunction(name: "codenib_fill")!, check: false)
-let blank = pipeline(own.makeFunction(name: "codenib_blank")!, check: false)
 
 let format = MTLPixelFormat.rgba32Float
 let bytesPerPixel = 16
 
-func picture(_ side: Int, high: Int? = nil) -> MTLTexture? {
-    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: side, height: high ?? side, mipmapped: false)
+func picture(_ side: Int) -> MTLTexture? {
+    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: side, height: side, mipmapped: false)
     d.usage = [.shaderRead, .shaderWrite]
     d.storageMode = .private
     return device.makeTexture(descriptor: d)
@@ -143,39 +119,18 @@ func picture(_ side: Int, high: Int? = nil) -> MTLTexture? {
 
 /// Run a kernel over the whole picture `times` times in one command buffer;
 /// the seconds the GPU spent on one of them.
-func spent(_ state: MTLComputePipelineState, _ textures: [MTLTexture], side: Int, high: Int? = nil, times: Int) -> Double {
+func spent(_ state: MTLComputePipelineState, _ textures: [MTLTexture], side: Int, times: Int) -> Double {
     guard let buffer = queue.makeCommandBuffer(), let pass = buffer.makeComputeCommandEncoder() else { fail("no command buffer") }
     pass.setComputePipelineState(state)
     for (n, texture) in textures.enumerated() { pass.setTexture(texture, index: n) }
     let wide = state.threadExecutionWidth
     let group = MTLSize(width: wide, height: max(1, state.maxTotalThreadsPerThreadgroup / wide), depth: 1)
-    for _ in 0..<times { pass.dispatchThreads(MTLSize(width: side, height: high ?? side, depth: 1), threadsPerThreadgroup: group) }
+    for _ in 0..<times { pass.dispatchThreads(MTLSize(width: side, height: side, depth: 1), threadsPerThreadgroup: group) }
     pass.endEncoding()
     buffer.commit()
     buffer.waitUntilCompleted()
     if let error = buffer.error { fail("the GPU refused a run at \(side)x\(side): \(error.localizedDescription)") }
     return (buffer.gpuEndTime - buffer.gpuStartTime) / Double(times)
-}
-
-/// What a kernel leaves in its picture, read back. The picture holds no number
-/// before it: a new one may still hold the answer of the kernel run last, and
-/// a pixel left unwritten would pass for right.
-func answer(_ state: MTLComputePipelineState, _ src: MTLTexture, side: Int, high: Int) -> [Float] {
-    let row = side * bytesPerPixel
-    guard let dst = picture(side, high: high), let out = device.makeBuffer(length: row * high, options: .storageModeShared)
-    else { fail("no room to compare the answers") }
-    _ = spent(blank, [dst], side: side, high: high, times: 1)
-    _ = spent(state, [src, dst], side: side, high: high, times: 1)
-    guard let buffer = queue.makeCommandBuffer(), let pass = buffer.makeBlitCommandEncoder() else { fail("no command buffer") }
-    pass.copy(from: dst, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
-              sourceSize: MTLSize(width: side, height: high, depth: 1),
-              to: out, destinationOffset: 0, destinationBytesPerRow: row, destinationBytesPerImage: row * high)
-    pass.endEncoding()
-    buffer.commit()
-    buffer.waitUntilCompleted()
-    if let error = buffer.error { fail("the answers could not be read: \(error.localizedDescription)") }
-    let values = out.contents().bindMemory(to: Float.self, capacity: side * high * 4)
-    return Array(UnsafeBufferPointer(start: values, count: side * high * 4))
 }
 
 func three(_ seconds: [Double], per elements: Int) -> [String: Double] {
@@ -205,93 +160,31 @@ while Int(side.rounded()) <= most && 2 * side * side * Double(bytesPerPixel) <= 
     side *= 2.0.squareRoot()
 }
 
-// The answer comes before the time. `apart` is the largest difference between
-// the two answers, `most` the largest number in the one before the change.
-var answers: [String: Any]? = nil
-var right = true
-if let before {
-    // Not a square, or a kernel that takes its width for its height would pass;
-    // and no whole number of threadgroups either way.
-    let (side, high) = (259, 131)
-    guard let src = picture(side, high: high) else { fail("no room to compare the answers") }
-    _ = spent(fill, [src], side: side, high: high, times: 1)
-    var apart: Float = 0
-    var most: Float = 0
-    var broken = 0
-    for (a, b) in zip(answer(before, src, side: side, high: high), answer(kernel, src, side: side, high: high)) {
-        if a.isFinite { most = max(most, abs(a)) }
-        if a == b || (a.isNaN && b.isNaN) { continue }
-        if a.isFinite && b.isFinite { apart = max(apart, abs(a - b)) } else { broken += 1 }
-    }
-    right = broken == 0 && apart <= 1e-4 * most
-    answers = ["apart": Double(apart), "most": Double(most), "broken": broken, "right": right]
-}
-
 var points: [[String: Any]] = []
-
-/// As many pixels in each timed buffer whatever the size, so that every size is
-/// timed with the GPU at work for as long: a short burst runs on a GPU that has
-/// not come up to speed, and would look slow for that alone.
-func times(_ elements: Int) -> Int { fixed > 0 ? fixed : min(4096, max(1, 134_217_728 / elements)) }
-
-func measured(_ side: Int, _ body: (MTLTexture, MTLTexture, Int) -> [String: Any]) {
-    guard let src = picture(side), let dst = picture(side) else { return }
+for side in sides {
+    guard let src = picture(side), let dst = picture(side) else { break }
     _ = spent(fill, [src], side: side, times: 1)
     let elements = side * side
-    var point: [String: Any] = ["side": side, "elements": elements, "bytes": 2 * elements * bytesPerPixel, "repeats": times(elements)]
-    point.merge(body(src, dst, elements)) { $1 }
-    points.append(point)
-}
-
-if let before {
-    /// A kernel by itself: the GPU rests until what ran before no longer
-    /// shows, and the first run only brings it up to speed.
-    func alone(_ state: MTLComputePipelineState, _ textures: [MTLTexture], _ side: Int) -> Double {
-        usleep(1_500_000)
-        let runs = (0..<4).map { _ in spent(state, textures, side: side, times: times(side * side)) }
-        return runs.dropFirst().sorted()[1]
+    // As many pixels in each timed buffer whatever the size, so that every
+    // size is timed with the GPU at work for as long: a short burst runs on a
+    // GPU that has not come up to speed, and would look slow for that alone.
+    let times = fixed > 0 ? fixed : min(4096, max(1, 134_217_728 / elements))
+    var mine: [Double] = []
+    var plain: [Double] = []
+    for run in 0..<(runs + 2) {
+        // Turn about, so that a drift in the machine falls on both alike.
+        let a = spent(kernel, [src, dst], side: side, times: times)
+        let b = spent(copy, [src, dst], side: side, times: times)
+        if run >= 2 { mine.append(a); plain.append(b) } // the first two warm up
     }
-    var told = asked.filter { sides.contains($0) }
-    if right && told.isEmpty {
-        let costs = sides.map { side -> Double in
-            guard let src = picture(side), let dst = picture(side) else { return .infinity }
-            _ = spent(fill, [src], side: side, times: 1)
-            let runs = (0..<4).map { _ in spent(before, [src, dst], side: side, times: times(side * side)) }
-            return runs.dropFirst().sorted()[1] / Double(side * side)
-        }
-        told = Array(Set([sides[costs.indices.min { costs[$0] < costs[$1] }!], sides.last!])).sorted()
-    }
-    for side in right ? told : [] {
-        measured(side) { src, dst, elements in
-            var was: [Double] = []
-            var mine: [Double] = []
-            for run in 0..<runs {
-                // One goes first as often as the other: a drift falls on both.
-                if run % 2 == 0 { was.append(alone(before, [src, dst], side)) }
-                mine.append(alone(kernel, [src, dst], side))
-                if run % 2 == 1 { was.append(alone(before, [src, dst], side)) }
-            }
-            let plain = [alone(copy, [src, dst], side)]
-            return [
-                "ns": three(mine, per: elements), "copy_ns": three(plain, per: elements), "before_ns": three(was, per: elements),
-                // Each run of the one beside the run of the other next to it, in seconds.
-                "turns": zip(was, mine).map { [$0, $1] },
-            ]
-        }
-    }
-} else {
-    for side in sides {
-        measured(side) { src, dst, elements in
-            var mine: [Double] = []
-            var plain: [Double] = []
-            for run in 0..<(runs + 2) {
-                let a = spent(kernel, [src, dst], side: side, times: times(elements))
-                let b = spent(copy, [src, dst], side: side, times: times(elements))
-                if run >= 2 { mine.append(a); plain.append(b) } // the first two warm up
-            }
-            return ["ns": three(mine, per: elements), "copy_ns": three(plain, per: elements)]
-        }
-    }
+    points.append([
+        "side": side,
+        "elements": elements,
+        "bytes": 2 * elements * bytesPerPixel,
+        "repeats": times,
+        "ns": three(mine, per: elements),
+        "copy_ns": three(plain, per: elements),
+    ])
 }
 
 func sysctl(_ name: String) -> String {
@@ -303,9 +196,10 @@ func sysctl(_ name: String) -> String {
 }
 
 let os = ProcessInfo.processInfo.operatingSystemVersion
-var result: [String: Any] = [
+let result: [String: Any] = [
     "schema": "codenib.sweep/1",
     "kernel": wanted,
+    "file": file,
     "chip": device.name,
     "over": "picture size",
     "element": "pixel",
@@ -319,10 +213,9 @@ var result: [String: Any] = [
         "low power": ProcessInfo.processInfo.isLowPowerModeEnabled ? "on" : "off",
         "format": "rgba32Float",
     ],
-    "tool": "CodeNib size sweep: GPU time of each command buffer, \(runs) runs after a warm-up",
+    "tool": "codenib lens sweep: GPU time of each command buffer, best of \(runs) runs after 2 to warm up",
     "points": points,
 ]
-if let answers { result["answers"] = answers }
 let data = try! JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
 FileHandle.standardOutput.write(data)
 FileHandle.standardOutput.write("\n".data(using: .utf8)!)

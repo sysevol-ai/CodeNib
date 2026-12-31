@@ -5,6 +5,7 @@
 // as something to review, never as scrollback.
 
 import {
+  MoreHorizontal,
   AlertTriangle,
   BookOpen,
   Bot,
@@ -33,6 +34,8 @@ import {
 } from "lucide-react";
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { whatFailed } from "@/lib/failed";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { type Doing, type DoingNow, doingLine, doingNow, doingShort, passedAtOnce, secondsSay, stillAway, tokensSay } from "@/lib/doing";
@@ -107,7 +110,7 @@ import { FarReads, useDataPaths } from "./FarReads";
 import { Measure, useMeasured } from "./Measure";
 import { Kernels, useKernels } from "./Kernels";
 import { modelLabel } from "@/lib/taskModel";
-import { answersOf, AskCard, useAnswer, type Answer } from "./AskCard";
+import { answersOf, AskBox, AskedLine, refuse, useAnswer, type Answer } from "./AskBox";
 import { SettingPicks, useNextSettings, useTaskSettings } from "./ModelPick";
 import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
 import { highlightCommand } from "@/lib/highlight";
@@ -317,7 +320,9 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
   // The steps tell of a question sooner than the list of tasks does.
   const asking = useMemo(() => (running && events.length ? openAsks(events) : null), [running, events]);
   const now = useMemo(() => (task && asking ? { ...task, asking } : task), [task, asking]);
-  return { task: now, events, missing, running, reading: reading && !!task, saying: running ? saying : "", doing: running ? doing : null };
+  /** The agent waits for a yes or a no, and its steps hold what about. */
+  const asks = task?.status === "running" && !!asking?.length;
+  return { task: now, events, missing, running, asks, reading: reading && !!task, saying: running ? saying : "", doing: running ? doing : null };
 }
 
 /** What a working task says of itself: a stage such as the test run. What its
@@ -474,7 +479,7 @@ const pastSetup = (command: string) =>
   named(command).replace(/^\s*(?:(?:export(?:\s+\w+=(?:"[^"]*"|'[^']*'|[^\s;&"']*))+|cd\s+(?:"[^"]*"|'[^']*'|[^\s;&]+))\s*(?:;|&&|\n)\s*)+(?=\S)/, "");
 
 /** CodeNib's own command that measures a kernel, without where it is kept. */
-const named = (command: string) => command.replace(/\S+(?: -I)? \S*\/measure_kernel\.py(?= )/, "measure");
+const named = (command: string) => command.replace(/\S+ -I \S*\/tune\/cli\.py(?=\s|$)/g, "tune");
 
 /** A command the agent ran, coloured as in an editor. */
 function Command({ text }: { text: string }) {
@@ -963,6 +968,8 @@ export function StepList({
   taskId = "",
   agent,
   onAnswer,
+  onStop,
+  ofSubagent,
   seekIn = taskId,
   inside: opened,
   onInside,
@@ -1001,6 +1008,10 @@ export function StepList({
   agent?: string;
   /** Tells a waiting agent whether it may. */
   onAnswer?: Answer;
+  /** Stops the agent, from where it asks. */
+  onStop?: () => void;
+  /** These are one subagent's own steps. */
+  ofSubagent?: boolean;
   /** The task whose steps these are, for a subagent's list. */
   seekIn?: string;
   /** The subagent whose steps show instead, where the screen keeps that; else
@@ -1338,9 +1349,15 @@ export function StepList({
     [],
   );
   const began = useMemo(() => runBegan(events), [events]);
+  // What waits for the person's word stands at the end, in the reply box's
+  // place; a list that only tells of the task says it on a line.
+  const open = useMemo(
+    () => (running ? events.filter((e) => e.kind === "ask" && e.call && e.seq > began && !answers.has(e.call)) : []),
+    [running, events, began, answers],
+  );
   const nameOf = useMemo(() => new Map(all.filter((e) => e.call && isSubagent(e)).map((e) => [e.call!, subagentName(e)])), [all]);
   const handedOut = useMemo(() => ({ all, running, began, open: setInside }), [all, running, began]);
-  const [goesOn, forks, asked] = [!!onGoOn, !!onForkAt, !!onAnswer];
+  const [goesOn, forks, answerable] = [!!onGoOn, !!onForkAt, !!onAnswer];
   const rows = useMemo(() => {
     let within = 0;
     return items.map((item, i) => {
@@ -1357,22 +1374,9 @@ export function StepList({
       ) : "looked" in item ? (
         <StepLooked key={item.looked[0].seq} events={item.looked} />
       ) : item.one.kind === "ask" ? (
-        <AskCard
-          key={item.one.seq}
-          e={item.one}
-          agent={agent}
-          from={item.one.within ? nameOf.get(item.one.within) : taskId ? undefined : ""}
-          answer={running && asked && item.one.seq > began ? told.onAnswer : undefined}
-          said={answers.get(item.one.call ?? "")}
-        >
-          {item.one.diff ? (
-            hunksOf(item.one.path ?? "", item.one.diff).map((h, n) => <HunkDiff key={n} hunk={h} />)
-          ) : item.one.command ? (
-            <pre className="tp-output tp-ask-cmd">
-              <Command text={item.one.command} />
-            </pre>
-          ) : null}
-        </AskCard>
+        answerable && open.includes(item.one) ? null : (
+          <AskedLine key={item.one.seq} e={item.one} said={open.includes(item.one) ? "waits" : answers.get(item.one.call ?? "")} />
+        )
       ) : item.one.kind === "wait" ? (
         <StepWait
           key={item.one.seq}
@@ -1402,7 +1406,7 @@ export function StepList({
       return "one" in item && item.one.kind === "you" ? [row, rest(within)] : row;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, results, answers, away, folding, plan, ends, running, offline, findFile, agent, told, goesOn, forks, asked, began, nameOf, taskId]);
+  }, [items, results, answers, away, folding, plan, ends, running, offline, findFile, agent, told, goesOn, forks, answerable, open]);
   if (bare) {
     const none = "This CodeNib keeps no step-by-step record for tasks.";
     if (!tail) return <p className="tp-empty">{none}</p>;
@@ -1414,7 +1418,7 @@ export function StepList({
     );
   }
   // A command still running says so on its own line.
-  const asks = running && events.some((e) => e.kind === "ask" && e.seq > began && !answers.has(e.call ?? ""));
+  const asks = open.length > 0;
   const lastStep = events[events.length - 1];
   const atWork = events.some((e) => isSubagent(e) && e.seq > began && !results.has(e.seq));
   const busyStep = (!!lastStep?.call && lastStep.kind !== "out") || atWork;
@@ -1503,6 +1507,25 @@ export function StepList({
           Working
           {runSince(events, events[0]?.at) && <Quiet since={events[events.length - 1].at} />}
         </li>
+      )}
+      {answerable && asks && (
+        <AskBox
+          asks={open}
+          agent={agent}
+          nameOf={(e) => (e.within ? nameOf.get(e.within) : ofSubagent ? "" : undefined)}
+          answer={told.onAnswer}
+          onStop={onStop}
+        >
+          {(e) =>
+            e.diff ? (
+              hunksOf(e.path ?? "", e.diff).map((h, n, all) => <HunkDiff key={n} hunk={h} bare={all.length === 1} />)
+            ) : (
+              <pre className="tp-output">
+                <Command text={e.command ?? ""} />
+              </pre>
+            )
+          }
+        </AskBox>
       )}
       {tail && <li className="tv-tail">{tail}</li>}
     </ol>
@@ -1608,6 +1631,7 @@ function SubagentWork({
         onInside={onInside}
         onPage={onPage}
         agent={agent}
+        ofSubagent
         onAnswer={onAnswer}
       />
     </SubagentView>
@@ -1805,7 +1829,7 @@ function useLeftBehind(repo: string, base: string | null, edits: number): LeftBe
 
 /** The code the change did not touch and may still affect, looked up again
  *  as it edits. */
-function useReach(repo: string, base: string | null, edits: number): Reached[] {
+export function useReach(repo: string, base: string | null, edits: number): Reached[] {
   const { call } = useStore();
   const [places, setPlaces] = useState<Reached[]>([]);
   useEffect(() => {
@@ -1896,7 +1920,7 @@ export function TaskView({
   const tools = useContext(TaskTools);
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
-  const { task, events, missing, running, reading, saying, doing } = useTaskEvents(repo, taskId);
+  const { task, events, missing, running, asks, reading, saying, doing } = useTaskEvents(repo, taskId);
   const session = useSession(repo, task, events.length);
   const talkAt = checkouts[repo]?.find((c) => c.task === taskId)?.key;
   const talkPlace = useMemo(() => ({ repo, task: taskId, worktree: task?.worktree, at: talkAt }), [repo, taskId, task?.worktree, talkAt]);
@@ -1977,10 +2001,11 @@ export function TaskView({
     task?.kind === "change" && task.worktree && !running && files?.some((f) => isKernelCode(f.path)) ? base : null,
     task?.finished,
   );
+  const trials = trialsOf(task);
   const measured = useMeasured(
     repo,
-    task?.kind === "change" && task.worktree && !running && files?.some((f) => f.path.endsWith(".metal")) ? base : null,
-    task?.finished,
+    task?.kind === "change" && task.worktree && !running && files?.length ? base : null,
+    `${task?.finished} ${trials?.now}`,
   );
   const wrongDocs = useLeftBehind(
     repo,
@@ -2012,6 +2037,7 @@ export function TaskView({
   // reply can point at what the agent said or did. Selecting only offers it
   // (a small button by the words): selecting to copy changes nothing.
   const [quote, setQuote] = useState(() => draftOf(taskId).quote);
+  const [version, setVersion] = useState<string>();
   // What is written goes to a new fork that starts after this message.
   const [forkAt, setForkAt] = useState("");
   useEffect(() => {
@@ -2072,7 +2098,7 @@ export function TaskView({
     if (!here) return;
     const timer = window.setTimeout(() => {
       const at = document.activeElement;
-      if (at?.matches("input, textarea, [contenteditable=true]")) return;
+      if (at?.matches("input, textarea, [contenteditable=true], .tp-ask")) return;
       if (document.querySelector("[role=dialog], [role=menu]")) return;
       box.current?.focus({ preventScroll: true });
     }, 0);
@@ -2133,7 +2159,16 @@ export function TaskView({
    *  line of the file. */
   const openAny = (file: string, line?: number) =>
     changedPaths.has(file) && ((!line && seesChanges()) || !checkout) ? openFile(file) : readFile(file, line);
-  const trials = trialsOf(task);
+  /** One of the versions tried becomes the change, measured again first. */
+  const keepVersion = async (v: string) => {
+    setVersion(v);
+    try {
+      await call(repo, "POST", `${base}/versions/${v}/keep`);
+    } catch (e) {
+      toast.error(message(e));
+    }
+    await refreshNotes(repo);
+  };
   // The repository's docs that link to lines this change edited: each may
   // now say something wrong, and can be updated in the same change.
   const repoDocs = d?.tree?.docs ?? [];
@@ -2439,7 +2474,8 @@ export function TaskView({
               </ul>
             </section>
           )}
-          {reach.length > 0 && (
+          {/* Once it rests, the conversation ends with these, each with its line. */}
+          {reach.length > 0 && (running || task.status !== "needs_review") && (
             <section className="tv-files tv-reach">
               <h3>Uses what it changed</h3>
               <ul>
@@ -2506,6 +2542,7 @@ export function TaskView({
     </>
   );
   sideNow.current = { run: runOf(task), first, events: shownEvents, goal: goalPart, parts: sideParts };
+  const failed = useMemo(() => whatFailed(task, events), [task, events]);
   return (
     <section
       className="task-view"
@@ -2527,15 +2564,18 @@ export function TaskView({
         // A menu opened from this page bubbles its keys here though it is drawn
         // elsewhere: the Esc that closes it is not one that stops the agent.
         if (e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return;
+        // Nor is one that ends a word typed with an input method.
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         // Esc stops the agent, as in a terminal.
         if (e.key === "Escape" && shown) {
           e.preventDefault();
           closeFiles();
           return;
         }
-        if (e.key === "Escape" && task.status === "running" && task.kind === "change") {
+        // While it asks for something, Esc says no to that instead.
+        if (e.key === "Escape" && task.status === "running" && (asks || task.kind === "change")) {
           e.preventDefault();
-          stop();
+          if (!e.repeat && !refuse(e.currentTarget)) stop();
           return;
         }
         // Otherwise Esc leaves the box for the words above it (⌘L comes back).
@@ -2567,6 +2607,13 @@ export function TaskView({
                   : need === "needs"
                     ? "Waiting for your review"
                     : task.status.replace("_", " ")}
+          {/* What failed is said where the eye rests, not only where it happened. */}
+          {!running && task.status === "needs_review" && failed && (
+            <span className="tv-failed" title={failed.detail}>
+              {" · "}
+              {failed.words}
+            </span>
+          )}
           {task.status === "running" && runSince(events, task.started) && (
             <>
               {" · "}
@@ -2638,6 +2685,7 @@ export function TaskView({
                 setQuote(offer.text);
                 setOffer(null);
                 window.getSelection()?.removeAllRanges();
+                box.current?.focus({ preventScroll: true });
               }}
             >
               <Quote /> Quote in reply
@@ -2658,6 +2706,7 @@ export function TaskView({
             findFile={findFile}
             agent={task.agent}
             onAnswer={onAnswer}
+            onStop={task.kind === "change" ? stop : undefined}
             onGoOn={canGoOn ? () => void say(GO_ON) : undefined}
             turns={task.turns}
             onForkAt={
@@ -2676,19 +2725,28 @@ export function TaskView({
                 {trials && (
                   <Versions
                     trials={trials}
-                    onPick={(version) => {
-                      choose(task.id, version);
+                    picked={version}
+                    onPick={setVersion}
+                    onOpen={(v) => {
+                      choose(task.id, v);
                       go({ kind: "review", repo, task: task.id });
                     }}
+                    onLine={readFile}
+                    onPoint={(held) => {
+                      const said = `${held.path}:${held.line}, ${Math.round(held.share * 100)}% of the time\n${held.text}`;
+                      setQuote((was) => (was ? `${was}\n${said}` : said));
+                      box.current?.focus();
+                    }}
+                    onKeep={task.worktree ? keepVersion : undefined}
+                    working={running}
                   />
                 )}
                 {!running && task.status === "needs_review" && base && (
                   <Measure
-                    kernels={measured}
+                    {...measured}
                     repo={repo}
                     base={base}
                     title={events.reduce((said, e) => (e.kind === "you" && e.text ? e.text : said), first?.text ?? "")}
-                    again={!!trials?.now}
                   />
                 )}
                 {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} repo={repo} />}
@@ -2755,6 +2813,7 @@ export function TaskView({
                       : undefined
                   }
                   onStop={task.status === "running" && task.kind === "change" ? stop : undefined}
+                  asks={asks}
                   waiting={waiting}
                   onTakeBack={takeWaiting}
                   chips={
@@ -2994,21 +3053,6 @@ export function TaskView({
                     <GitMerge />
                     {armed ? `${commits.length ? "Add" : "Merge"} to ${target ?? "main"}?` : commits.length ? "Add commit" : "Merge"}
                   </Button>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label="Push and open a pull request"
-                    title="Push and open a pull request"
-                    disabled={busy}
-                    onClick={() =>
-                      void act(async () => {
-                        const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode: "pull_request" });
-                        if (r?.pull_request) void backend.openExternal(r.pull_request);
-                      }, "Pushed the branch")
-                    }
-                  >
-                    <GitPullRequest />
-                  </Button>
                 </>
               )}
               {task.pull_request && (
@@ -3017,47 +3061,61 @@ export function TaskView({
                   Pull request
                 </Button>
               )}
+              {(task.status === "needs_review" || (task.kind === "change" && task.branch && !running) || checkout) && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="icon-xs" variant="ghost" aria-label="More for this thread" title="Pull request, fork, its worktree, discard">
+                      <MoreHorizontal />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="wb-menu tv-more">
+              {task.status === "needs_review" && (
+                  <DropdownMenuItem
+                    title="Push and open a pull request"
+                    disabled={busy}
+                    onSelect={() =>
+                      void act(async () => {
+                        const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode: "pull_request" });
+                        if (r?.pull_request) void backend.openExternal(r.pull_request);
+                      }, "Pushed the branch")
+                    }
+                  >
+                    <GitPullRequest />
+                  Push and open a pull request
+                </DropdownMenuItem>
+              )}
               {task.kind === "change" && task.branch && !running && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Fork"
-                  onClick={() => setFork({ repo, parent: task.id })}
+                <DropdownMenuItem
+                  onSelect={() => setFork({ repo, parent: task.id })}
                   title="Start a new task from this change, in a worktree of its own"
                 >
                   <GitFork />
-                </Button>
+                  Fork into a new thread
+                </DropdownMenuItem>
               )}
               {checkout && !own && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Browse its worktree"
-                  onClick={() => go({ kind: "page", repo, page: "", checkout })}
+                <DropdownMenuItem
+                  onSelect={() => go({ kind: "page", repo, page: "", checkout })}
                   title="The files of the task's worktree"
                 >
                   <BookOpen />
-                </Button>
+                  Browse its worktree
+                </DropdownMenuItem>
               )}
               {checkout && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Open in Terminal"
+                <DropdownMenuItem
                   title="Open its worktree in Terminal"
-                  onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}
+                  onSelect={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}
                 >
                   <TerminalSquare />
-                </Button>
+                  Open in Terminal
+                </DropdownMenuItem>
               )}
               {!running && checkout && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Discard"
+                <DropdownMenuItem
                   title="Discard the change and its worktree"
                   disabled={busy}
-                  onClick={() =>
+                  onSelect={() =>
                     void act(async () => {
                       if (task.status === "needs_review") await call(repo, "POST", `${base}/reject`, {});
                       else await call(repo, "DELETE", `${base}/worktree`);
@@ -3066,7 +3124,11 @@ export function TaskView({
                   }
                 >
                   <Trash2 />
-                </Button>
+                  Discard the change
+                </DropdownMenuItem>
+              )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
             </div>,
             tools,

@@ -1,0 +1,618 @@
+/* @fontsource/ibm-plex-sans 6.0.1, SIL OFL 1.1. Bundled for offline use. */
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/fonts/IBMPlexSans-300-normal.woff2") format("woff2");
+  font-weight: 300; /* design: the two measurement readouts use Plex Light */
+  font-style: normal;
+  font-display: block;
+}
+.ade-overview {
+  --page-inset: 32px;
+  --answer-size: 38px;
+  --readout-size: 76px;
+  --duration-size: 32px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.ade-toolbar,
+.ade-page {
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-inline: var(--page-inset);
+}
+.ade-toolbar {
+  display: flex;
+  height: 52px;
+  align-items: center;
+  gap: 24px;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line-soft);
+}
+.ade-toolbar strong,
+.ade-toolbar button,
+.ade-chip {
+  flex: none;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ade-toolbar strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.ade-toolbar strong svg {
+  color: var(--nib);
+}
+.ade-tabs {
+  display: flex;
+  align-self: stretch;
+  gap: 24px;
+}
+.ade-tab-name,
+.ade-tab-short {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ade-tab-short {
+  display: none;
+}
+.ade .ade-tabs button {
+  flex-shrink: 1;
+  border-bottom: 1px solid transparent;
+  font-size: 14px;
+  color: var(--muted-ink);
+}
+.ade .ade-tabs button[aria-pressed="true"] {
+  border-color: var(--nib);
+  color: var(--ink);
+}
+.ade .ade-tabs button:hover {
+  color: var(--ink);
+  background: none;
+}
+.ade-chip {
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.ade-chip:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.ade-toolbar .ade-play {
+  background: var(--primary);
+  border: 1px solid var(--primary-line);
+  border-radius: 6px;
+  color: var(--primary-foreground);
+  padding: 4px 12px;
+}
+.ade-toolbar .ade-play:enabled:hover {
+  background: var(--primary-hover);
+}
+.ade-space {
+  flex: 1;
+}
+.ade-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px 48px;
+  padding-block: 32px 24px;
+}
+.ade-question,
+.ade-pick {
+  overflow-wrap: anywhere;
+  color: var(--muted-ink);
+  font-size: 14px;
+}
+.ade .ade-summary h1 {
+  color: var(--ink);
+  font-size: var(--answer-size);
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.016em;
+  margin: 4px 0;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.ade-summary p {
+  max-width: 88ch;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--ink-2);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.ade-pick {
+  text-align: end;
+}
+.ade .ade-pick strong {
+  display: block;
+  font-size: var(--readout-size);
+  font-weight: 300; /* design: the selected ratio is the one display metric */
+  letter-spacing: -0.04em;
+  line-height: 1;
+  margin-bottom: 12px;
+  color: var(--nib);
+}
+.ade-controls,
+.ade-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.ade-controls {
+  gap: 8px 24px;
+}
+.ade-controls:not(:empty) {
+  margin-bottom: 24px;
+}
+.ade-options {
+  gap: 0;
+}
+.ade-options span {
+  padding-right: 12px;
+}
+.ade-options button {
+  padding: 4px 12px;
+  background: var(--well);
+  min-height: 32px;
+}
+.ade-options button:first-of-type {
+  border-radius: 8px 0 0 8px;
+}
+.ade-options button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.ade-options button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--ink);
+  border-radius: 6px;
+}
+.ade-progress {
+  height: 2px;
+  background: var(--line);
+  margin-block: 12px;
+}
+.ade-progress i {
+  background: var(--nib);
+  display: block;
+  height: 100%;
+}
+.ade-notice {
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+.ade-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-block: 16px 24px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.ade-footer button,
+.ade-drawer button {
+  padding: 4px 8px;
+  border-radius: var(--radius);
+}
+.ade-footer button {
+  background: var(--well);
+  color: var(--ink-2);
+}
+.ade-comparison {
+  margin: 0;
+  padding-bottom: 16px;
+}
+.ade-comparison + .ade-comparison {
+  border-top: 1px solid var(--line-soft);
+  padding-block: 20px 24px;
+}
+.ade-comparison figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.ade .ade-comparison figcaption h2 {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@container (max-width:1200px) {
+  .ade-overview {
+    --page-inset: 24px;
+  }
+  .ade-toolbar,
+  .ade-tabs {
+    gap: 16px;
+  }
+  .ade .ade-tabs button {
+    font-size: 13px;
+  }
+}
+@container (max-width:1100px) {
+  .ade-tab-name {
+    display: none;
+  }
+  .ade-tab-short {
+    display: block;
+  }
+}
+@container (max-width:1050px) {
+  .ade-chip:before {
+    display: none;
+  }
+  .ade-toolbar {
+    gap: 12px;
+  }
+  .ade-overview {
+    --answer-size: 32px;
+    --readout-size: 64px;
+    --duration-size: 28px;
+  }
+  .ade-summary {
+    gap: 20px;
+  }
+}
+@container (max-width:960px) {
+  .ade-chip {
+    display: none;
+  }
+  .ade-overview {
+    --page-inset: 16px;
+  }
+}
+@container (max-width:720px) {
+  .ade-overview {
+    --answer-size: 28px;
+    --readout-size: 48px;
+  }
+  .ade-summary {
+    align-items: start;
+    gap: 12px;
+  }
+  .ade-toolbar strong svg {
+    display: none;
+  }
+  .ade-tabs {
+    gap: 8px;
+  }
+  .ade-pick {
+    max-width: 156px;
+  }
+}
+@container (max-width:560px) {
+  .ade-summary {
+    grid-template-columns: 1fr;
+  }
+  .ade-pick {
+    text-align: start;
+    max-width: none;
+  }
+}
+
+/* Versions: the tree of what was tried, beside the board. */
+.ade-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ade-overview[data-rail="true"] .ade-body {
+  grid-template-columns: 232px minmax(0, 1fr);
+}
+.ade-overview[data-rail="true"] .ade-toolbar {
+  max-width: none;
+}
+.ade-overview[data-rail="true"] .ade-page {
+  container: board / inline-size;
+  width: 100%;
+}
+.ade-rail {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: calc(100dvh - 36px);
+  overflow-y: auto;
+  border-inline-end: 1px solid var(--line-soft);
+  padding: 24px 12px 24px 16px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.ade-versions h2 {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-ink);
+  margin: 0 0 8px 8px;
+}
+.ade-versions ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.ade-root {
+  display: grid;
+  padding-block: 16px 4px;
+  color: var(--ink);
+}
+.ade-versions li.ade-root:first-child {
+  padding-top: 0;
+}
+.ade-root small,
+.ade-versions button small {
+  color: var(--muted-ink);
+  overflow-wrap: anywhere;
+}
+.ade-root small {
+  font-family: var(--font-mono);
+}
+.ade .ade-versions button {
+  width: 100%;
+  display: grid;
+  gap: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--ink-2);
+}
+.ade .ade-versions button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+.ade-version-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ade-version-head b {
+  flex: none;
+  white-space: nowrap;
+}
+.ade-version-name {
+  overflow-wrap: anywhere;
+}
+.ade-versions button[aria-pressed="true"] .ade-version-name {
+  color: var(--ink);
+}
+.ade-version-verdict {
+  color: var(--muted-ink);
+}
+.ade .ade-versions [data-status="faster"] b {
+  color: var(--ok);
+}
+.ade .ade-versions [data-status="slower"] b {
+  color: var(--danger);
+}
+.ade .ade-versions [data-status="mixed"] b {
+  color: var(--warn);
+}
+
+/* Where it is held up: one column per level, data flowing left to right. */
+.ade-path {
+  display: grid;
+  column-gap: 32px;
+  row-gap: 12px;
+  align-items: start;
+}
+.ade-path > header {
+  position: relative;
+  display: grid;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.ade-path > header small {
+  color: var(--muted-ink);
+}
+.ade-path > header + header:before {
+  content: "→";
+  position: absolute;
+  left: -24px;
+  top: 0;
+  color: var(--faint);
+}
+.ade-path-row {
+  display: contents;
+}
+.ade-path-name {
+  color: var(--muted-ink);
+  overflow-wrap: anywhere;
+}
+.ade-path-row[data-candidate="true"] .ade-path-name {
+  color: var(--nib);
+}
+.ade-path-cell {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 4px;
+}
+.ade-path-cell b {
+  font-size: 16px;
+}
+.ade-path-cell em {
+  font-style: normal;
+  color: var(--warn);
+}
+.ade-path-cell > small {
+  grid-column: 1 / -1;
+  color: var(--muted-ink);
+}
+.ade-path-meter {
+  grid-column: 1 / -1;
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--plate);
+}
+.ade-path-meter i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: var(--ink-2);
+}
+.ade-path-meter i[data-range="true"] {
+  opacity: 0.45;
+}
+.ade-path-row[data-candidate="true"] .ade-path-meter i {
+  background: var(--nib);
+}
+
+/* What changed in the code: the measured text of both versions. */
+.ade-code {
+  font: 13px/20px var(--font-mono);
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+  padding-block: 8px;
+  overflow-x: auto;
+}
+.ade-code-row,
+.ade-code-gap {
+  display: grid;
+  grid-template-columns: 4ch 4ch 2ch minmax(0, 1fr) auto;
+  column-gap: 8px;
+}
+.ade-code-row > span:not(.ade-code-tags),
+.ade-code-gap {
+  color: var(--faint);
+  text-align: end;
+  user-select: none;
+}
+.ade-code-gap span {
+  grid-column: 1 / 3;
+}
+.ade-code-row code {
+  white-space: pre;
+  color: var(--ink-2);
+}
+.ade-code-row[data-kind="add"] {
+  background: var(--add-bg);
+}
+.ade-code-row[data-kind="del"] {
+  background: var(--del-bg);
+}
+.ade-code-row[data-kind="add"] > span:nth-child(3) {
+  color: var(--add-fg);
+}
+.ade-code-row[data-kind="del"] > span:nth-child(3) {
+  color: var(--del-fg);
+}
+.ade-code-row[data-kind="add"] code {
+  color: var(--ink);
+}
+.ade-code-tags {
+  color: var(--muted-ink);
+  font-family: var(--font-sans);
+  padding-inline-end: 8px;
+}
+.ade-code-note {
+  color: var(--muted-ink);
+}
+
+/* With the versions beside it, the page is narrower than the window. */
+@container board (max-width: 1000px) {
+  .ade-summary {
+    --answer-size: 32px;
+    --readout-size: 64px;
+  }
+}
+@container board (max-width: 760px) {
+  .ade-summary {
+    --answer-size: 28px;
+    --readout-size: 48px;
+    gap: 12px 24px;
+  }
+}
+.ade .ade-code-no {
+  display: block;
+  padding: 0;
+  color: var(--faint);
+  text-align: end;
+  font: inherit;
+  border-radius: 0;
+}
+.ade .ade-code-no:enabled:hover {
+  color: var(--nib);
+  background: none;
+}
+.ade-code-row[data-asking="true"] {
+  outline: 1px solid var(--nib);
+  outline-offset: -1px;
+}
+.ade-code-ask {
+  display: grid;
+  gap: 8px;
+  padding: 8px 8px 12px calc(10ch + 24px);
+  background: var(--well);
+  font-family: var(--font-sans);
+}
+.ade-code-ask textarea {
+  width: 100%;
+  resize: vertical;
+  font: 14px/20px var(--font-sans);
+  color: var(--ink);
+  background: var(--sheet);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+.ade-code-ask textarea:focus {
+  outline: none;
+  border-color: var(--nib);
+}
+.ade-code-ask > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ade-code-ask small {
+  color: var(--muted-ink);
+}
+.ade .ade-code-ask button {
+  background: var(--primary);
+  border: 1px solid var(--primary-line);
+  border-radius: 6px;
+  color: var(--primary-foreground);
+  padding: 2px 12px;
+}
+.ade .ade-code-ask button:disabled {
+  opacity: 0.5;
+}
+.ade-path-line {
+  color: var(--nib) !important;
+}
+.ade-path > header[data-lit="true"] {
+  border-bottom-color: var(--nib);
+}
+.ade-path > header[data-lit="true"] strong {
+  color: var(--nib);
+}
+.ade-code-row[data-lit="true"] {
+  outline: 1px solid var(--nib);
+  outline-offset: -1px;
+}
+.ade-code-tags > span {
+  cursor: default;
+}
+.ade-code-tags > span:hover {
+  color: var(--nib);
+}

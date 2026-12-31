@@ -53,7 +53,6 @@ from typing import (
     Dict,
     Iterator,
     List,
-    Mapping,
     Optional,
     Sequence,
     Set,
@@ -61,17 +60,8 @@ from typing import (
 )
 
 from ..control import home
-from . import (
-    agent_measuring,
-    comments,
-    context,
-    letters,
-    pictures,
-    previews,
-    sharing,
-    travel,
-    workspace,
-)
+from ..tune import loop as tuning
+from . import comments, context, letters, pictures, previews, sharing, travel, workspace
 from .agents import (
     NEW_SESSION,
     STOPPED,
@@ -105,7 +95,6 @@ from .events import (
 )
 from .hunks import all_hunks, parse_patch, patch_for
 from .live_input import talk_in
-from .measuring import as_it_is
 from .model import Annotation, AnnotationError, AnnotationStore, utc_now
 from .places import Place, PlaceError, branch_worktree, resolve
 from .prompt import (
@@ -1494,9 +1483,10 @@ def _run_agent(
 
 def _measuring(
     agent: Agent, emit: Optional[OnEvent], kwargs: Dict[str, Any]
-) -> ContextManager[None]:
+) -> ContextManager[Any]:
     """While an agent works on a change on the person's own machine, it can
-    measure the kernels there: it is told how, and what it asks for is run."""
+    have kernels measured there: it is told how where there are some, and what
+    it asks is answered."""
 
     if (
         not isinstance(emit, _Emitter)
@@ -1506,28 +1496,8 @@ def _measuring(
         or getattr(agent, "runs_app", False)
     ):
         return nullcontext()
-    told = agent_measuring.tool(kwargs["cwd"])
-    if not told:
-        return nullcontext()
-    kwargs["system"] += told
-    return agent_measuring.listening(emit.tasks, emit.task_id, kwargs["cwd"])
-
-
-def _trials_left(
-    tasks: TaskStore, task_id: str, diff: Mapping[str, Any], change: Path
-) -> Dict[str, Any]:
-    """The versions of a task as its turn ends: which the change holds now."""
-
-    trials = tasks.get(task_id).trials
-    if not trials:
-        return {}
-    pulled = set((diff.get("pulled") or {}).get("paths") or [])
-    files = parse_patch(read_patch(change)) if diff else []
-    left = [
-        {**hunk.to_json(), "lines": [shown(line) for line in hunk.lines]}
-        for hunk in all_hunks([one for one in files if one.path not in pulled])
-    ]
-    return {"trials": as_it_is(trials, left)}
+    kwargs["system"] += tuning.hint(kwargs["cwd"])
+    return tuning.Listener(emit.tasks, emit.task_id, kwargs["cwd"])
 
 
 def own_system(agent: Agent) -> str:
@@ -1921,6 +1891,10 @@ def run_task(
         subagents=[],
     )
     run_dir = tasks.run_dir(task.id)
+    if not shared:
+        from . import titles
+
+        titles.name_later(repo, task.id, state)
     edit = task.kind == "change"
     # A local change keeps its worktree, branch and agent session for review,
     # follow-ups and the person's own look; a hosted one only its diff.
@@ -2264,7 +2238,6 @@ def run_task(
             # No change to review. An answered request makes its worktree anew
             # if a follow-up needs one (``start_follow_up``).
             cleared = {**_clear_away(repo, tasks, task.id, worktree), "turns": []}
-        cleared.update(_trials_left(tasks, task.id, diff, run_dir / "diff.patch"))
         return tasks.update(
             task.id,
             status=status,
@@ -2813,8 +2786,6 @@ def follow_up(
         if not diff and not run.error and _only_asked(store, task):
             cleared = _clear_away(repo, tasks, task.id, worktree)
             turns = []
-        # Another turn may have left another version.
-        cleared.update(_trials_left(tasks, task.id, diff, patch_path))
         return tasks.update(
             task.id,
             **cleared,

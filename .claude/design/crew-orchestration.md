@@ -1,5 +1,7 @@
 # Crews: several agents on one goal
 
+> **Status, 2026-12-31:** On main since #1271; offered in the app only behind the `crew` experiment since #1289.
+
 Status: built 2026-12-22, on the desktop branch. Code:
 `codenib/annotations/crew_plan.py` (the split), `crew.py` (running it),
 `codenib/web/crews.py` (routes), `desktop/app/src/components/app/CrewView.tsx`.

@@ -851,3 +851,26 @@
     animation-delay: 0.15s;
   }
 }
+
+/* ---------- what the strokes are, said beside them ---------- */
+.rp-legend {
+  position: absolute;
+  right: 0;
+  bottom: 8px;
+  left: 0;
+  margin: 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+  line-height: 18px;
+  pointer-events: none;
+}
+
+.bh-legend {
+  margin: 6px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+
+.rp-legend-new {
+  color: var(--nib);
+}

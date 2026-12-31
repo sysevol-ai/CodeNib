@@ -1,0 +1,940 @@
+.dp:has(> .ade) {
+  padding: 0;
+  container-type: inline-size;
+}
+.ade {
+  color: var(--ink-2);
+  background: var(--sheet);
+  font-size: 13px;
+  line-height: 20px;
+  height: calc(100dvh - 36px);
+  min-height: 440px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  container-type: inline-size;
+  container-name: board;
+}
+.ade * {
+  min-width: 0;
+}
+.ade :is(h1, h2, h3, h4) {
+  color: var(--ink);
+  font-weight: 500;
+}
+.ade h2 {
+  font-size: 16px;
+}
+.ade svg.lucide {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.ade button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.ade button:enabled:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.ade :is(button, select, [tabindex]):focus-visible {
+  outline: 1px solid var(--nib) !important;
+  outline-offset: -1px !important;
+}
+.ade-tip {
+  position: fixed;
+  z-index: 10;
+  pointer-events: none;
+  background: var(--raised);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 8px 12px;
+  width: min(336px, 90vw);
+  font: 13px/20px var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.ade-tip {
+  white-space: pre-line;
+}
+.ade :is(b, strong) {
+  font-weight: 500;
+  color: var(--ink);
+}
+.ade :is(small, button) {
+  font-size: 13px;
+  line-height: 20px;
+}
+.ade-drawer {
+  background: var(--raised);
+  color: var(--ink-2);
+  border-inline-start: 1px solid var(--line-strong);
+  margin: 0 0 0 auto;
+  width: min(100%, 500px);
+  max-height: none;
+  height: 100%;
+  padding: 24px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.ade-drawer::backdrop {
+  background: transparent;
+}
+.ade-drawer > button:first-child {
+  float: right;
+}
+.ade-drawer :is(p, h2, table, pre, .ade-excerpt) {
+  margin: 8px 0 16px;
+}
+.ade-drawer summary {
+  padding-block: 8px;
+  cursor: pointer;
+  border-top: 1px solid var(--line);
+}
+.ade-drawer pre {
+  white-space: pre-wrap;
+}
+.ade-drawer .ade-record {
+  display: block;
+  width: 100%;
+}
+.ade-drawer button[aria-pressed="true"] {
+  color: var(--nib);
+}
+.ade-drawer table {
+  width: 100%;
+  text-align: right;
+}
+.ade-drawer :is(td, th) {
+  border-bottom: 1px solid var(--line);
+  font: 13px/28px var(--font-mono);
+}
+.ade-drawer :is(td, th):first-child {
+  text-align: left;
+}
+.ade-excerpt {
+  overflow-x: auto;
+}
+.ade-excerpt button {
+  white-space: pre;
+  display: flex;
+  width: max-content;
+  padding: 0;
+}
+.ade-excerpt span {
+  display: block;
+  width: 36px;
+  color: var(--muted-ink);
+}
+/* The entire strip is one control, with a single zero line. */
+.ade-sweep {
+  position: relative;
+  padding-left: 48px;
+  height: 176px;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.ade-brackets,
+.ade-bars {
+  display: grid;
+  position: relative;
+}
+.ade-brackets {
+  position: absolute;
+  inset: 0 0 28px 48px;
+}
+.ade-brackets div {
+  padding: 4px 12px;
+  white-space: nowrap;
+}
+.ade-brackets div[data-fit="true"] {
+  background: var(--well);
+  border-radius: 8px;
+}
+.ade-parity {
+  position: absolute;
+  left: 0;
+  transform: translateY(-50%);
+}
+.ade-bars button {
+  height: 176px;
+  position: relative;
+  justify-content: center;
+  align-items: end;
+}
+.ade .ade-bars button:hover {
+  background: none;
+}
+.ade-bars button i {
+  position: absolute;
+  height: 1px;
+  width: 100%;
+  background: var(--faint);
+}
+.ade-bars button b {
+  position: absolute;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--muted-ink);
+}
+.ade-bars button b[data-open="true"] {
+  opacity: 0.45;
+}
+.ade-bars button em {
+  position: absolute;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--ink-2);
+  background: var(--ink-2);
+}
+.ade-bars button em[data-open="true"] {
+  background: var(--sheet);
+  border-color: var(--muted-ink);
+}
+.ade-bars button[aria-pressed="true"] {
+  color: var(--nib);
+}
+.ade-bars button[aria-pressed="true"] b {
+  background: var(--nib);
+  opacity: 1;
+}
+.ade-bars button[aria-pressed="true"] em {
+  width: 12px;
+  height: 12px;
+  border-color: var(--nib);
+  outline: 6px solid var(--nib-soft);
+}
+.ade-bars button[aria-pressed="true"] em[data-open="false"] {
+  background: var(--nib);
+}
+.ade-bars button:hover:after,
+.ade-hits button:hover:after {
+  content: "";
+  position: absolute;
+  inset: 28px 50% 28px auto;
+  border-left: 1px dotted var(--ink-2);
+}
+.ade-bars:has(button:hover):before {
+  position: absolute;
+  content: "";
+  width: 100%;
+  height: 1px;
+  top: var(--cross);
+  background: var(--faint);
+  pointer-events: none;
+  z-index: 1;
+}
+/* One shared physical path. Each row owns the fills over its two rails. */
+.ade-comparison figcaption > span:has(> .ade-key) {
+  display: contents;
+}
+.ade-key,
+.ade-key span {
+  display: flex;
+  align-items: center;
+}
+.ade-key {
+  margin-left: auto;
+  gap: 16px;
+  align-self: center;
+}
+.ade-key span {
+  gap: 8px;
+}
+.ade-key i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--nib);
+}
+.ade-key span:nth-child(2) i {
+  background: transparent;
+  border: 1px solid var(--nib);
+}
+.ade-key span:last-child i {
+  background: var(--sheet);
+  border: 3px solid var(--nib);
+}
+.ade-lanes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 76px 68px;
+  align-items: center;
+  row-gap: 36px;
+  padding: 8px 0 12px;
+  font-size: 13px;
+  --series: var(--muted-ink);
+}
+.ade [data-candidate="true"] {
+  --series: var(--nib);
+}
+.ade-cache,
+.ade-dram {
+  grid-row: 1 / 3;
+  align-self: stretch;
+  background: var(--raised);
+  padding: 12px 0 0;
+  color: var(--ink);
+  text-align: center;
+  font-weight: 500;
+  border-radius: 12px;
+  line-height: 16px;
+}
+.ade-cache {
+  grid-column: 2;
+}
+.ade-dram {
+  grid-column: 4;
+}
+.ade-cache small,
+.ade-dram small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted-ink);
+  line-height: 16px;
+}
+.ade-cache-row,
+.ade-io {
+  position: relative;
+  color: var(--ink-2);
+  text-align: center;
+}
+.ade-cache-row {
+  grid-column: 2;
+  top: 12px;
+}
+.ade-meter {
+  height: 6px;
+  background: var(--desk);
+  border-radius: 4px;
+}
+.ade-meter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--series);
+}
+.ade-cache-row .ade-meter {
+  position: relative;
+  margin: 0 12px 4px;
+}
+.ade-cache-row[data-exceeds="true"] .ade-meter:after {
+  position: absolute;
+  content: "";
+  inset: -4px 0 -4px auto;
+  border-right: 1px solid var(--ink);
+}
+.ade-cache-row b,
+.ade-io b {
+  font-weight: 400;
+  color: var(--ink-2);
+  line-height: 16px;
+}
+.ade-cache-row[data-exceeds="true"] b {
+  color: var(--ink);
+}
+.ade-io {
+  display: grid;
+  align-items: center;
+  grid-template-rows: 20px 16px 20px;
+  grid-column: 3;
+}
+.ade-io small {
+  color: var(--muted-ink);
+}
+.ade-flow {
+  background: var(--series);
+  opacity: 0.5;
+}
+.ade-lane {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ade-runtime {
+  flex: 0 0 136px;
+  align-self: flex-start;
+  padding-top: 8px;
+}
+.ade-runtime strong,
+.ade-runtime b {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.ade-runtime strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ade-runtime b {
+  font-size: var(--duration-size);
+  font-weight: 300; /* design: pair the times with the selected ratio in Plex Light */
+  letter-spacing: -0.02em;
+  line-height: 40px;
+  margin: 4px 0;
+}
+.ade-runtime small {
+  color: var(--muted-ink);
+  font-size: 15px;
+  font-weight: 400;
+}
+.ade-runtime .ade-meter {
+  height: 3px;
+  background: var(--plate);
+}
+.ade-launches {
+  flex: 0 0 132px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-ink);
+}
+.ade-launches > span {
+  background: var(--well);
+  border-radius: 8px;
+  line-height: 40px;
+  padding-inline: 10px;
+  color: var(--ink-2);
+}
+.ade-launches > div {
+  flex: 1;
+  position: relative;
+  text-align: center;
+}
+.ade-launches > div span {
+  position: absolute;
+  inset: auto 50% 12px auto;
+  transform: translateX(50%);
+  white-space: nowrap;
+}
+.ade-launches > div .ade-coop {
+  top: 12px;
+  bottom: auto;
+}
+.ade-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  position: relative;
+  height: 1px;
+  background: var(--series);
+}
+.ade-arrow:after {
+  content: "";
+  position: absolute;
+  right: 0;
+  width: 6px;
+  height: 6px;
+  border-top: 1px solid var(--series);
+  border-right: 1px solid var(--series);
+  transform: rotate(45deg);
+}
+.ade-arrow i {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--series);
+}
+.ade-outlet {
+  flex: 1;
+  min-width: 28px;
+  padding-right: 8px;
+  opacity: 0.65;
+}
+.ade-device {
+  flex: 100 1 100%;
+  display: flex;
+  gap: 8px;
+}
+.ade-device[data-single="true"] {
+  max-width: 456px;
+}
+.ade-device[data-single="true"] .ade-launch {
+  padding-block: 12px 16px;
+}
+.ade-launch {
+  border-radius: 12px;
+  background: var(--well);
+  padding-block: 8px 12px;
+  flex-basis: 0;
+  overflow-wrap: anywhere;
+}
+.ade-launch header {
+  color: var(--muted-ink);
+  padding-inline: 12px;
+  margin-bottom: 4px;
+}
+.ade-stages {
+  display: flex;
+}
+.ade-stage {
+  flex: 1;
+  padding: 0 12px;
+  position: relative;
+  container-type: inline-size;
+}
+.ade-stage + .ade-stage {
+  border-inline-start: 1px dashed var(--series);
+}
+.ade-stage em {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 8px;
+  color: var(--series);
+  font-style: normal;
+  white-space: nowrap;
+}
+.ade-stage em:before {
+  content: "";
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  background: var(--series);
+  transform: rotate(45deg);
+  left: -12px;
+  top: 7px;
+}
+.ade-stage strong,
+.ade-stage small,
+.ade-stage > span {
+  display: block;
+  line-height: 18px;
+}
+.ade-stage small {
+  color: var(--muted-ink);
+}
+.ade-residency {
+  display: block;
+  color: var(--series);
+  margin: 8px 0;
+  width: 100%;
+  max-width: 224px;
+}
+.ade-lane[data-candidate="true"]
+  :is(.ade-runtime strong, .ade-launches > div, .ade-launch header [data-changed="true"], .ade-stage small[data-unbalanced="true"]) {
+  color: var(--nib);
+}
+.ade-lane[data-candidate="true"] .ade-launch {
+  position: relative;
+  background: transparent;
+}
+.ade-lane[data-candidate="true"] .ade-launch:before,
+.ade-lane[data-candidate="true"] .ade-launch:after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  border-radius: inherit;
+  pointer-events: none;
+}
+.ade-lane[data-candidate="true"] .ade-launch:before {
+  background: var(--nib);
+  opacity: 0.04;
+}
+.ade-lane[data-candidate="true"] .ade-launch:after {
+  border: 1px solid var(--nib);
+  opacity: 0.32;
+}
+.ade-device[data-single="true"] .ade-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 0.9fr);
+  column-gap: 20px;
+  align-items: center;
+}
+.ade-device[data-single="true"] .ade-residency {
+  grid-row: 1 / 4;
+  grid-column: 1;
+  margin-block: 4px;
+}
+.ade-device[data-single="true"] .ade-stage strong {
+  align-self: end;
+}
+.ade-device[data-single="true"] .ade-stage small {
+  align-self: start;
+}
+/* Keep the grid and captions aligned even when neither label fits. */
+.ade-fit {
+  display: block;
+  white-space: nowrap;
+  height: 1lh;
+}
+/* Supporting evidence shares a baseline. No separate panels. */
+.ade-evidence {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--line-soft);
+  gap: 40px;
+  padding: 20px 0 24px;
+}
+.ade-evidence figure.ade-comparison {
+  border: 0;
+  padding: 0;
+  container-type: inline-size;
+}
+.ade-evidence .ade-comparison figcaption {
+  display: block;
+  margin-bottom: 16px;
+  line-height: 18px;
+  min-height: 48px;
+}
+.ade .ade-evidence figcaption h2 {
+  font-size: 16px;
+  line-height: 24px;
+  margin-bottom: 4px;
+}
+.ade-stat {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  font-size: 13px;
+  line-height: 18px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+  --series: var(--muted-ink);
+}
+.ade-stat + .ade-stat {
+  margin-top: 12px;
+}
+.ade-stat :is(small, b) {
+  line-height: 18px;
+}
+.ade-stat small {
+  color: var(--muted-ink);
+}
+.ade-stat:has(small) b,
+.ade-stat[data-candidate="true"] > b {
+  color: var(--nib);
+}
+.ade-difference {
+  position: relative;
+  width: 84px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--plate);
+  align-self: center;
+}
+.ade-difference i {
+  position: absolute;
+  height: 100%;
+  border-radius: 2px;
+  min-width: 2px;
+  background: var(--nib);
+}
+.ade-difference:after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  height: 10px;
+  border-left: 1px solid var(--faint);
+}
+.ade-water,
+.ade-range {
+  grid-column: 1/-1;
+  position: relative;
+  height: 8px;
+  margin: 2px 0 4px;
+}
+.ade-water i {
+  height: 14px;
+  position: absolute;
+  top: -3px;
+  border-left: 1px solid var(--line-strong);
+}
+.ade-water b,
+.ade-range i,
+.ade-range b {
+  position: absolute;
+  background: var(--series);
+  height: 100%;
+  border-radius: 4px;
+}
+.ade-stat[data-faded="true"] .ade-water b {
+  opacity: 0.5;
+}
+.ade-range {
+  height: 6px;
+  margin: 4px 0;
+  background: var(--line-soft);
+  border-radius: 4px;
+}
+.ade-range i {
+  opacity: 0.5;
+}
+.ade-range b {
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -3px);
+  outline: 2px solid var(--sheet);
+  border-radius: 50%;
+}
+.ade-other,
+.ade-offscale {
+  display: block;
+  margin-top: 20px;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.ade-band {
+  position: relative;
+  height: 128px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 32px;
+}
+.ade-band svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ade-rated {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ade-rated text {
+  paint-order: stroke;
+  stroke: var(--sheet);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  fill: var(--muted-ink);
+  font-size: 13px;
+}
+.ade-hits {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+.ade-hits button {
+  flex: 1;
+  position: relative;
+}
+.ade .ade-hits button:enabled:hover {
+  background: transparent;
+}
+.ade-hits button:hover:after {
+  inset-block: 0;
+}
+.ade-axis {
+  position: absolute;
+  inset: 100% 0 auto 0;
+  line-height: 16px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+.ade-axis span {
+  position: absolute;
+  top: 4px;
+}
+.ade-axis span[data-selected="true"] {
+  color: var(--nib);
+}
+.ade-band-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted-ink);
+}
+.ade-band-meta span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ade-band-meta i {
+  width: 16px;
+  border-top: 2px solid var(--ink-2);
+}
+.ade-band-meta span:nth-child(2) i {
+  border-color: var(--nib);
+}
+.ade-band-meta .ade-copy i {
+  border-top: 2px dotted var(--faint);
+}
+.ade-band-meta strong {
+  font-weight: 400;
+}
+@container (max-width:400px) {
+  .ade-band-meta:has(.ade-copy) strong {
+    display: none;
+  }
+}
+@container (max-width:320px) {
+  .ade-band-meta strong {
+    display: none;
+  }
+}
+@container board (max-width:1200px) {
+  .ade-lanes {
+    grid-template-columns: minmax(0, 1fr) 88px 72px 64px;
+  }
+  .ade-runtime {
+    flex-basis: 112px;
+  }
+  .ade-lane {
+    gap: 8px;
+  }
+  .ade-launches {
+    flex-basis: 124px;
+  }
+  .ade-launch header,
+  .ade-stage {
+    padding-inline: 8px;
+  }
+  .ade-evidence {
+    gap: 24px;
+  }
+  .ade-key {
+    gap: 12px;
+  }
+  .ade-key span {
+    gap: 4px;
+  }
+}
+@container board (max-width:1060px) {
+  .ade-runtime {
+    flex-basis: 104px;
+  }
+  .ade-launches {
+    flex-basis: 114px;
+  }
+  .ade-launches > span {
+    padding-inline: 4px;
+  }
+  .ade-residency {
+    margin-block: 8px;
+  }
+  .ade-lanes {
+    grid-template-columns: minmax(0, 1fr) 84px 68px 64px;
+  }
+  .ade-device {
+    gap: 4px;
+  }
+  .ade-device:has(.ade-launch:nth-child(4)) .ade-stage {
+    padding-inline: 4px;
+  }
+  .ade-cache-row b {
+    font-size: 13px;
+  }
+  .ade-evidence {
+    gap: 20px;
+  }
+}
+@container board (max-width:950px) {
+  .ade-lane {
+    display: grid;
+    grid-template-columns: 132px 1fr 24px;
+    gap: 8px 12px;
+  }
+  .ade-runtime {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .ade-launches {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .ade-device {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+  .ade-outlet {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
+  .ade-lanes {
+    row-gap: 40px;
+    padding-bottom: 24px;
+  }
+  .ade-key {
+    margin-left: 0;
+  }
+  .ade-evidence {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ade-evidence figure:last-child:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}
+@container board (max-width:820px) {
+  .ade-lane {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .ade-device {
+    min-width: 100%;
+  }
+  .ade-outlet {
+    display: none;
+  }
+  .ade-device[data-single="true"] .ade-stage {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ade-lanes {
+    grid-template-columns: minmax(0, 1fr) 84px 64px 60px;
+    column-gap: 4px;
+  }
+  .ade-device:has(.ade-launch:nth-child(4)) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .ade-lane:has(.ade-launch:nth-child(4)) .ade-launch header {
+    padding-inline: 4px;
+  }
+}
+@container board (max-width:620px) {
+  .ade-evidence {
+    display: flex;
+    flex-direction: column;
+  }
+  .ade-lanes {
+    grid-template-columns: minmax(0, 1fr) 68px 1fr 60px;
+  }
+  .ade-lane {
+    grid-column: 1/-1;
+  }
+  .ade-cache,
+  .ade-dram,
+  .ade-cache-row,
+  .ade-io {
+    grid-row: auto !important;
+  }
+  .ade-cache-row,
+  .ade-io {
+    top: 0;
+  }
+  .ade-cache {
+    grid-row: 1 !important;
+  }
+  .ade-dram {
+    grid-row: 1 !important;
+  }
+  .ade-device,
+  .ade-stages {
+    flex-wrap: wrap;
+  }
+  .ade-launch,
+  .ade-stage {
+    flex-basis: 116px;
+  }
+  .ade-stage em {
+    position: static;
+  }
+  .ade-stage em:before {
+    display: none;
+  }
+  .ade-brackets div {
+    padding-inline: 4px;
+    white-space: normal;
+  }
+  .ade-bars button:not([aria-pressed="true"]) span {
+    display: none;
+  }
+}

@@ -2,7 +2,23 @@
 // long that takes or which cache answers: only a measurement can tell.
 
 import { numbered } from "./lineComments";
-import type { Move } from "./trials";
+
+/** Where a line's data goes: how many stops from the unit that computes. */
+export interface Move {
+  way: "in" | "out";
+  to: number;
+  /** The stop it is certain to reach; how far past it, up to `to`, only the
+   *  chip's counters could tell. `to` when absent, 0 where it may stay in a register. */
+  sure?: number;
+  /** Not followed: it may go anywhere, or nowhere. */
+  lost?: boolean;
+  what: string;
+  /** All of it in words, where the source alone was read. */
+  said?: string;
+  /** It goes there for what was there before: the line that had it first, and
+   *  whether the change made it so. */
+  again?: { at: string; new: boolean };
+}
 
 /** One read or write of a line. */
 export interface Traffic {
