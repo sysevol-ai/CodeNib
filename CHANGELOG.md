@@ -251,6 +251,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- A repository with a Swift or Lua file in it opens again the second time. The
+  symbol graph, which has neither, failed for its other languages too.
 - Two files the service read at the same moment could leave one of them without
   its functions, so that a change in it did not say what it reaches.
 - The model menu in the Mac app asks the agent for its models again when the list

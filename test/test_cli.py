@@ -2634,3 +2634,21 @@ def test_wiki_graph_preset_also_opens_before_the_graph(
     assert "symbol_graph" not in requested[0]
     assert "symbol_graph" in captured["reindex_argv"]
     assert captured["reindex_now"] is True
+
+
+@pytest.mark.parametrize("built", [False, True])
+def test_wiki_graph_preset_opens_where_no_language_has_a_graph(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    built: bool,
+) -> None:
+    # Every open after the first builds the graph before the Wiki starts.
+    monkeypatch.setattr(cli, "_graph_is_built", lambda _repo: built)
+    result, captured, requested = _wiki_with_failed_views(
+        tmp_path, monkeypatch, [], ["--preset", "graph", "--language", "swift"]
+    )
+    assert result == 0
+    assert requested == [["bm25"]]
+    assert "symbol_graph" not in captured["reindex_argv"]
+    assert "No symbol graph (Map and Impact) for: swift" in capsys.readouterr().out

@@ -2111,6 +2111,8 @@ def _run_wiki(args: argparse.Namespace) -> int:
     except ValueError as exc:
         raise CLIError(str(exc)) from exc
 
+    from .languages import normalize_graph_language
+
     repo_path = resolve_repo_path(args.repo)
     _prepare_state_folder(repo_path)
     resolved_selection = _resolve_repository_source_selection(repo_path, args)
@@ -2140,6 +2142,14 @@ def _run_wiki(args: argparse.Namespace) -> int:
             "No source code found yet: the Wiki opens on the repository's "
             "docs. Code you add later is indexed when the Wiki restarts."
         )
+    elif (
+        args.preset == "graph"
+        and not _split_values(args.view)
+        and "symbol_graph" in views
+        and not any(normalize_graph_language(language) for language in languages)
+    ):
+        views.remove("symbol_graph")
+        print("No symbol graph (Map and Impact) for: " + ", ".join(languages))
     # Views the auto preset chose on its own are extras: if one cannot be
     # built here, the Wiki still opens without it. The Wiki's Map and Impact
     # read the symbol graph, so it is built by default when the graph extra
