@@ -270,8 +270,9 @@ sometimes with 10,000.* The conversation then ends in a sheet that fills as the 
   the least it could take: moving its data once, with nothing computed.
 - **Experiments.** The agent can time the kernel with something left out, for
   example its arithmetic, to see what the reads take alone. Such a run answers
-  wrong and is no version. It stands above the lines, with the share of the time
-  that is left.
+  wrong and is no version. Pick the version it was made from to see it, with the
+  share of the time that is left. That is not the least the kernel could take:
+  the reads themselves can often be done in a quicker way.
 - **Each version.** The agent tries one idea at a time. A bar on the same scale
   shows what each one takes, with the share it saves. A version whose answer
   is off is marked wrong and not timed.

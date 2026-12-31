@@ -826,8 +826,17 @@ window, and quicker than a terminal with a profiler. Delta has nothing for it.
   experiment that tells the two apart, because its answer is wrong. Now `probe`
   times such a kernel beside the code before and puts the code back, the guide
   asks for it before the first idea, and the sheet says "does not wait for
-  memory", not "computes all of the time". Whether an agent in the window finds
-  the 18% with it is not shown yet.
+  memory", not "computes all of the time".
+- **With `probe` the reason was right and the result was not (2026-12-31).** One
+  more run in the window, nothing clicked, to the agent's own end after 5 min
+  3 s. It ran the experiment first, said that 89% of the time is reading, and
+  tried another way to read, which brought nothing. It kept better arithmetic
+  and saved 5%. Then it took the time of the reads alone, 0.76 ms, for the least
+  the kernel could take, and stopped. It is not: the terminal's version reads
+  four neighbours at a time and takes 0.71 ms, where the plain reads alone took
+  0.82 ms beside it. Our words had said what is left "no better arithmetic can
+  save" and not that it is no floor. They do now. Not tried again since, so an
+  agent in the window has not found the 18%.
 - **Not shown.** That the window is the quicker way on a GPU. Nothing here was
   timed against Nsight: on the server at hand another person's work holds the
   only GPU. On a Mac the lines stay unknown.

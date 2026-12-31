@@ -317,7 +317,9 @@ class Tune:
                 leave(root, one["path"], was.read_bytes() if was.is_file() else None)
         return (
             f"{ms:.4g} ms: that is {share:.0%} of the time of {_called(of)}, so no "
-            f"better way to do what was left out saves more than the rest. {again}"
+            "better way to do what was left out saves more than the rest. It is no "
+            "least time: what is still there can be done in another way too, and "
+            f"take less. {again}"
         )
 
     def _measure(

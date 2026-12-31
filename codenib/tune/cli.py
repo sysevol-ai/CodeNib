@@ -61,7 +61,8 @@ The person watches each step in the app, and picks the version to keep.
    and puts the kernel back. Do this before the first idea, unless waiting for
    memory explains most of the time: leave the arithmetic out and keep the
    reads (add up what is read, so that none is dropped). What is left is what
-   no better arithmetic can save.
+   no better arithmetic can save. It is no least time: if most is left, the
+   ideas to try are other ways to read.
 
 3. Edit the kernel, one idea at a time and the plainest first: a verdict takes
    seconds, and says more than thinking it through. Then
