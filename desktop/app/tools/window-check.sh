@@ -379,6 +379,14 @@ def still(name, at):
     return f"((now) => {{ window.__now = now; return now.every((x, i) => Math.abs(x - window.__{name}[i]) < 1); }})({words % at})"
 # The tools of a bar stand in one row, 26px each with 2px between, and the last
 # ends where the text of the column under it does.
+def fork(name):
+    """A thread's menu, and its entry that forks it."""
+    entry = "[role=menuitem] >> text=Fork into a new thread"
+    return [
+        {"name": f"{name}-more", "click": "[aria-label=\"More for this thread\"]", "wait": entry, "timeout": 30000, "settle": 200},
+        {"name": f"{name}-fork", "click": entry, "wait": ".new-task .wb-pick", "settle": 300},
+    ]
+
 bar = ("[...document.querySelectorAll('.toolbar-tools, .file-tools')].every((b) => {"
        " const all = [...b.querySelectorAll('button:not(.seg *)')].map((x) => x.getBoundingClientRect()).filter((r) => r.width);"
        " const end = b.closest('.toolbar, .file-tabs').getBoundingClientRect().right;"
@@ -1404,23 +1412,23 @@ print(json.dumps([
      "expect": "window.__STARTED__.length === 1 && /example.shop/.test(document.querySelector('.start h1').textContent) && !document.querySelector('[data-sonner-toast]')"},
     # A change continued on the other machine stands under the one it came from,
     # and so does one that comes back, which says that it is on this Mac.
-    {"name": "16hn1-change", "click": ".start textarea", "type": "Add NINEOFF for nine percent off", "press": "Enter", "wait": "[aria-label=Fork]", "timeout": 30000, "settle": 300},
-    {"name": "16hn2-fork", "click": "[aria-label=Fork]", "wait": ".new-task .wb-pick", "settle": 300},
+    {"name": "16hn1-change", "click": ".start textarea", "type": "Add NINEOFF for nine percent off", "press": "Enter", "wait": "[aria-label=\"More for this thread\"]", "timeout": 30000, "settle": 300},
+    *fork("16hn2"),
     {"name": "16hn3-where", "click": ".new-task .wb-pick", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200},
     {"name": "16hn4-there", "click": "[role=menuitem] >> text=gpu-01", "wait": ".new-task .wb-pick:has-text('gpu-01')", "settle": 200},
     {"name": "16hn5-sent", "click": ".new-task textarea", "type": "Add SIXOFF too", "press": "Enter", "wait": ".app-sidebar .sb-task[data-repo^='gpu-01:'][data-depth='1'][data-current]:has-text('SIXOFF') >> .co-host >> text=gpu-01", "timeout": 30000, "settle": 300},
-    {"name": "16hn6-back", "click": "[aria-label=Fork]", "wait": ".new-task .wb-pick", "settle": 300},
+    *fork("16hn6"),
     {"name": "16hn7-where", "click": ".new-task .wb-pick", "wait": "[role=menuitem] >> text=This Mac", "settle": 200},
     {"name": "16hn8-here", "click": "[role=menuitem] >> text=This Mac", "wait": ".new-task .wb-pick:has-text('This Mac')", "settle": 200},
     {"name": "16hn9-sent", "click": ".new-task textarea", "type": "Add FIVEOFF as well", "press": "Enter", "wait": ".app-sidebar .sb-task[data-depth='2'][data-current]:not([data-repo^='gpu-01:']):has-text('FIVEOFF') >> .co-host >> text=This Mac", "timeout": 30000, "settle": 300,
      "expect": "((first) => !!first && !first.querySelector('.co-host'))([...document.querySelectorAll('.app-sidebar .sb-task')].find((x) => /NINEOFF/.test(x.textContent) && !x.dataset.depth))"},
     # There and back again: past the third step in, the next stand level with it.
-    {"name": "16hn9a1-fork", "click": "[aria-label=Fork]", "wait": ".new-task .wb-pick", "settle": 200},
+    *fork("16hn9a1"),
     {"name": "16hn9a2-where", "click": ".new-task .wb-pick", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200},
     {"name": "16hn9a3-pick", "click": "[role=menuitem] >> text=gpu-01", "wait": ".new-task .wb-pick:has-text('gpu-01')", "settle": 200},
     {"name": "16hn9a4-sent", "click": ".new-task textarea", "type": "Add FOUROFF next", "press": "Enter", "wait": "text=Add FOUROFF next", "timeout": 30000, "settle": 600,
      "expect": "((row) => !!row && row.dataset.depth === '3' && row.dataset.current === 'yes' && row.querySelector('.co-host').textContent === 'gpu-01')([...document.querySelectorAll('.app-sidebar .sb-task')].find((x) => /FOUROFF/.test(x.textContent)))"},
-    {"name": "16hn9b1-fork", "click": "[aria-label=Fork]", "wait": ".new-task .wb-pick", "settle": 200},
+    *fork("16hn9b1"),
     {"name": "16hn9b2-where", "click": ".new-task .wb-pick", "wait": "[role=menuitem] >> text=This Mac", "settle": 200},
     {"name": "16hn9b3-pick", "click": "[role=menuitem] >> text=This Mac", "wait": ".new-task .wb-pick:has-text('This Mac')", "settle": 200},
     {"name": "16hn9b4-sent", "click": ".new-task textarea", "type": "Add TWOOFF next", "press": "Enter", "wait": "text=Add TWOOFF next", "timeout": 30000, "settle": 600,
@@ -1777,14 +1785,14 @@ import json, sys
 repo = sys.argv[1]
 print(json.dumps([
     {"name": "18f1-pipeline", "local": {"kind":"datapath", "repo": repo}, "reload": True, "wait": ".ade-lane",
-     "expect":"document.querySelector('.ade-summary').textContent.includes('0.83×') && document.querySelectorAll('.ade-tabs button').length === 4"},
+     "expect":"document.querySelector('.ade-summary').textContent.includes('0.83×') && document.querySelectorAll('.ade-rail [data-recorded=true]').length === 4"},
     {"name": "18f1a-runs", "click": ".ade-footer button:text-is('Runs')", "wait": ".ade-record"},
     {"name": "18f1b-earlier", "click": ".ade-record >> nth=1",
      "expect":"document.querySelector('.ade-footer').textContent.includes('07:23 UTC')"},
     {"name": "18f2-capped", "click": "[aria-label=Against] button >> nth=2", "expect":"document.querySelector('.ade-question').textContent.includes('Capped')"},
-    {"name": "18f3-pair", "click": ".ade-tabs button >> nth=1", "wait":"[aria-label=Kernel]"},
+    {"name": "18f3-pair", "click": ".ade-rail [data-recorded=true] >> nth=1", "wait":"[aria-label=Kernel]"},
     {"name": "18f4-second", "click": "[aria-label=Kernel] button >> nth=1", "expect":"document.querySelector('.ade-device').textContent.includes('transpose_scaled')"},
-    {"name": "18f5-overview", "click": ".ade-tabs button >> nth=0", "wait":"[aria-label=Against]"},
+    {"name": "18f5-overview", "click": ".ade-rail [data-recorded=true] >> nth=0", "wait":"[aria-label=Against]"},
     {"name": "18g-regression", "click": ".ade-footer button:text-is('Kernel pairs')", "wait": ".ka-matrix-row", "timeout": 20000,
      "expect": "document.querySelectorAll('.ka-matrix-row').length === 3 && document.querySelector('.ka-history strong').textContent === 'regression' && document.querySelectorAll('.ka-strip [data-verdict=slower]').length === 7"},
     {"name": "18h-padded", "click": ".ka-matrix-row >> nth=1 >> .ka-strip button >> nth=4",
