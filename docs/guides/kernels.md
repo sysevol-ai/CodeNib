@@ -158,40 +158,24 @@ In the review, an arrow beside each line shows which memory it reads from or
 writes to, and **first at** names the line that had the same element before. A
 dotted line without an arrow marks a line that was not followed.
 
-### Measure the change on a Mac
+### Measure the change
 
 The source says which lines go to memory. Whether a change to them matters,
-only a run on the chip can tell. **Measure** at the end of a conversation runs
-the changed Metal kernel on the Mac's GPU beside the kernel as it was before,
-and says how much of the time the change saves.
+only a run on the chip can tell. In the Mac app, ask the agent to
+[make a kernel faster](https://github.com/sysevol-ai/CodeNib/blob/main/desktop/README.md#make-a-kernel-faster):
+CodeNib measures each version it tries beside the code before, and lists them
+at the end of the conversation.
 
-It takes about a minute and a half. Each version runs by itself, with a rest
-before it, because a heavy kernel can leave the GPU slow for a second.
+**Measure** stands there when the code is one that nobody has measured yet. A
+click checks its answer, times it, and adds it to the list. It shows in two
+cases:
+
+- The kernel was measured before in this conversation, and its code went on
+  since. This works for C, C++, CUDA and Metal.
+- On a Mac, a changed Metal kernel reads one picture, writes another and takes
+  nothing else. Any other kernel needs inputs that only its own project knows,
+  so the agent has to say first how it is called.
 
 Reading an element once instead of twice is not always faster. Keeping many
 values until they are needed again can cost more than reading them again, so
 measure before you keep such a change.
-
-- **The answers come first.** Both versions get the same picture. If the
-  results differ by more than rounding, the window says so and gives no time.
-- **Two sizes are shown:** the one where a pixel was cheapest before the
-  change, and the largest one. Data that no longer fits near the GPU comes from
-  further away, so a change can help at one size and not at the other.
-- **Same** means that the runs lie on both sides of the time before: there is
-  no difference that they can tell.
-- **Plain copy** marks the time of a kernel that only copies each pixel. A
-  kernel close to it spends its time on moving the picture, and less arithmetic
-  will not make it faster.
-
-When the agent changes the code again, measure again: the versions stand beside
-each other, and a click opens the code of each.
-
-An agent can measure by itself while it works. CodeNib tells it how when the
-project has a kernel that can be measured, and each version it measures is
-added to the list as it goes. They stay there when it keeps none of them, so
-you can see what was tried and what it cost.
-
-For now this works for a kernel that reads one picture, writes another and
-takes nothing else. A kernel with buffers or settings needs inputs that only
-its own project knows, and **Measure** is not shown for it. It needs Apple's
-command line tools (`xcode-select --install`).

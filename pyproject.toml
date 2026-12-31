@@ -211,8 +211,8 @@ exclude = ["eval*"]  # exclude packages matching these glob patterns
 [tool.setuptools.package-data]
 "codenib.agent" = ["*.cjs"]
 "codenib.agent.skills" = ["*/config.yaml", "*/skill.md"]
-"codenib.lens" = ["*.swift"]
 "codenib.eval" = ["pricing/*.json"]
+"codenib.tune" = ["device/*"]
 "codenib.scip_interface" = ["*.proto", "*.yml", "*.sh", "README.md"]
 
 [tool.pytest.ini_options]
