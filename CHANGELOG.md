@@ -286,6 +286,9 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- What a thread taught, and its line in the Inbox, go by the name the thread
+  has now, not by its first words. The page shows code words as code and says
+  "ended yesterday", not "ended Yesterday ago".
 - The Wiki no longer answers "Internal Server Error" while CodeNib updates the
   index of a project whose files changed right after it was opened. It asks the
   window to try again until the new index is there. An index whose files do not

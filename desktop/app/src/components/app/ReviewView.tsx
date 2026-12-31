@@ -15,7 +15,7 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { message } from "@/lib/backend";
 import { numbered } from "@/lib/lineComments";
-import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle } from "@/lib/model";
+import { agentName, isDocPage, mergedNote, since, taskNeed, taskTitle } from "@/lib/model";
 import { checkoutOf, mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -439,7 +439,7 @@ export function ReviewView({
       <div className="review-head">
         <div className="note-who">
           {task && <StatusMark status={taskNeed(task, annotations)} />}
-          Change · you asked {asked ? (ago(asked.created) === "now" ? "just now" : `${ago(asked.created)} ago`) : ""}
+          Change · you asked {asked ? since(asked.created) : ""}
         </div>
         <h2 className="review-title">{task ? taskTitle(task, annotations) : "A change"}</h2>
         <p className="review-sub">

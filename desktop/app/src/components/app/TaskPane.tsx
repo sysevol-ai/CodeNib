@@ -46,12 +46,12 @@ import { draftOf, followUp, hearsAtOnce, keepDraft, sendLater, sendNow, takeBack
 import {
   STOPPED,
   agentName,
-  ago,
   isAnswer,
   isDocPage,
   mergedNote,
   GO_AHEAD,
   planWaits,
+  since,
   taskInput,
   taskNeed,
   taskPlace,
@@ -125,12 +125,6 @@ import { PullRequest } from "./PullRequest";
 import { RunningHead } from "./RunningHead";
 import { SubagentAsked, SubagentView, WorkflowScript } from "./SubagentView";
 import { soughtDone, soughtIn, stepThatWrote } from "@/lib/wrote";
-
-/** "12 h ago", "just now", "yesterday". */
-function since(iso: string): string {
-  const a = ago(iso);
-  return a === "now" ? "just now" : a === "Yesterday" ? "yesterday" : a ? `${a} ago` : "";
-}
 
 const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
   read: <BookOpen />,
