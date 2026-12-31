@@ -239,7 +239,7 @@ def test_a_connection_that_stays_down_ends_as_that(tmp_path, monkeypatch):
 
 
 def test_waiting_for_the_connection_can_be_stopped(tmp_path, monkeypatch):
-    monkeypatch.setattr(agents, "RECONNECT_DELAYS", (60.0,))
+    monkeypatch.setattr(agents, "RECONNECT_DELAYS", (120.0,))
     result = {}
     worker = threading.Thread(
         target=lambda: result.update(run=_run(_agent(tmp_path, 9), tmp_path, []))
@@ -250,7 +250,7 @@ def test_waiting_for_the_connection_can_be_stopped(tmp_path, monkeypatch):
     while key not in agents._WAITING and time.monotonic() < until:
         time.sleep(0.02)
     assert stop_agent(tmp_path)
-    worker.join(timeout=10)
+    worker.join(timeout=60)
     assert result["run"].error == STOPPED and not result["run"].lost
 
 

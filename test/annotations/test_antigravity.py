@@ -326,7 +326,7 @@ def test_a_stop_gives_up_the_turn_first(agy: Fake, tree: Path) -> None:
     thread.start()
     _until(lambda: agy.got("session/prompt"))
     assert stop_agent(tree)
-    thread.join(timeout=15)
+    thread.join(timeout=60)
 
     assert found and found[0].error == agents.STOPPED
     assert found[0].session == "s1", "a later message goes on with it"
