@@ -8,7 +8,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Need } from "@/lib/model";
 import type { Move } from "@/lib/dataPath";
-import { atItsLeast, BEFORE, ms, percent, type Chip, type Held, type Result, type Seen, type Trials } from "@/lib/trials";
+import { atItsLeast, atOtherSizes, BEFORE, ms, percent, slowerAt, type Chip, type Held, type Result, type Seen, type Trials } from "@/lib/trials";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
 import { CodeLine } from "./CodeLines";
@@ -84,7 +84,7 @@ function said(trials: Trials, chip: Chip, id: string): string[] {
     r.again?.state === "timed" && r.again.saved !== undefined
       ? `Measured again as you kept it: ${percent(r.again.saved)} ${r.again.saved > 0 ? "less" : "more"} time.`
       : "";
-  return [why, verdict, over, least, elsewhere(trials, chip, v.on), right, again];
+  return [why, verdict, over, ...atOtherSizes(chip, r), least, elsewhere(trials, chip, v.on), right, again];
 }
 
 export function Versions({
@@ -153,7 +153,8 @@ export function Versions({
           const time = took(r);
           const again = r?.again && r.again.state === undefined;
           const mark: Need | undefined =
-            keeping === one || again || (one === BEFORE && trials.looking) ? "working" : (MARK[r?.state ?? "none"] ?? (one === now ? "done" : undefined));
+            keeping === one || again || r?.timing || (one === BEFORE && trials.looking) ? "working" : (MARK[r?.state ?? "none"] ?? (one === now ? "done" : undefined));
+          const slower = slowerAt(r);
           const turns = again ? r?.again?.turns : r?.state === "measuring" ? r.turns : undefined;
           return (
             <div key={one} className="vs-row" data-state={r?.state ?? "none"} data-verdict={r?.verdict} data-over={r?.over?.verdict} aria-current={id === one}>
@@ -178,6 +179,7 @@ export function Versions({
                         : `${r.saved > 0 ? "−" : "+"}${percent(r.saved)}`
                       : ""}
                 </span>
+                {!!slower.length && <span className="vs-there">Slower at {slower.map((t) => `${t.at}, +${percent(t.saved)}`).join("; ")}</span>}
               </button>
               {onKeep && (working ? one !== BEFORE : one !== now) && (one === BEFORE ? trials.versions.length > 0 : r?.state === "timed") && (
                 <Button

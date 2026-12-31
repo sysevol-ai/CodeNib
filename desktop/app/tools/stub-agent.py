@@ -236,7 +236,8 @@ void scale(const float *x, float *y, int n) {
 def make_faster(say, tool, came, goes_on):
     """A kernel, what holds it up, a wrong version and a faster one: CodeNib
     measures them all, as it does for a real agent. One that ``goes_on`` has
-    an idea after that which it does not come to the end of."""
+    an idea after that which it does not come to the end of, and its faster
+    version takes longer than the code before with half the data."""
 
     cli = os.environ["STUB_AGENT_TUNE"]
     source, launch = Path("fast/scale.c"), Path(".codenib/scale.json")
@@ -248,7 +249,7 @@ def make_faster(say, tool, came, goes_on):
         "function": "scale",
         "file": str(source),
         "sizes": {"n": 400000},
-        "also": [{"n": 7}],
+        "also": [{"n": 200000}, {"n": 7}],
         "args": [
             {"name": "x", **data, "fill": {"uniform": [-1, 1]}},
             {"name": "y", **data, "role": "out"},
@@ -269,7 +270,11 @@ def make_faster(say, tool, came, goes_on):
     me("start", str(launch))
     source.write_text(KERNEL.replace("k++", "k += 6"))
     me("try", "Skip five additions of six", "The loop adds the same number 48 times")
-    source.write_text(KERNEL.replace("k++", "k += 6").replace("0.125f", "0.75f"))
+    quick = KERNEL.replace("k++", "k += 6").replace("0.125f", "0.75f")
+    if goes_on:
+        again = "for (int r = 0; r < (n < 300000 ? 18 : 1); r++)\n    "
+        quick = quick.replace("for (int i = 0", again + "for (int i = 0")
+    source.write_text(quick)
     me("try", "Add six at once", "The same sum in 8 additions instead of 48")
     if goes_on:
         source.write_text(KERNEL.replace("k++", "k += 5"))

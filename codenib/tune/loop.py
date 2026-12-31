@@ -20,6 +20,7 @@ import re
 import shlex
 import shutil
 import stat
+import statistics
 import subprocess
 import sys
 import threading
@@ -39,6 +40,14 @@ log = logging.getLogger(__name__)
 EVERY = 0.15
 NAMES = {"cpu": "processor", "cuda": "GPU", "metal": "GPU"}
 MOST_VERSIONS = 60
+#: The other sizes a faster version is timed at too: the first so many of those
+#: that take at least this share of the time the real one takes.
+OTHERS, WORTH_TIMING = 3, 0.1
+ONE_SIZE = (
+    "None of the other sizes takes long enough to be timed, so nobody would see that "
+    "a version is slower there. Unless the project calls the kernel with this size "
+    "only, start again with half and twice the size in also."
+)
 #: Bytes of one question: a launch, and the script that makes its data.
 MOST_ASKED = 1 << 20
 
@@ -101,6 +110,13 @@ class Tune:
                 v["on"][chip] = {**v["on"].get(chip, {}), **result}
         self._save(trials)
 
+    def _replace(self, version: str, chip: str, result: Dict[str, Any]) -> None:
+        trials = self.trials
+        for v in trials.get("versions", ()):
+            if v["id"] == version:
+                v["on"][chip] = result
+        self._save(trials)
+
     # ---------- the first look ----------
 
     def start(self, root: Path, given: Dict[str, Any], script: str = "") -> str:
@@ -128,7 +144,7 @@ class Tune:
             library = build.build(
                 asked, root, new / "v0" / "tree", new / "v0" / "build"
             )
-            self._answers(asked, root, library, new)
+            took = self._answers(asked, root, library, new)
             sight = lens.see(asked, root, library, new / "v0" / "tree")
         except BaseException:
             shutil.rmtree(new, ignore_errors=True)
@@ -142,6 +158,11 @@ class Tune:
             "name": _chip_name(sight.chip) or NAMES[asked.chip],
             "before": sight.ms,
             "input": asked.input_words(),
+            "also": [
+                {"at": asked.apart(sizes), "sizes": sizes}
+                for sizes, ms in zip(asked.also, took[1:])
+                if sizes != asked.sizes and ms >= WORTH_TIMING * took[0]
+            ][:OTHERS],
         }
         if sight.least:
             chip["limit"] = {
@@ -160,21 +181,26 @@ class Tune:
                 "best": "",
             }
         )
-        return "\n".join([lens.words(sight, tree), *([busy] if busy else [])])
+        only = "" if chip["also"] else ONE_SIZE
+        return "\n".join(filter(None, [lens.words(sight, tree), busy, only]))
 
     def _answers(
         self, asked: launch.Launch, root: Path, library: Path, folder: Path
-    ) -> None:
-        """Refuse a launch whose original does not give one whole answer."""
+    ) -> List[float]:
+        """How long the original takes at the real sizes and at each of the
+        others. A launch whose original does not give one whole answer at all
+        of them is refused."""
 
+        took = []
         for sizes in (asked.sizes, *asked.also):
-            where = ", ".join(f"{k} {v:,}" for k, v in sizes.items())
+            where = launch.words(sizes)
             files = [folder / "a.npz", folder / "b.npz"]
             for path in files:
                 order = judge.order(
                     asked, root, library, sizes=sizes, seed=11, out=str(path), both=True
                 )
-                judge.start(order)
+                ran = judge.start(order)
+            took.append(statistics.median(ran["ms"]))
             left = judge.unwritten(asked, files[0])
             if left:
                 raise TuneError(f"At {where}, {left}")
@@ -186,6 +212,7 @@ class Tune:
                     f"At {where}, the code gives two answers for the same data: {off}. "
                     "Widen the tolerance, or give data on which it is stable"
                 )
+        return took
 
     # ---------- a version ----------
 
@@ -229,16 +256,24 @@ class Tune:
             }
         )
         self._save({**trials, "versions": versions, "now": str(number)})
+        best = str(trials.get("best") or "")
         verdict = self._measure(asked, root, str(number), library)
-        words = _verdict_words(number, verdict, str(trials.get("best") or ""))
+        said = [_verdict_words(number, verdict, best)]
         if verdict.state == "wrong":
-            return words
-        try:
+            return said[0]
+        # Before where its time goes: a person may keep it from now on, and
+        # should know by then that it is slower at another size.
+        if verdict.state == "faster":
+            there = self._elsewhere(asked, root, str(number), library)
+            if there and there[-1][1].state == "wrong":
+                self._save({**self.trials, "best": best})
+                return _verdict_words(number, there[-1][1], best)
+            said += _there_words(there)
+        with contextlib.suppress(judge.RunError):
             sight = lens.see(asked, root, library, folder / "tree")
-        except judge.RunError:
-            return words
-        self._set(str(number), asked.chip, **_seen(sight, folder / "tree"))
-        return f"{words}\n{self._moved(asked, sight, folder)}"
+            self._set(str(number), asked.chip, **_seen(sight, folder / "tree"))
+            said.append(self._moved(asked, sight, folder))
+        return "\n".join(said)
 
     def _measure(
         self, asked: launch.Launch, root: Path, version: str, library: Path
@@ -257,11 +292,43 @@ class Tune:
         if verdict.state == "faster":
             if not verdict.over or verdict.over.state == "faster":
                 trials["best"] = version
+            also = trials["chips"][0].get("also")
+            result["timing"] = also[0]["at"] if also else ""
         for v in trials["versions"]:
             if v["id"] == version:
                 v["on"][asked.chip] = result
         self._save(trials)
         return verdict
+
+    def _elsewhere(
+        self, asked: launch.Launch, root: Path, version: str, library: Path
+    ) -> List[Tuple[str, judge.Verdict]]:
+        """Time a faster version at the other sizes too, where it was not yet:
+        it may be slower there. What was found, up to the first that is wrong."""
+
+        trials = self.trials
+        on = next(v for v in trials["versions"] if v["id"] == version)["on"]
+        known = list(on[asked.chip].get("at") or ())
+        before = self.folder / "v0" / "build" / "kernel.so"
+        found, done = [], {one["at"] for one in known}
+        left = [o for o in trials["chips"][0].get("also") or () if o["at"] not in done]
+        for other, after in zip(left, [*left[1:], {"at": ""}]):
+            self._set(version, asked.chip, timing=other["at"])
+            verdict = judge.at_size(asked, root, before, library, other["sizes"])
+            found.append((other["at"], verdict))
+            if verdict.state == "wrong":
+                self._replace(version, asked.chip, _result(verdict))
+                break
+            known.append(
+                {
+                    "at": other["at"],
+                    "verdict": verdict.state,
+                    "saved": round(verdict.saved, 4),
+                    "won": [verdict.won, verdict.turns],
+                }
+            )
+            self._set(version, asked.chip, at=known, timing=after["at"])
+        return found
 
     def _moved(self, asked: launch.Launch, now: lens.Sight, folder: Path) -> str:
         """What a version changed in where the time goes, for the agent."""
@@ -344,6 +411,10 @@ class Tune:
         turn(0, judge.ALL, 0.0)
         verdict = judge.judge(asked, root, before, library, turn)
         self._set(version, asked.chip, again=_result(verdict))
+        if verdict.state == "faster":  # sizes there was no time for before
+            there = self._elsewhere(asked, root, version, library)
+            if there and there[-1][1].state == "wrong":
+                return there[-1][1]
         return verdict
 
     def settle(self, root: Path) -> None:
@@ -358,6 +429,7 @@ class Tune:
                 if result.get("state") == "measuring":
                     result.update(state="none", note="Stopped")
                     result.pop("saved", None)
+                result.pop("timing", None)
         folder = self.folder / "now"
         shutil.rmtree(folder, ignore_errors=True)
         try:
@@ -382,6 +454,8 @@ class Tune:
             if r.get("state") == "timed":
                 ms = chip["before"] * (1 - r["saved"])
                 what = f"{ms:.4g} ms  saves {r['saved']:.1%} ({r['verdict']})"
+                slow = [o["at"] for o in r.get("at", ()) if o["verdict"] == "slower"]
+                what += f", slower at {' and '.join(slow)}" if slow else ""
             else:
                 what = f"{r.get('state')}  {r.get('note', '')}"
             rows.append(f"{v['id']}  {what}  {v['title']}")
@@ -489,6 +563,20 @@ def _verdict_words(number: int, verdict: judge.Verdict, best: str) -> str:
         f"{verdict.turns} turns. Its answer is right on new data "
         f"at {verdict.checked} set{'s' if verdict.checked > 1 else ''} of sizes.{over}"
     )
+
+
+def _there_words(there: List[Tuple[str, judge.Verdict]]) -> List[str]:
+    """What a faster version does at the other sizes, for the agent."""
+
+    out = [
+        f"At {at} it is slower than the code before: takes {-v.saved:.1%} longer, "
+        f"quicker in {v.won} of {v.turns} turns. Make it hold there too, or have the "
+        "code choose by size."
+        for at, v in there
+        if v.state == "slower"
+    ]
+    fine = [at for at, v in there if v.state != "slower"]
+    return out + ([f"It is not slower at {' or '.join(fine)}."] if fine else [])
 
 
 def diffs(before: Path, after: Path) -> List[Dict[str, str]]:

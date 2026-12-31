@@ -190,7 +190,16 @@ class Launch:
     def input_words(self) -> str:
         """The problem in a few words: ``rows 64, n 4,096``."""
 
-        return ", ".join(f"{k} {v:,}" for k, v in self.sizes.items())
+        return words(self.sizes)
+
+    def apart(self, sizes: Mapping[str, int]) -> str:
+        """What sets other sizes apart from the real ones: ``n 8,192``."""
+
+        return words({k: v for k, v in sizes.items() if v != self.sizes[k]})
+
+
+def words(sizes: Mapping[str, int]) -> str:
+    return ", ".join(f"{k} {v:,}" for k, v in sizes.items())
 
 
 def _sizes(given: Any, what: str) -> Dict[str, int]:
