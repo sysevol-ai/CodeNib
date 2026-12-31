@@ -691,27 +691,37 @@ button.dp-cell:hover,
   margin-top: 4px;
 }
 
+/* The versions of a kernel, one a row, each beside the one it came from. */
 .sw-versions {
-  margin: 14px 0 0;
-  padding: 0;
+  width: 100%;
+  margin: 18px 0 0;
   border-top: 1px solid var(--line-soft);
-  list-style: none;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.sw-versions th {
+  padding: 6px 24px 4px 10px;
+  color: var(--muted-ink);
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.sw-versions td {
+  padding: 6px 24px 6px 10px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.sw-versions .is-n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .sw-version {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 12px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 0;
-  border-bottom: 1px solid var(--line-soft);
-  background: none;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
   cursor: pointer;
 }
 
@@ -719,18 +729,31 @@ button.dp-cell:hover,
   background: var(--hover);
 }
 
-.sw-version-name {
+.sw-version:focus-visible {
+  outline: 1px solid var(--nib);
+  outline-offset: -1px;
+}
+
+.sw-versions .sw-version-name {
   color: var(--ink);
   font-size: 14px;
   font-weight: 500;
 }
 
-.sw-version.is-on .sw-version-name {
+.sw-versions .sw-version.is-on .sw-version-name {
   color: var(--nib);
 }
 
-.sw-version-says.is-same {
+.sw-versions td.is-same {
   color: var(--warn);
+}
+
+.sw-versions td.is-slower {
+  color: var(--danger);
+}
+
+.sw-versions tbody tr:last-child td {
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .sw-facts {
@@ -1360,4 +1383,21 @@ button.dp-cell:hover,
 
 .sw-chart:focus:not(:focus-visible) {
   outline: none;
+}
+
+/* Beside a sweep measured here, the path's numbers are what a file reports:
+   a size smaller, with who reported them said. */
+.dp-section ~ .dp-body .dp-part-used {
+  font-size: 22px;
+  line-height: 28px;
+}
+
+.dp-by {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

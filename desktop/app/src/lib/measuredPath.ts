@@ -222,6 +222,10 @@ export interface Sweeping {
   kept?: string;
 }
 
+/** One side of a comparison, as a cell of the versions' table reads it. */
+export const sideSays = (side: SweepSide | undefined) =>
+  !side ? "" : side.same ? "no faster" : side.faster > 1 ? `${timesOf(side.faster)} faster` : `${timesOf(1 / side.faster)} slower`;
+
 /** A version beside the one it came from. */
 export function sweepAgainst(sweep: Sweep): string {
   const { against, small, large, all, noise } = sweep.against;

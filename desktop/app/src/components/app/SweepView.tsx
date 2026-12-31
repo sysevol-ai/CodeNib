@@ -2,7 +2,7 @@ import { Play } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { message } from "@/lib/backend";
-import { bytesOf, nsOf, rangeReadings, sweepAgainst, sweepReadings, sweepSays, type Reading, type Sweep, type Sweeping, type SweepPoint, type SweptKernel } from "@/lib/measuredPath";
+import { bytesOf, nsOf, rangeReadings, sideSays, sweepAgainst, sweepReadings, sweepSays, type Reading, type Sweep, type Sweeping, type SweepPoint, type SweptKernel } from "@/lib/measuredPath";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -507,19 +507,55 @@ export function SweepView({ repo, sweeps, onRan }: { repo: string; sweeps: Swept
                 </>
               )}
               {c.versions.length > 1 && (
-                <ol className="sw-versions">
-                  {c.versions.map((v) => (
-                    <li key={v.name}>
-                      <button type="button" className={cn("sw-version", v === chosen && "is-on")} aria-pressed={v === chosen} onClick={() => setPicked((was) => ({ ...was, [key]: v.name }))}>
-                        <span className="sw-version-name">{v.name}</span>
-                        {v.branch && <span className="dp-quiet">on {v.branch}</span>}
-                        <span className={cn("sw-version-says", v.against.against && (v.against.small ?? v.against.all)?.same && (v.against.large ?? v.against.all)?.same && "is-same")}>
-                          {sweepAgainst(v) || "Where it started"}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ol>
+                <table className="sw-versions">
+                  <thead>
+                    <tr>
+                      <th>version</th>
+                      <th className="is-n">cheapest</th>
+                      <th>from</th>
+                      <th>below the step</th>
+                      <th>past the step</th>
+                      <th className="is-n">runs apart</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {c.versions.map((v) => {
+                      const { against, small, large, all } = v.against;
+                      const pick = () => setPicked((was) => ({ ...was, [key]: v.name }));
+                      const cell = (side: typeof small) => <td className={cn(side?.same && "is-same", side && !side.same && side.faster < 1 && "is-slower")}>{sideSays(side)}</td>;
+                      return (
+                        <tr
+                          key={v.name}
+                          className={cn("sw-version", v === chosen && "is-on")}
+                          tabIndex={0}
+                          aria-selected={v === chosen}
+                          title={sweepAgainst(v) || "Where it started"}
+                          onClick={pick}
+                          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), pick())}
+                        >
+                          <td className="sw-version-name">
+                            {v.name}
+                            {v.branch && <span className="dp-quiet"> on {v.branch}</span>}
+                          </td>
+                          <td className="is-n mono">{nsOf(v.found.floor.ns)}</td>
+                          <td>{against || <span className="dp-quiet">where it started</span>}</td>
+                          {against && all ? (
+                            <>
+                              {cell(all)}
+                              {cell(all)}
+                            </>
+                          ) : (
+                            <>
+                              {cell(against ? small : undefined)}
+                              {cell(against ? large : undefined)}
+                            </>
+                          )}
+                          <td className="is-n mono">{Math.round(v.found.spread * 100)}%</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               )}
               <p className="sw-facts dp-quiet">
                 {[chosen.measured && `Measured ${chosen.measured}`, ...facts.map(([k2, v]) => `${k2} ${v}`)].filter(Boolean).join(" · ")}

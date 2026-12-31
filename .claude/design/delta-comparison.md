@@ -849,6 +849,12 @@ are a row above the plot; the plot is taller, with a line at each size, a mark
 at each point measured and a crosshair read off both axes; arrows move the
 mark and Shift+arrow picks a range.
 
-Left: the versions under the plot are sentences and not a table; the path
-section still shows hand-written numbers as large as measured ones; nothing
-was seen in WebKit or on the Mac.
+Round 2 (87: 13, 13, 13, 13, 13, 9, 4, 9): the versions are a table with
+their numbers in line (cheapest, what each came from, faster or not below and
+past the step, how far the runs lie apart); beside a sweep the path's numbers
+are a size smaller and say who reported them. Screenshots for a person are
+taken at twice the sharpness (`SCALE=2`).
+
+Left: the page's title and count still speak of the reported path and not of
+what was measured; the light scheme was not looked at; nothing was seen in
+WebKit or on the Mac, and WebKit is not installed where this was checked.
