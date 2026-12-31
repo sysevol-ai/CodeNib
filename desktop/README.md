@@ -262,8 +262,8 @@ agent has read or changed, and where it is now.
 ### Make a kernel faster
 
 In a project with C, C++, CUDA or Metal code, ask for a function to be made
-faster: *Make `cdist_euclidean` faster; we call it with 1,000 by 1,000 points.*
-The conversation then ends in a sheet that fills as the work goes on.
+faster: *Make `cdist_euclidean` faster; we call it with 1,000 by 1,000 points,
+sometimes with 10,000.* The conversation then ends in a sheet that fills as the work goes on.
 
 - **Why it is slow.** Before anything is changed, CodeNib runs the kernel and
   shows how much of its time is computing and how much is waiting for memory,
@@ -275,6 +275,10 @@ The conversation then ends in a sheet that fills as the work goes on.
 - **Which one is best.** The best version so far runs beside each new one. A
   saving in green was a real step ahead of it; one in grey was not, however
   much it saves over the code you started from.
+- **At other sizes.** What is quick at one size can be slow at another. A faster
+  version is also timed at up to three other sizes the kernel is called with.
+  Where it takes longer than the code you started from, its row says so in
+  amber: *Slower at n 16,384, +26%*.
 - **Your turn.** The arrow beside a line puts that line in your message, so
   that you can say what to try there. **Keep** makes a version the change; it
   is measured once more first. You need not wait for the agent: **Keep** is
@@ -299,7 +303,10 @@ is not all computing: a kernel that follows a list of indexes also loses time on
 reads that are close by but out of order, and the sheet does not tell that apart.
 
 The numbers hold for the machine the project is on, and for the sizes named
-above the sheet.
+above the sheet. At the other sizes only a loss is looked for, in at most twelve
+turns, so one of a few percent can go unseen; the sheet then says that no loss
+could be told from chance. A size that takes less than a tenth of the time is
+checked for the right answer and not timed.
 
 | Kernel | Needs | Not shown |
 | --- | --- | --- |

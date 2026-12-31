@@ -1592,7 +1592,7 @@ print(json.dumps([
      "expect": "/^scale on the /.test(document.querySelector('.vs-head').textContent) && document.querySelector('.vs-input').textContent === 'n 400,000' && /ms$/.test(document.querySelector('.vs-ms').textContent)"},
     {"name": "18c-tried", "wait": '.vs-row[data-verdict="faster"] .status-mark', "timeout": 90000},
     {"name": "18d-rests", "wait": 'textarea[placeholder^="Write here"]', "timeout": 60000, "settle": 600,
-     "expect": "((rows) => rows.length === 3 && rows[1].dataset.state === 'wrong' && !rows[1].querySelector('.vs-keep, .vs-bar') && rows[2].getAttribute('aria-current') === 'true' && /^−\\d+%$/.test(rows[2].querySelector('.vs-saved').textContent) && /Its answer is right on new data at 2 sets of sizes/.test(document.querySelector('.vs-why').textContent))([...document.querySelectorAll('.vs-row')])"},
+     "expect": "((rows) => rows.length === 3 && rows[1].dataset.state === 'wrong' && !rows[1].querySelector('.vs-keep, .vs-bar') && rows[2].getAttribute('aria-current') === 'true' && /^−\\d+%$/.test(rows[2].querySelector('.vs-saved').textContent) && /No loss could be told from chance at n 200,000\\..*Its answer is right on new data at 3 sets of sizes/.test(document.querySelector('.vs-why').textContent) && !document.querySelector('.vs-there'))([...document.querySelectorAll('.vs-row')])"},
     {"name": "18e-before", "click": ".vs-row:first-child .vs-pick", "wait": ".vs-held li", "settle": 200},
     {"name": "18f-line", "click": ".vs-held li:first-child .icon-tool", "settle": 200, "type": "Unroll this one",
      "expect": "/fast.scale.c:\\d, \\d+% of the time/.test(document.body.textContent) && document.activeElement.value === 'Unroll this one'"},
@@ -1614,9 +1614,15 @@ print(json.dumps([
     # A version that was measured is kept without hearing the agent out.
     {"name": "18n-goes-on", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 30000, "settle": 600},
     {"name": "18o-measured", "click": ".start textarea", "type": "Make the scale kernel faster, and do not stop", "press": "Enter", "wait": '.vs-row[data-verdict="faster"] .vs-keep', "timeout": 90000, "settle": 600,
-     "expect": "!document.querySelector('textarea[placeholder^=\"Write here\"]') && document.querySelectorAll('.vs-keep').length === 1 && ((saved, keep) => /^−\\d+%$/.test(saved.textContent) && getComputedStyle(saved).visibility === 'visible' && saved.getBoundingClientRect().right <= keep.getBoundingClientRect().left)(document.querySelector('.vs-row:last-child .vs-saved'), document.querySelector('.vs-keep'))"},
+     "expect": "!document.querySelector('textarea[placeholder^=\"Write here\"]') && document.querySelectorAll('.vs-keep').length === 1 && /It is being timed at n 200,000 now\\./.test(document.querySelector('.vs-why').textContent) && ((saved, keep) => /^−\\d+%$/.test(saved.textContent) && getComputedStyle(saved).visibility === 'visible' && saved.getBoundingClientRect().right <= keep.getBoundingClientRect().left)(document.querySelector('.vs-row:last-child .vs-saved'), document.querySelector('.vs-keep'))"},
     {"name": "18p-kept", "click": ".vs-row:last-child .vs-keep", "wait": ".vs-why >> text=Measured again as you kept it", "timeout": 60000, "settle": 600,
      "expect": "!!document.querySelector('.vs-row:last-child .status-mark') && !!document.querySelector('textarea[placeholder^=\"Write here\"]')"},
+    # It was kept before the other sizes were timed, so that is made up for: at
+    # one of them it is the slower, which its row says without a click.
+    {"name": "18q-slower", "click": ".vs-row:first-child .vs-pick", "wait": ".vs-row:last-child .vs-there", "timeout": 60000, "settle": 600,
+     "expect": "((there, title) => /^Slower at n 200,000, \\+\\d+%$/.test(there.textContent) && there.scrollWidth <= there.clientWidth + 1 && Math.abs(there.getBoundingClientRect().left - title.getBoundingClientRect().left) < 1)(document.querySelector('.vs-there'), document.querySelector('.vs-row:last-child .vs-title'))"},
+    {"name": "18r-why", "click": ".vs-row:last-child .vs-pick", "wait": ".vs-why >> text=At n 200,000 it takes", "settle": 300,
+     "expect": "/was quicker in [01] of \\d+ turns/.test(document.querySelector('.vs-why').textContent) && !document.querySelector('.vs .is-working')"},
 ]))
 PY
 # A fast, real-service pass for chart iterations. The default still

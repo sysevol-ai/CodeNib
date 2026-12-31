@@ -29,6 +29,17 @@ export interface Chip {
   input?: string;
   /** What moving its data alone takes, and nothing computed. */
   limit?: { ms: number; name: string; why: string };
+  /** The other sizes a faster version is timed at too, as `n 8,192`. */
+  also?: { at: string }[];
+}
+
+/** A faster version at another size: `slower` than the code before, or `same`,
+ *  where no loss was told from chance. */
+export interface There {
+  at: string;
+  verdict: "slower" | "same";
+  saved: number;
+  won: [number, number];
 }
 
 export interface Result extends Seen {
@@ -49,6 +60,9 @@ export interface Result extends Seen {
   note?: string;
   /** The same against the best version there was, which ran beside it. */
   over?: Pick<Result, "verdict" | "saved" | "won"> & { id: string };
+  /** What was found at the other sizes, and the one it is timed at now. */
+  at?: There[];
+  timing?: string;
   /** Measured once more as the person kept it. */
   again?: Omit<Result, "again" | "state"> & { state?: Result["state"] };
 }
@@ -87,6 +101,23 @@ export const trialsOf = (task?: { trials?: Trials | Record<string, never> }): Tr
 /** Whether a time is about what moving the data once takes: as in
  *  codenib/tune/lens.py, which tells the agent so. */
 export const atItsLeast = (took: number, least: number) => took <= least * 1.1;
+
+/** Where a version is slower than the code before it, faster as it is here. */
+export const slowerAt = (r?: Result) => (r?.at ?? []).filter((t) => t.verdict === "slower");
+
+/** What was found of a faster version at the other sizes, in sentences. */
+export function atOtherSizes(chip: Chip, r: Result): string[] {
+  if (r.verdict !== "faster" || !chip.also) return [];
+  if (!chip.also.length) return ["Only this size was timed."];
+  const known = r.at ?? [];
+  const fine = known.filter((t) => t.verdict !== "slower").map((t) => t.at);
+  const left = chip.also.map((a) => a.at).filter((at) => !known.some((t) => t.at === at));
+  return [
+    ...slowerAt(r).map((t) => `At ${t.at} it takes ${percent(t.saved)} more time than the code before, and was quicker in ${t.won[0]} of ${t.won[1]} turns.`),
+    fine.length ? `No loss could be told from chance at ${fine.join(" or ")}.` : "",
+    r.timing ? `It is being timed at ${r.timing} now.` : left.length ? `It was not timed at ${left.join(" or ")}.` : "",
+  ];
+}
 
 /** A diff's hunks, from the text of it. */
 export function hunksOf(diff: string): { header: string; lines: string[] }[] {
