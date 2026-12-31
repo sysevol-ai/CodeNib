@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from codenib.annotations import AnnotationError, AnnotationStore
+from codenib.annotations import AnnotationError, AnnotationStore, TaskStore
 from codenib.annotations.agents import AgentRun
 from codenib.annotations.anchoring import follow
 from codenib.annotations.places import PlaceError, branches, files, resolve
@@ -231,6 +231,25 @@ def test_a_change_on_a_remote_branch_goes_to_the_worktree_made_from_it(
     accept(git_repo, task.id, mode=mode)
     assert "a + b" in (folder / "calc.py").read_text()
     assert "a - b" in (git_repo / "calc.py").read_text()
+
+
+def test_a_merged_change_asked_on_a_branch_takes_no_message(
+    git_repo: Path, remote: str, fake_agent, tmp_path: Path
+) -> None:
+    from codenib.annotations.runner import start_follow_up
+
+    task = dispatch(git_repo, [_ask(git_repo, remote, "change").id])
+    run_task(git_repo, task.id, agent=fake_agent, page_lookup=lambda _: None)
+    folder = tmp_path / "deps"
+    made = ("worktree", "add", "-q", "-b", "deps/parked", str(folder))
+    _git(git_repo, *made, "origin/deps/parked")
+    accept(git_repo, task.id, mode="merge")
+    TaskStore(git_repo).update(task.id, session="kept")
+
+    # It went to whichever worktree had the branch: none is its own to go on
+    # from, as the checkout is for a change asked there.
+    with pytest.raises(AnnotationError, match="worktree is gone"):
+        start_follow_up(git_repo, task.id, "More")
 
 
 def test_a_change_waits_for_a_worktree_behind_the_remote_branch(

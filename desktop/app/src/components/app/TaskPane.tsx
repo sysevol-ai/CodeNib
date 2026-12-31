@@ -91,7 +91,7 @@ import { cn } from "@/lib/utils";
 import { AgentLogo } from "./AgentLogo";
 import { Coloured } from "./CodeLines";
 import { Markdown } from "./markdown";
-import { wasReviewed } from "@/lib/reviewed";
+import { changeKey, wasReviewed } from "@/lib/reviewed";
 import { useLineNotes } from "./LineNotes";
 import { FileRows, PulledFiles, type Changed, type Pulled } from "./ChangedFiles";
 import { HunkDiff, type Hunk } from "./ReviewView";
@@ -1979,7 +1979,7 @@ export function TaskView({
   const [armed, setArmed] = useState(false);
   // Until the change has been looked at, reviewing it is the main action,
   // not merging it.
-  const reviewed = wasReviewed(taskId);
+  const reviewed = wasReviewed(changeKey(task, taskId));
   useEffect(() => {
     if (!armed) return;
     const t = setTimeout(() => setArmed(false), 4000);
@@ -2766,7 +2766,7 @@ export function TaskView({
                     picked={version}
                     onPick={setVersion}
                     onOpen={(v) => {
-                      choose(task.id, v);
+                      choose(changeKey(task, task.id), v);
                       go({ kind: "review", repo, task: task.id });
                     }}
                     onLine={readFile}

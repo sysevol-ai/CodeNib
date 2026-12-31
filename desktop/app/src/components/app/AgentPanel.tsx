@@ -163,8 +163,8 @@ export function AgentPanel({ repo, wide = false }: {
           setPending(message);
           await call(repo, "POST", `${base}/messages`, { text: message });
         } else {
-          // A conversation that cannot go on (its change was merged, say) is
-          // taken up by a new task that gets to read it.
+          // A conversation that cannot go on (its change was discarded, say)
+          // is taken up by a new task that gets to read it.
           const last = first
             ? annotations.filter((a) => threadRoot(a, annotations).id === threadRoot(first, annotations).id).pop()
             : undefined;

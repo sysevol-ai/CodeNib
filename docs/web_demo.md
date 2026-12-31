@@ -502,7 +502,7 @@ written before these fields existed load with them empty.
 | Route | Does |
 |---|---|
 | `GET /api/repos/{id}/tasks/{task}/events?after=N` | What the agent did after event `N`: `{"events": [...], "done": bool, "status"}`, at most 500 events a page |
-| `POST /api/repos/{id}/tasks/{task}/messages` | `{"text"}`: continue a change's session in its worktree; the task runs again, then waits for review |
+| `POST /api/repos/{id}/tasks/{task}/messages` | `{"text"}`: continue a change's session in its worktree; the task runs again, then waits for review. A change you merged takes one too: its worktree is made again from your code as it is now |
 | `POST /api/repos/{id}/tasks/{task}/accept` | `{"mode", "hunks"}`: `mode` is `apply` (the default, as before), `merge` or `pull_request`; `hunks` goes only with `apply` |
 | `POST /api/repos/{id}/tasks/{task}/reject` | `{"hunks": [...], "keep_branch": false}`: discard hunks; once all are decided the worktree goes, and the branch unless kept |
 | `DELETE /api/repos/{id}/tasks/{task}/worktree?delete_branch=false` | Remove a parked task's worktree; its status stays |
@@ -529,7 +529,9 @@ and runs `git merge --no-ff --no-edit` in your checkout. Edits you have
 not committed stay uncommitted. A detached `HEAD`, a conflict, or an
 uncommitted edit to the same lines answers 409 and changes nothing; on success the worktree and the merged
 branch are removed and the task records `diff.merged` and
-`diff.merged_into`. `pull_request` pushes the branch with
+`diff.merged_into`. A message to the task after that starts a new change in
+the same session, in a new worktree at the same path, and the merge moves to
+the task's `landed` list. `pull_request` pushes the branch with
 `git push -u origin` and runs `gh pr create --fill --head <branch>` (with
 `--base` set to the checkout branch's upstream); without `gh`, `pull_request`
 is GitHub's compare page. The worktree stays, so a follow-up and a second
