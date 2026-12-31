@@ -1488,6 +1488,12 @@ input:is([type="radio"], [type="checkbox"]) {
   margin-top: 12px;
 }
 
+/* What waits is a part of its own, apart from the words and where they run. */
+.start .start-tasks {
+  max-width: 852px; /* the box's 836, and 8 on either side for the hover */
+  margin-top: 28px;
+}
+
 .start .nt-box::before {
   line-height: 22px;
 }

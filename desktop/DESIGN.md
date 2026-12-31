@@ -47,6 +47,9 @@ rules are marked ✓. Run it before you commit.
   are 400, 500 and 600. Code and paths are in the mono font.
 - **One left edge.** The title, the text and the box of a page begin at the
   same place, and nothing shifts when a pane opens or an edge is dragged.
+  A list under a box keeps the box's two lines: its marks under the ›, its
+  heading and words under what is written. A new part starts 28 px below the
+  last one, and its heading stands close to its own list.
 - **One row of tools.** What stands in a bar, an icon or a word, is 26 px
   high with 6 px around it and 2 px to the next, so what is seen is 14 px
   apart. The last one ends where the text of the column under it ends. Give a

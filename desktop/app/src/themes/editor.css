@@ -891,7 +891,7 @@
 
 .start h2 {
   margin: 0 0 4px;
-  padding: 0 8px;
+  padding: 0 8px 0 32px;
   font-size: 13px;
   line-height: 20px;
   font-weight: 500;

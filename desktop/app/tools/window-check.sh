@@ -363,9 +363,18 @@ PIDS+=($!)
 disown
 for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.5; done
 
+# What a project's first page lists under the box: a part of its own, with its
+# words on the line of what is written in the box and its marks under the ›.
+export BELOW='((q, left) => {
+  const words = left(q(".start textarea")), lists = [...document.querySelectorAll(".start-tasks section")];
+  const text = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+  return lists.length > 0 && text(lists[0].querySelector("h2")).top - q(".where-bar").getBoundingClientRect().bottom >= 24
+    && lists.every((l) => [...l.querySelectorAll("h2, .start-row-title, .start-more")].every((e) => Math.abs(text(e).left - words) < 1)
+      && [...l.querySelectorAll(".status-mark")].every((m) => Math.abs(left(m) - left(q(".nt-box"))) < 1));
+})((s) => document.querySelector(s), (e) => e.getBoundingClientRect().left)'
 # Through a file: the bash of macOS (3.2) misreads quotes inside "$(... <<PY)".
 python3 - "$REPO" "$TREE" "$NOTES" > "$WORK/steps.json" <<'PY'
-import json, sys
+import json, os, sys
 repo, tree, notes = sys.argv[1:]
 code = "(document.querySelector('.file-editor .cm-content')?.textContent || '')"
 # Where words stand and how they are set, kept to compare after a step: the
@@ -1216,8 +1225,8 @@ print(json.dumps([
     # Several agents on one goal: the split is shown with its reasons, starts
     # on a go, runs where the code allows it, and ends as one change.
     # A crew is an experiment: not offered until it is turned on from the palette.
-    {"name": "14x0-not-offered", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "settle": 500,
-     "expect": "!document.querySelector('.crew-pick')"},
+    {"name": "14x0-not-offered", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start-row .status-mark", "settle": 500,
+     "expect": "!document.querySelector('.crew-pick') && " + os.environ["BELOW"]},
     {"name": "14x0a-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
     {"name": "14x0b-palette", "type": "experiment crew", "wait": "[cmdk-item] >> text=Experiments: offer Crew", "settle": 200},
     # The edge of the docs and files ends above the bar: it takes no click there.
@@ -1722,12 +1731,12 @@ KERNELS_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$KERNEL
 KERNELS_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$KERNELS_LOG" | head -1 | cut -d= -f2)"
 [[ -n "$KERNELS_API" && -n "$KERNELS_KEY" ]] || { cat "$KERNELS_LOG"; echo "no API port or session key" >&2; exit 1; }
 python3 - "$KERNELS" > "$WORK/kernel-steps.json" <<'PY'
-import json, sys
+import json, os, sys
 repo = sys.argv[1]
 print(json.dumps([
     # Its first page says where each chip is held up, a click from the screen.
     {"name": "18-start", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start-row-tight", "timeout": 40000, "settle": 500,
-     "expect": "[...document.querySelectorAll('.start-row')].map((r) => r.textContent).join('|').match(/Apple M3 Max.*Compute 77%.*NVIDIA H100.*L2 88%/)"},
+     "expect": "[...document.querySelectorAll('.start-row')].map((r) => r.textContent).join('|').match(/Apple M3 Max.*Compute 77%.*NVIDIA H100.*L2 88%/) && " + os.environ["BELOW"]},
     {"name": "18a-path", "click": ".start-row >> nth=0", "wait": ".dp-path", "timeout": 20000, "settle": 800,
      # Both chips, the worktree's version beside the others, and the newest of
      # the first chip drawn large with its fullest part chosen.
