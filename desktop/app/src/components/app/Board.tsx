@@ -1,4 +1,4 @@
-import { AlertTriangle, CircleDashed, FileText, FolderGit2, Github, Layers, ListChecks, Play, Plus } from "lucide-react";
+import { AlertTriangle, Check, CircleDashed, FileText, FolderGit2, Github, Layers, ListChecks, Play, Plus } from "lucide-react";
 import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -80,7 +80,7 @@ function dropped(held: Held | null, to: Column): "place" | "start" | "ask" | "re
   return row.need === "needs" ? "resolve" : null;
 }
 
-const SAYS = { place: "", start: "Start it", ask: "Say what to change", review: "Merge or open a pull request", resolve: "Mark as read", pick: "Pick a version" };
+const SAYS = { place: "", start: "Start it", ask: "Say what to change", review: "Merge or open a pull request", resolve: "Done with it", pick: "Pick a version" };
 
 /** The threads of every project by how far they are, after what is still to
  *  do. A card is written here, starts when it is dragged to *In progress*,
@@ -273,13 +273,20 @@ export function Board({ rows, items, words, open }: {
                   title={row.title}
                   detail={[key !== "done" && row.what, several && row.repoName].filter(Boolean).join(" · ") || agentName(row.task.agent)}
                   end={
-                    row.docs.length > 0 && (
-                      <button type="button" className="board-docs" onClick={() => go({ kind: "docupdate", repo: row.repo, id: row.docs[0].id })}>
-                        <Kind from="docs">
-                          {row.docs.length} doc {row.docs.length === 1 ? "update" : "updates"}
-                        </Kind>
-                      </button>
-                    )
+                    <>
+                      {dropped({ row, from: key }, "done") === "resolve" && (
+                        <Button size="icon" variant="ghost" className="board-start" aria-label={`Done: ${row.title}`} title="Done with this answer" onClick={() => resolve(row)}>
+                          <Check />
+                        </Button>
+                      )}
+                      {row.docs.length > 0 && (
+                        <button type="button" className="board-docs" onClick={() => go({ kind: "docupdate", repo: row.repo, id: row.docs[0].id })}>
+                          <Kind from="docs">
+                            {row.docs.length} doc {row.docs.length === 1 ? "update" : "updates"}
+                          </Kind>
+                        </button>
+                      )}
+                    </>
                   }
                 >
                   {unsure && (

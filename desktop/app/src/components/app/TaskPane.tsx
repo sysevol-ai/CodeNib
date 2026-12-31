@@ -379,34 +379,20 @@ export function FirstWords({ first }: { first: Annotation | undefined }) {
   );
 }
 
-/** An answer on screen is read: it leaves Needs you by itself, once the window
- *  is in front for a moment. */
-export function useReadAnswer(repo: string, task: Task | undefined) {
+/** Marks an answer as done with, which moves it to *Done*; null when there is
+ *  none to settle. Reading it is not enough: only the person says so. */
+export function useAnswerDone(repo: string, task: Task | undefined): (() => void) | null {
   const { data, call, refreshNotes } = useStore();
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
   const first = task ? taskInput(task, annotations) : undefined;
-  const unread = task && first && taskNeed(task, annotations) === "needs" && isAnswer(task, annotations);
-  const path = unread ? repoPath(d, `/annotations/${threadRoot(first, annotations).id}`) : null;
-  useEffect(() => {
-    if (!path) return;
-    let timer = 0;
-    const look = () => {
-      window.clearTimeout(timer);
-      if (!document.hasFocus()) return;
-      timer = window.setTimeout(() => {
-        void call(repo, "PATCH", path, { status: "resolved" })
-          .then(() => refreshNotes(repo))
-          .catch(() => undefined);
-      }, 1500);
-    };
-    look();
-    window.addEventListener("focus", look);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("focus", look);
-    };
-  }, [path, repo, call, refreshNotes]);
+  const waits = task && first && taskNeed(task, annotations) === "needs" && isAnswer(task, annotations);
+  const path = waits ? repoPath(d, `/annotations/${threadRoot(first, annotations).id}`) : null;
+  if (!path) return null;
+  return () =>
+    void call(repo, "PATCH", path, { status: "resolved" })
+      .then(() => refreshNotes(repo))
+      .catch((e) => toast.error(message(e)));
 }
 
 /** The files a conversation can name: the repository's, and any the task
@@ -1960,7 +1946,7 @@ export function TaskView({
   const first = task ? taskInput(task, annotations) : undefined;
   const waiting = useWaiting(repo, taskId);
   const box = useRef<HTMLTextAreaElement>(null);
-  useReadAnswer(repo, task);
+  const answerDone = useAnswerDone(repo, task);
   const parentTask = task?.parent ? d?.notes?.tasks.find((t) => t.id === task.parent) : undefined;
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const [text, setText] = useState(() => draftOf(taskId).text);
@@ -3039,6 +3025,12 @@ export function TaskView({
                 >
                   <Check />
                   Carry out the plan
+                </Button>
+              )}
+              {answerDone && (
+                <Button size="sm" onClick={answerDone} title="You are done with this answer: it moves to Done">
+                  <Check />
+                  Done
                 </Button>
               )}
               {answer && place.kind !== "none" && (

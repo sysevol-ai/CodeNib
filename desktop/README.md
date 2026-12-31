@@ -582,8 +582,9 @@ runs, and a change still at work opens on its worktree.
 Drag a card to *In progress*, or press its play button, and its agent starts.
 The thread then moves by itself: to *Review* when it needs you, and to *Done*
 once you have settled it. A card can ask a question too: when its agent changes no
-file, the card shows a new answer to read, with nothing to merge. While CodeNib runs its tests and checks its limits, the
-card says *Checking*. A thread dragged to *Done* opens its review, where you
+file, the card shows a new answer to read, with nothing to merge. Reading it leaves
+it in *Review*; **Done**, on the card or at the top of the thread, moves it on.
+While CodeNib runs its tests and checks its limits, the card says *Checking*. A thread dragged to *Done* opens its review, where you
 merge it or open a pull request; nothing is merged by dragging.
 
 A coloured label marks what is not a thread: *Doc update*, for

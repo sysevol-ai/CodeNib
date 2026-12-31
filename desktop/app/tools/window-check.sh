@@ -1743,6 +1743,19 @@ print(json.dumps([
     {"name": "20m2-words", "click": ".card-dialog textarea", "type": "What does price_of() give for a plum?"},
     {"name": "20m3-start", "click": ".card-foot [type=submit]", "wait": ".board-card:has-text('for a plum')", "timeout": 20000, "settle": 300,
      "expect": "!document.querySelector('.card-dialog') && !/for a plum/.test(document.querySelector('.board-col[aria-label=\"To do\"]').textContent)"},
+    # An answer that was read stays in Review until the person is done with it.
+    {"name": "20n-answered", "wait": ".board-col[aria-label='Review'] .board-card:has-text('for a plum') .board-start", "timeout": 60000, "settle": 200},
+    {"name": "20n1-read", "click": ".board-col[aria-label='Review'] .board-card:has-text('for a plum') .board-open", "wait": ".tv-actions >> text=Done", "settle": 2500,
+     "expect": "[...document.querySelectorAll('.tv-actions button')].some((b) => b.textContent.trim() === 'Done')"},
+    {"name": "20n2-stays", "run": "window.__MENU__('inbox')", "wait": ".board-col[aria-label='Review'] .board-card:has-text('for a plum')", "settle": 300},
+    {"name": "20n3-done", "click": ".board-col[aria-label='Review'] .board-card:has-text('for a plum') .board-start", "wait": ".board-col[aria-label='Done'] .board-card:has-text('for a plum')", "settle": 300,
+     "expect": "!/for a plum/.test(document.querySelector('.board-col[aria-label=Review]').textContent) && !document.querySelector('.board-col[aria-label=Done] .board-start')"},
+    # Asked more, it comes back.
+    {"name": "20n4-open", "click": ".board-col[aria-label='Done'] .board-card:has-text('for a plum') .board-open", "wait": ".tv-box textarea", "settle": 400,
+     "expect": "![...document.querySelectorAll('.tv-actions button')].some((b) => b.textContent.trim() === 'Done')"},
+    {"name": "20n5-more", "click": ".tv-box textarea", "type": "And for a pear?", "press": "Enter", "wait": ".tv-actions >> text=Done", "timeout": 60000, "settle": 300},
+    {"name": "20n6-end", "click": ".tv-actions button:has-text('Done')", "settle": 1200,
+     "expect": "document.querySelector('.task-view') && ![...document.querySelectorAll('.tv-actions button')].some((b) => b.textContent.trim() === 'Done')"},
 ]))
 PY
 (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS_FILE="$WORK/versions-steps.json" \

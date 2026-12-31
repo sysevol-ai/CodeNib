@@ -642,7 +642,7 @@ def main() -> int:
     goal = re.search(r"\A/goal (.+)", prompt)
     if goal:
         pursue(session, goal.group(1), emit)
-    code = re.search(r"\badd ([A-Z]{3,})\b", prompt, re.IGNORECASE)
+    code = re.search(r"\b[Aa]dd ([A-Z]{3,})\b", prompt)
     if "dropped" in prompt:
         # The connection to the model drops, and Claude Code tries again.
         for attempt in (1, 2, 3):

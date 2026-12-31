@@ -276,7 +276,7 @@ All notable user-facing changes are recorded here. CodeNib follows
   now goes on in the same task and session instead of starting a new one.
 - In the Mac app ⌘T lists the tasks of every open repository, ⇧⌘[ and ⇧⌘] step
   through them, ↩ sends a message and ⇧↩ starts a line. An answer you have read
-  leaves *Needs you* by itself, and its row stays where it is while you read.
+  stays in *Review* until you press *Done*.
 - A stale Python graph is now patched by default: `codenib index` and a
   running Wiki rebuild only the changed files with the graph's own builder
   instead of the whole graph. `CODENIB_GRAPH_INCREMENTAL=off` rebuilds in
