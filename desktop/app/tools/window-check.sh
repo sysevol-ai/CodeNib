@@ -1759,7 +1759,7 @@ print(json.dumps([
      "expect": "/plain copy: 0\\.\\d+ ns/.test(document.querySelector('.sw-tip').textContent)"},
     {"name": "18d4-other", "click": ".sw-version >> nth=0", "wait": ".sw-version.is-on >> text=baseline", "settle": 300,
      "expect": "/where it started/.test(document.querySelector('.sw-version.is-on').textContent)"},
-    # Off a Mac the sweep says why it cannot run, and nothing is kept.
+    # The sweep offers each of the project's Metal kernels to run.
     {"name": "18d5-run", "click": "text=Sweep a kernel", "wait": ".sw-run select", "settle": 200,
      "expect": "[...document.querySelectorAll('.sw-run option')].map((o) => o.textContent).join() === 'kernels/blur-one-read.metal,kernels/blur.metal'"},
     # A drag across sizes reads them alone: the numbers and a row for each.
