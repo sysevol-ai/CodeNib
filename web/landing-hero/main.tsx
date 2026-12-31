@@ -19,6 +19,12 @@ if (mount) {
   const demo = mount.dataset.demo || "https://demo.codenib.ai";
   const maps = captured as CapturedMap[];
   createRoot(mount).render(
-    <StrictMode>{field ? <FieldHero maps={maps} demo={demo} /> : <LandingMap maps={maps} demo={demo} />}</StrictMode>,
+    <StrictMode>
+      {field ? (
+        <FieldHero maps={maps} demo={demo} pausable={field.dataset.pause === "true"} />
+      ) : (
+        <LandingMap maps={maps} demo={demo} />
+      )}
+    </StrictMode>,
   );
 }

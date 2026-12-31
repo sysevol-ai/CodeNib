@@ -23,6 +23,11 @@ checks did not run, so run them yourself.
   Chromium: the app's window is WebKit, and a Chromium-only pass is not the
   app's engine.
 
+In a window step, `.tp-events[data-live=no]` also matches the page of a subagent
+or a workflow, which ends before its thread does. To wait for the thread, use
+`.tv-events[data-live=no]`; a fixed pause passed here and failed on the Mac
+(#1319).
+
 A new check goes into `.github/workflows/desktop.yml` in the same change, or
 nothing runs it: `inbox-check` crashed unnoticed from #1271 on.
 
@@ -39,3 +44,15 @@ nothing runs it: `inbox-check` crashed unnoticed from #1271 on.
 `API_LEVEL` in `codenib/_api.py`, the CHANGELOG's latest entry and the end of
 `delta-comparison.md` are taken by whichever PR merges first. After rebasing
 on main, take the next number again and re-read where your entry goes.
+
+## Names two PRs both take
+
+Two PRs that each pass can break the app once both are merged. After merging
+main into a branch, run the window check again.
+
+- Every sheet in `app/src/themes/` is loaded on every page. `.dp` was a column in
+  #1282 and a page in #1289, and the page lay in one heap. `design-check.py`
+  refuses a class that the sheets of two features style; add a new feature's
+  sheet to its `FEATURES`.
+- The window check finds a control by its label. When you move or rename one,
+  search `window-check.sh` for the old label (#1289 left eight steps behind).

@@ -71,7 +71,7 @@ def picture_call(text: str, name: str, path: str) -> Optional[Dict[str, Any]]:
         # More than any GPU keeps close by, and one that is no square: a kernel
         # that takes the width for the height is right on every square.
         "sizes": {"w": 2048, "h": 2048},
-        "also": [{"w": 257, "h": 130}],
+        "also": [{"w": 1024, "h": 1024}, {"w": 257, "h": 130}],
         "args": [
             {"name": "in", "type": reads, **size, "fill": {"uniform": [0, 1]}},
             {"name": "out", "type": writes, **size, "role": "out"},

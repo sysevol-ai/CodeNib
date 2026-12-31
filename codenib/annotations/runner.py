@@ -72,6 +72,7 @@ from .agents import (
     add_usage,
     answer_of,
     carry_cost,
+    is_stopping,
     may_start,
     new_session_id,
     said_in,
@@ -83,12 +84,12 @@ from .agents import (
 )
 from .checks import run_checks, test_hint
 from .commands import is_command
-from .crew import brief, lead_note
 from .doing import set_doing
 from .events import (
     EVENTS_FILE,
     PLAN_PREFIX,
     SUBAGENT,
+    WORKFLOW,
     EventLog,
     OnEvent,
     relativize,
@@ -212,7 +213,7 @@ def _copied_from(tasks: TaskStore, task: Task, agent: Any) -> Tuple[str, float]:
     what that had cost. ("", 0) unless it is the same agent's, still kept by
     Claude Code and, for a fork of its end, not being added to."""
 
-    if not task.parent or task.crew or not isinstance(agent, ClaudeCode):
+    if not task.parent or not isinstance(agent, ClaudeCode):
         return "", 0.0
     try:
         source = tasks.get(task.parent)
@@ -1398,18 +1399,6 @@ def _parent_worktree(repo: Path, tasks: TaskStore, task: Task) -> List[Path]:
     return [found] if found is not None and found.is_dir() else []
 
 
-def _given_by_lead(repo: Path, tasks: TaskStore, task: Task, worktree: Path) -> None:
-    """Let a crew's part start with the ignored files as the parts before it
-    left them; the branch it starts from holds none."""
-
-    for lead in _parent_worktree(repo, tasks, task):
-        runs = tasks.run_dir(task.parent), tasks.run_dir(task.id)
-        try:
-            workspace.give(repo, lead, runs[0], worktree, runs[1])
-        except OSError as exc:
-            log.warning("could not bring the lead's files to %s: %s", worktree, exc)
-
-
 def _follow(checkout: Path, worktree: Path) -> None:
     """Let a plain ``git pull`` in the task's worktree bring what it brings in
     the checkout. A push still refuses to go to that branch, whose name is
@@ -1608,7 +1597,7 @@ def _describe(event: Dict[str, Any], label: str) -> str:
         return f"{label} is searching the code"
     if kind == "edit":
         return f"{label} is editing {event.get('path')}"
-    if kind == "run" and str(event.get("command") or "").startswith(SUBAGENT):
+    if kind == "run" and str(event.get("command") or "").startswith(HANDED):
         return f"{label} started a {str(event['command'])[:80]}"
     if kind == "run":
         return f"{label} ran {str(event.get('command') or '')[:80]}"
@@ -1630,6 +1619,8 @@ def _is_plan(event: Dict[str, Any]) -> bool:
 MAX_HEARD = 100
 #: Subagents of one run kept on its task; its log has them all.
 MAX_SUBAGENTS = 50
+#: How the command of a step that hands work on starts.
+HANDED = (SUBAGENT, WORKFLOW)
 
 
 #: Files larger than this are named, not compared, when an agent edits them.
@@ -1660,6 +1651,8 @@ class _Emitter:
         self.away = False
         #: The subagents this run started; see ``Task.subagents``.
         self.subagents: List[Dict[str, Any]] = []
+        #: The workflow each of a workflow's agents at work is one of.
+        self._flow_of: Dict[str, Dict[str, Any]] = {}
         #: The tree the turn starts from, and each edited file as last seen:
         #: what an edit did, for an agent that only names the file (Codex).
         self.tree = ""
@@ -1725,6 +1718,8 @@ class _Emitter:
             # One the person sent already stands in their message.
             if kept is None or Path(str(event.get("path") or "")).name == kept.name:
                 return
+        if event.get("exit") and any(map(is_stopping, self.roots[:1])):
+            event = {**event, "exit": None}
         self._handed(event)  # first: the step is what a reader waits for
         self.events.append(
             str(event.get("kind")),
@@ -1739,6 +1734,7 @@ class _Emitter:
             thread=event.get("thread"),
             name=event.get("name"),
             within=event.get("within"),
+            phase=event.get("phase"),
         )
         if event.get("kind") == "letter" and event.get("call"):
             letters.given(self.tasks.repo, self.task_id, [str(event["call"])])
@@ -1769,15 +1765,31 @@ class _Emitter:
         call, command = str(event.get("call") or ""), str(event.get("command") or "")
         if not call:
             return
-        if event.get("kind") == "run" and command.startswith(SUBAGENT):
+        flow = self._flow_of.get(call)
+        if event.get("kind") == "run" and command.startswith(HANDED):
+            within = str(event.get("within") or "")
+            flow = next(
+                (s for s in self.subagents if s["call"] == within and "agents" in s),
+                None,
+            )
             started = {
                 "call": call,
-                "name": command[len(SUBAGENT) :][:200],
+                "name": command.partition(": ")[2][:200],
                 "at": utc_now(),
             }
+            if command.startswith(WORKFLOW):
+                started.update(agents=0, over=0)
             if event.get("within"):
                 started["within"] = str(event["within"])
-            self.subagents = [*self.subagents, started][-MAX_SUBAGENTS:]
+            if flow is not None:
+                # A workflow may start dozens: it says how many it did.
+                self._flow_of[call] = flow
+                flow["agents"] += 1
+            else:
+                self.subagents = [*self.subagents, started][-MAX_SUBAGENTS:]
+        elif event.get("kind") == "out" and flow is not None:
+            flow["over"] += 1
+            del self._flow_of[call]
         elif event.get("kind") == "out":
             of = next((s for s in self.subagents if s["call"] == call), None)
             if of is None:
@@ -2014,8 +2026,6 @@ def run_task(
             if keep:
                 tasks.update(task.id, progress="Copying your checkout")
                 left = workspace.carry(theirs, worktree, run_dir)
-                if task.crew:
-                    _given_by_lead(repo, tasks, task, worktree)
             if keep:
                 tasks.update(
                     task.id,
@@ -2040,7 +2050,7 @@ def run_task(
             tasks.update(task.id, session=fresh)
         _keep_out_of_parent(tasks, task, agent)
         results: Dict[str, Dict[str, Any]] = {}
-        usage: Dict[str, Any] = dict(task.usage)  # a crew's planning, if any
+        usage: Dict[str, Any] = dict(task.usage)
         last_error = ""
         said: List[str] = []
         pending = list(inputs)
@@ -2097,9 +2107,7 @@ def run_task(
                 context=given.text,
                 plain=plain,
             )
-            if task.crew or task.kind == "change":
-                prompt = brief(repo, task) + prompt
-            if task.parent and base and not task.crew:
+            if task.parent and base:
                 here = cwd if "@" in (session or "") else None
                 whole = not task.parent_turn
                 until = task.parent_turn
@@ -2727,7 +2735,7 @@ def follow_up(
         notes = comments.note_for(comments.under_way(store, task.id))
         more = "".join(f"\n\n{part}" for part in (notes, given.text) if part)
         hint = test_hint(worktree, repo, run_dir)
-        intro = parking.lost_note(worktree, run_dir) + lead_note(repo, task)
+        intro = parking.lost_note(worktree, run_dir)
         bare = bool(getattr(agent, "trusted", False))
         hint += "" if bare else COMMIT_NOTE
 
@@ -2743,7 +2751,7 @@ def follow_up(
         elif not task.heard_to and getattr(agent, "session_flags", False):
             # Its first turn was stopped before the agent was up.
             copy = _copy_of_parent(tasks, task, agent, session)
-            if task.parent and not task.crew:
+            if task.parent:
                 here, until = worktree if copy else None, task.parent_turn
                 note = _fork_note(repo, task.parent, state, here, not until, until)
                 caught_up = note + caught_up
@@ -3072,8 +3080,6 @@ def hand_over(
             raise AnnotationError("the agent is still working; stop it or let it end")
         if task.planning:
             raise AnnotationError("its plan waits for the person's go-ahead first")
-        if task.crew and task.stage:
-            raise AnnotationError("a crew's lead keeps its agent")
         if own_worktree(repo, task) is None and not _reopens(store, task):
             raise AnnotationError("this thread's worktree is gone")
         others = dict(task.others)

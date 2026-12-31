@@ -118,14 +118,9 @@ class Task:
     asking: List[str] = field(default_factory=list)
     #: The subagents of its last run, in the order they were started:
     #: ``{"call", "name", "at"}``, ``within`` for one that another started, and
-    #: once it answered ``ended`` and whether it ``failed``.
+    #: once it answered ``ended`` and whether it ``failed``. A workflow is one,
+    #: with how many ``agents`` it started and how many of them are ``over``.
     subagents: List[Dict[str, Any]] = field(default_factory=list)
-    #: The crew it belongs to, by the id of the crew's lead task (which names
-    #: itself); see ``crew``.
-    crew: str = ""
-    #: For a lead: ``planning``, ``ready`` (waits for the person's go),
-    #: ``running`` or ``joining``; "" once it is a change like any other.
-    stage: str = ""
     #: The name the person gave it; "" to go by its first request's words.
     title: str = ""
     #: The name ``titles.py`` gave it; ``title`` is the person's when it differs.

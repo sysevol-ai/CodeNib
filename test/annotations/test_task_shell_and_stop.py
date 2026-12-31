@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from codenib.annotations import agents
 from codenib.annotations.agents import (
     CODE_TOOLS,
     EDIT_TOOLS,
@@ -21,6 +22,9 @@ from codenib.annotations.agents import (
     CommandAgent,
     stop_agent,
 )
+from codenib.annotations.events import EventLog
+from codenib.annotations.runner import _Emitter
+from codenib.annotations.tasks import TaskStore
 
 
 def _flag(argv: list[str], name: str) -> str:
@@ -135,6 +139,26 @@ def test_a_stopped_agent_ends_the_command_it_runs(tmp_path: Path):
 
     assert _stopped_run(script, worktree, ready) == STOPPED
     assert ended.exists()
+
+
+@pytest.mark.parametrize("stopped, exit", [(False, 1), (True, None)])
+def test_a_command_the_stop_cut_off_did_not_fail(git_repo, tmp_path, stopped, exit):
+    tasks = TaskStore(git_repo)
+    task = tasks.create(["01mavezrphh9abyn9ttjn7rd1b"], "change")
+    log = EventLog(tmp_path / "events.jsonl")
+    emit = _Emitter(tasks, task.id, log, [git_repo], "Claude Code")
+    told = threading.Event()
+    if stopped:
+        told.set()
+    key = str(git_repo.resolve())
+    agents._LIVE_RUNS[key] = (None, told, None)
+    try:
+        emit({"kind": "run", "call": "c1", "command": "make"})
+        emit({"kind": "out", "call": "c1", "output": "killed", "exit": 1})
+        emit.flush()
+    finally:
+        del agents._LIVE_RUNS[key]
+    assert [e.get("exit") for e in log.read() if e["kind"] == "out"] == [exit]
 
 
 def test_an_agent_that_will_not_end_is_killed(

@@ -141,6 +141,11 @@ export class FieldEngine {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly events: FieldEvents;
   private readonly reduced: boolean;
+  /** Paused by the visitor: the field's clock stops, and only a change or a
+   * hover draws a new frame. */
+  private held = false;
+  private heldAt = 0;
+  private lag = 0;
   private dpr = 1;
   private width = 0;
   private height = 0;
@@ -224,8 +229,22 @@ export class FieldEngine {
     this.canvas.width = Math.round(width * this.dpr);
     this.canvas.height = Math.round(height * this.dpr);
     // Points still flying to their seats fly on to the new ones.
-    const flying = performance.now() - this.morphAt < MORPH_MS + MORPH_SPREAD_MS;
+    const flying = this.clock() - this.morphAt < MORPH_MS + MORPH_SPREAD_MS;
     if (this.scene) this.place(this.scene, flying);
+    this.wake();
+  }
+
+  /** The field's own clock: real time less the time spent paused. */
+  private clock(real = performance.now()) {
+    return this.held ? this.heldAt : real - this.lag;
+  }
+
+  setHeld(held: boolean) {
+    if (held === this.held) return;
+    const real = performance.now();
+    if (held) this.heldAt = real - this.lag;
+    else this.lag = real - this.heldAt;
+    this.held = held;
     this.wake();
   }
 
@@ -258,7 +277,7 @@ export class FieldEngine {
     if (this.scene && this.scene.key === scene.key && this.sameAreas(this.scene, scene)) {
       this.scene = scene;
       this.buildAnchors(scene, this.counts);
-      this.routeAt = Math.max(performance.now() + 300, this.morphAt + MORPH_MS + 500);
+      this.routeAt = Math.max(this.clock() + 300, this.morphAt + MORPH_MS + 500);
       this.lastRoute = "";
       this.wake();
       return;
@@ -283,7 +302,7 @@ export class FieldEngine {
   private place(scene: FieldScene, animate: boolean) {
     const { region } = this;
     if (region.w < 10 || region.h < 10) return;
-    const now = performance.now();
+    const now = this.clock();
     const first = !this.placed.length;
 
     // Where every point is right now becomes where it flies from.
@@ -402,6 +421,8 @@ export class FieldEngine {
     }
     this.count = Math.max(this.count, seated);
     this.live = seated;
+    // Paused, a new map is placed at once: its clock would never carry it there.
+    if (this.held) animate = false;
     this.morphAt = animate && !this.reduced ? now : now - MORPH_MS - MORPH_SPREAD_MS;
 
     this.buildCurves(scene);
@@ -574,10 +595,11 @@ export class FieldEngine {
     return { at: -1, travel: 1, since: t };
   }
 
-  private tick = (now: number) => {
+  private tick = (real: number) => {
     this.frame = 0;
     if (this.destroyed || !this.scene || !this.width) return;
     if (!this.visible) return;
+    const now = this.clock(real);
     const { ctx } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -606,7 +628,7 @@ export class FieldEngine {
     if (settled > 0 && route) this.drawRoute(now, route, settled);
     this.reportRoute(route);
 
-    if (!this.reduced || morph < 1) this.frame = requestAnimationFrame(this.tick);
+    if ((!this.reduced && !this.held) || morph < 1) this.frame = requestAnimationFrame(this.tick);
   };
 
   private drawCurves(now: number, settled: number) {
@@ -647,7 +669,7 @@ export class FieldEngine {
   private drawPoints(now: number) {
     const { ctx } = this;
     for (const bucket of this.buckets) bucket.length = 0;
-    const push = !this.reduced && this.pointerX > -1e3;
+    const push = !this.reduced && !this.held && this.pointerX > -1e3;
     const { radius, force, spring, damping } = POINTER;
     const breathe = this.reduced ? 0 : 1;
     const stand = this.emphasis();

@@ -138,7 +138,7 @@ def name(
 
     tasks = TaskStore(repo, state)
     task = tasks.get(task_id)
-    if task.title or task.away.get("words") or (task.crew and task.crew != task.id):
+    if task.title or task.away.get("words"):
         return ""
     asked = _asked(repo, task_id, state)
     line = first_line(asked)

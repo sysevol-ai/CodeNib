@@ -8,7 +8,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Need } from "@/lib/model";
 import type { Move } from "@/lib/dataPath";
-import { atItsLeast, BEFORE, ms, percent, type Chip, type Held, type Result, type Seen, type Trials } from "@/lib/trials";
+import { atItsLeast, atOtherSizes, BEFORE, ms, percent, slowerAt, type Chip, type Held, type Result, type Seen, type Trials } from "@/lib/trials";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
 import { CodeLine } from "./CodeLines";
@@ -54,8 +54,8 @@ function said(trials: Trials, chip: Chip, id: string): string[] {
         : share > 0.5
           ? `It waits for memory ${percent(share)} of the time.`
           : share > 0.05
-            ? `It computes most of the time, and waits for memory ${percent(share)} of it.`
-            : "It computes all of the time: its data is there when it needs it.",
+            ? `It waits for memory ${percent(share)} of the time, and computes or reads what is close by for the rest.`
+            : "It does not wait for memory: with its data close by it takes as long.",
       chip.limit ? `Moving its data alone takes ${ms(chip.limit.ms)}.` : "",
     ];
   }
@@ -84,7 +84,7 @@ function said(trials: Trials, chip: Chip, id: string): string[] {
     r.again?.state === "timed" && r.again.saved !== undefined
       ? `Measured again as you kept it: ${percent(r.again.saved)} ${r.again.saved > 0 ? "less" : "more"} time.`
       : "";
-  return [why, verdict, over, least, elsewhere(trials, chip, v.on), right, again];
+  return [why, verdict, over, ...atOtherSizes(chip, r), least, elsewhere(trials, chip, v.on), right, again];
 }
 
 export function Versions({
@@ -122,6 +122,7 @@ export function Versions({
   const most = Math.max(before ?? 1, ...trials.versions.map((v) => took(v.on[chip.id]) ?? 0));
   const x = (n: number) => Math.min(100, (n / most) * 100);
   const seen: Seen | undefined = id === BEFORE ? trials.before?.[chip.id] : trials.versions.find((v) => v.id === id)?.on[chip.id];
+  const probes = (trials.probes ?? []).filter((p) => p.of === id);
   const keep = (version: string) => {
     if (!onKeep || keeping) return;
     setKeeping(version);
@@ -153,7 +154,8 @@ export function Versions({
           const time = took(r);
           const again = r?.again && r.again.state === undefined;
           const mark: Need | undefined =
-            keeping === one || again || (one === BEFORE && trials.looking) ? "working" : (MARK[r?.state ?? "none"] ?? (one === now ? "done" : undefined));
+            keeping === one || again || r?.timing || (one === BEFORE && trials.looking) ? "working" : (MARK[r?.state ?? "none"] ?? (one === now ? "done" : undefined));
+          const slower = slowerAt(r);
           const turns = again ? r?.again?.turns : r?.state === "measuring" ? r.turns : undefined;
           return (
             <div key={one} className="vs-row" data-state={r?.state ?? "none"} data-verdict={r?.verdict} data-over={r?.over?.verdict} aria-current={id === one}>
@@ -178,6 +180,7 @@ export function Versions({
                         : `${r.saved > 0 ? "−" : "+"}${percent(r.saved)}`
                       : ""}
                 </span>
+                {!!slower.length && <span className="vs-there">Slower at {slower.map((t) => `${t.at}, +${percent(t.saved)}`).join("; ")}</span>}
               </button>
               {onKeep && (working ? one !== BEFORE : one !== now) && (one === BEFORE ? trials.versions.length > 0 : r?.state === "timed") && (
                 <Button
@@ -209,6 +212,25 @@ export function Versions({
           </button>
         )}
       </p>
+      {!!probes.length && (
+        <ol className="vs-held" aria-label="Experiments">
+          {probes.map((p, i) => (
+            <li key={i}>
+              <span className="vs-line is-probe" title={`${p.title}: an experiment, whose answer need not be right`}>
+                {p.share === undefined ? <StatusMark status="working" /> : <span className="vs-share">{percent(p.share)}</span>}
+                <span className="vs-part">
+                  <i style={{ flexGrow: Math.min(1, p.share ?? 0) }} />
+                  <i className="is-rest" style={{ flexGrow: 1 - Math.min(1, p.share ?? 0) }} />
+                </span>
+                <span className="vs-probe">
+                  {p.title}
+                  {p.ms !== undefined && <span className="vs-n">{ms(p.ms)}</span>}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
       {!!seen?.lines?.length && (
         <ol className="vs-held" aria-label="The lines the time goes to">
           {seen.lines.slice(0, 5).map((h, _, all) => (
@@ -255,9 +277,9 @@ export function Share({ share }: { share?: number }) {
 /** Over the lines of a diff: where the marks beside them end. */
 export function DataPathHead({ stops, again }: { stops: string[]; again?: boolean }) {
   return (
-    <span className="diff-row dp-head" aria-hidden="true">
-      <span className="dp">
-        {again && <span className="dp-again">first at</span>}
+    <span className="diff-row mv-head" aria-hidden="true">
+      <span className="mv">
+        {again && <span className="mv-again">first at</span>}
         {stops.map((s, i) => (
           <span key={s} style={{ "--to": i + 1 } as React.CSSProperties}>
             {s}
@@ -273,9 +295,9 @@ export function DataPathHead({ stops, again }: { stops: string[]; again?: boolea
  *  time names the line that had it. */
 export function DataPath({ moves, stops }: { moves: Move[]; stops: string[] }) {
   return (
-    <span className="dp" data-moves={moves.length || undefined}>
+    <span className="mv" data-moves={moves.length || undefined}>
       {stops.map((s, i) => (
-        <i key={s} className="dp-stop" style={{ "--to": i + 1 } as React.CSSProperties} />
+        <i key={s} className="mv-stop" style={{ "--to": i + 1 } as React.CSSProperties} />
       ))}
       {moves.map((m, i) => {
         const sure = m.sure ?? m.to;
@@ -283,18 +305,18 @@ export function DataPath({ moves, stops }: { moves: Move[]; stops: string[] }) {
         return (
           <i
             key={i}
-            className={cn("dp-move", m.lost ? "is-lost" : m.way === "out" ? "is-out" : "is-in", m.to === 1 && "is-near")}
+            className={cn("mv-move", m.lost ? "is-lost" : m.way === "out" ? "is-out" : "is-in", m.to === 1 && "is-near")}
             style={{ "--sure": sure, "--to": m.to } as React.CSSProperties}
             role="img"
             aria-label={said}
             title={said}
           >
-            {sure < m.to && <i className="dp-maybe" />}
+            {sure < m.to && <i className="mv-maybe" />}
           </i>
         );
       })}
       {moves.map((m) => m.again && (
-        <span key="again" className={cn("dp-again", m.again.new && "is-new")} title={m.said}>
+        <span key="again" className={cn("mv-again", m.again.new && "is-new")} title={m.said}>
           {m.again.at}
         </span>
       ))}

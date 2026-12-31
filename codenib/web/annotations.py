@@ -60,7 +60,6 @@ from ..annotations import (
 )
 from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents, modes_of
 from ..annotations.anchoring import context, follow, head_commit, locate
-from ..annotations.crew_plan import graph_uses
 from ..annotations.data_path import data_path
 from ..annotations.doing import doing
 from ..annotations.doing import stamp as doing_stamp
@@ -109,6 +108,7 @@ from ..annotations.sandbox import available as sandbox_available
 from ..annotations.sandbox import check_key, provider_of
 from ..annotations.session import session_view
 from ..annotations.tasks import Task
+from ..annotations.uses import graph_uses
 from ..paths import repo_state_dir
 from ..tune import change as tuned_change
 from ..tune.build import BuildError
@@ -366,11 +366,6 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
         # The list was read before that look: the task may have ended between.
         task = tasks.get(task.id)
         if task.status not in ("queued", "running"):
-            continue
-        if local and task.stage:
-            from .crews import go_on
-
-            go_on(space, task)
             continue
         if local and task.status == "queued":
             try:
