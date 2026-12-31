@@ -140,17 +140,21 @@ function Chart({
             </text>
           </g>
         ))}
-        <text className="sw-tick" x={PAD.left - 44} y={14}>
+        <text className="sw-axis-unit" x={PAD.left - 44} y={14}>
           ns for one {chosen.element}
         </text>
-        {sizes.map((s) => (
-          <g key={s}>
-            <line className="sw-grid" x1={x(s)} x2={x(s)} y1={PAD.top} y2={TALL - PAD.bottom} />
-            <text className="sw-tick" x={x(s)} y={TALL - 12} textAnchor="middle">
-              {bytesOf(s)}
-            </text>
-          </g>
-        ))}
+        {sizes.map((s) => {
+          // The last label would pass the drawing's edge and be cut there: it ends on it.
+          const past = x(s) > wide - 24;
+          return (
+            <g key={s}>
+              <line className="sw-grid" x1={x(s)} x2={x(s)} y1={PAD.top} y2={TALL - PAD.bottom} />
+              <text className="sw-tick" x={past ? wide : x(s)} y={TALL - 12} textAnchor={past ? "end" : "middle"}>
+                {bytesOf(s)}
+              </text>
+            </g>
+          );
+        })}
         <line className="sw-axis" x1={PAD.left} x2={wide - PAD.right} y1={TALL - PAD.bottom} y2={TALL - PAD.bottom} />
         {step && (
           <g>

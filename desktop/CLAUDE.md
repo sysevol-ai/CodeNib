@@ -34,6 +34,19 @@ or a workflow, which ends before its thread does. To wait for the thread, use
 A new check goes into `.github/workflows/desktop.yml` in the same change, or
 nothing runs it: `inbox-check` crashed unnoticed from #1271 on.
 
+## In a cloud container
+
+Two of the checks above need care on Linux without a Mac:
+
+- WebKit runs there without `playwright install`:
+  `eval "$(python3 desktop/app/tools/webkit-linux.py <dir>)"`, then
+  `ENGINES=webkit desktop/app/tools/window-check.sh <out-dir>`. It is
+  WebKit's Linux port, so say that the Mac's was not run. A page that
+  crashes while the machine is busy with other browsers is not a failed
+  step: run the check again with nothing else running.
+- `cargo test --locked` does not build without GTK (`gdk-3.0`). Say that it
+  was not run.
+
 ## macOS
 
 - `/var` is `/private/var`: compare resolved paths (#1205, #1283).
@@ -59,3 +72,17 @@ main into a branch, run the window check again.
   sheet to its `FEATURES`.
 - The window check finds a control by its label. When you move or rename one,
   search `window-check.sh` for the old label (#1289 left eight steps behind).
+- A check that fails on main is repaired by every branch that meets it. #1307
+  and the round on the look both renamed the Versions classes, moved the pane
+  edge and repaired the same steps, and were then reconciled by hand. Look at
+  the open PRs first, or repair main in a PR of its own.
+- A rule that a check holds is met by every part that lands after it was
+  written. The round on the look was rebased onto #1312, #1316 and #1321, and
+  their new parts failed its rules in a dozen places: a size of type, a
+  corner, three slow movements, two hover fills in a hairline's colour, and
+  readings in the page's face. Run `design-check.py` and the window check on
+  the merged tree, and bring the new parts to the rule in the same change.
+- One name can mean two things inside one feature's sheet, which
+  `design-check.py` does not see: `.sw-unit` was the name of an axis in one
+  branch and a unit beside a reading in #1312, and the axis took the
+  reading's size. After a rebase, search the sheets for each class you added.

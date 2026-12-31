@@ -102,6 +102,20 @@ interface StepHit {
   snippet: string;
 }
 
+/** Where a thread is and when it was last touched. The age is a reading, as
+ *  it is in the sidebar, so it has an element of its own. */
+function Touched({ where, at }: { where: (string | false | null | undefined)[]; at: string }) {
+  const place = where.filter(Boolean).join(" · ");
+  const age = ago(at);
+  return (
+    <span className="palette-dir">
+      {place}
+      {place && age && " · "}
+      {age && <span className="palette-age">{age}</span>}
+    </span>
+  );
+}
+
 export function CommandPalette() {
   const {
     palette,
@@ -524,9 +538,7 @@ export function CommandPalette() {
                 <span className="palette-task">
                   <Marked text={t.title} query={q} />
                 </span>
-                <span className="palette-dir">
-                  {[repos.length > 1 && t.repo.name, t.repo.alias, ago(t.at)].filter(Boolean).join(" · ")}
-                </span>
+                <Touched where={[repos.length > 1 && t.repo.name, t.repo.alias]} at={t.at} />
               </CommandItem>
             ))}
           </CommandGroup>

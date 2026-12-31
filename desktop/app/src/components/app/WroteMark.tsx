@@ -2,6 +2,7 @@
 export function WroteMark() {
   return (
     <svg
+      className="lucide"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

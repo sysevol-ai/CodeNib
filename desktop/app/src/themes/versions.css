@@ -57,7 +57,7 @@
   height: 36px;
   font-size: 28px;
   line-height: 36px;
-  font-weight: 300; /* design: a reading, as on the System ADE's board */
+  font-weight: 400;
   letter-spacing: -0.02em;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -165,7 +165,7 @@
   height: 2px;
   margin-top: -1px;
   background: var(--ink-2);
-  transition: top 180ms ease-out;
+  transition: top 150ms ease-out;
 }
 
 .vs-col[data-led="true"] > .vs-mid {
@@ -179,7 +179,7 @@
 /* A turn as it comes in. */
 .vs-col[data-state="measuring"] > .vs-turn {
   background: var(--nib);
-  animation: vs-turn 180ms ease-out;
+  animation: vs-turn 150ms ease-out;
 }
 
 .vs-col[data-state="measuring"] > .vs-mid {
@@ -198,7 +198,7 @@
   inset: auto 6px 24px;
   height: calc(1px + var(--share) * 30px);
   background: var(--line-strong);
-  transition: height 180ms ease-out;
+  transition: height 150ms ease-out;
 }
 
 .vs-col[data-on="true"] > .vs-waits {
@@ -266,14 +266,16 @@
   background: var(--plate);
 }
 
+/* A row of a list, 28px. Its mark has a column of 16px, as a mark has in
+   every list, and its number begins where the page's words do. */
 .vs-pick {
   width: 100%;
   display: grid;
-  grid-template-rows: 30px auto;
-  grid-template-columns: 14px 16px minmax(0, 6fr) minmax(0, 5fr) 60px 56px;
+  grid-template-rows: 28px auto;
+  grid-template-columns: 16px 16px minmax(0, 6fr) minmax(0, 5fr) 60px 56px;
   align-items: center;
   column-gap: 8px;
-  padding: 0 8px 0 6px;
+  padding: 0 8px;
   text-align: left;
   color: var(--ink-2);
 }
@@ -285,6 +287,7 @@
 .vs-pick > :is(.status-mark, .vs-idle) {
   width: 14px;
   height: 14px;
+  justify-self: center;
 }
 
 .vs-idle {
@@ -301,7 +304,6 @@
 }
 
 .vs-id {
-  text-align: right;
   font-variant-numeric: tabular-nums;
   color: var(--faint);
 }
@@ -341,8 +343,8 @@
    before keeping it. */
 .vs-there {
   grid-column: 3 / -1;
-  margin-top: -5px;
-  padding-bottom: 5px;
+  margin-top: -4px;
+  padding-bottom: 4px;
   font-variant-numeric: tabular-nums;
   color: var(--warn);
 }
@@ -364,7 +366,7 @@
   gap: 1px;
   overflow: hidden;
   border-radius: 2px;
-  transition: width 180ms ease-out;
+  transition: width 120ms ease-out;
 }
 
 .vs-bar > i {
@@ -389,7 +391,7 @@
 }
 
 .vs-says {
-  line-height: 30px;
+  line-height: 28px;
   white-space: nowrap;
   color: var(--muted-ink);
 }
@@ -441,7 +443,7 @@
   min-width: 0;
   height: 26px;
   display: grid;
-  grid-template-columns: 40px 48px 32px minmax(0, 1fr);
+  grid-template-columns: 32px 48px 32px minmax(0, 1fr);
   align-items: center;
   column-gap: 10px;
   text-align: left;

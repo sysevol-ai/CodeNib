@@ -828,6 +828,14 @@ build the frontend (`npm --prefix app run build`), start
 `app/tools/bridge-mock.js` stands in for the app process and forwards `api`
 calls to that service, and the check opens each step in Chromium and WebKit.
 
+On Linux, Playwright's WebKit needs libraries that `playwright install` puts
+into the system. Where that is not possible, `app/tools/webkit-linux.py <dir>`
+takes the WebKit build of your Playwright version from its official image,
+and the libraries it needs, into `<dir>`, and prints what to export:
+`eval "$(python3 app/tools/webkit-linux.py ~/.cache/codenib-webkit)"`, then
+`ENGINES=webkit app/tools/window-check.sh <out-dir>`. It is WebKit's Linux
+port, not the Mac's.
+
 ## Sign and notarize
 
 A build signed with a Developer ID and notarized by Apple opens with a

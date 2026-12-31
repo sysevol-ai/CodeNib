@@ -209,6 +209,24 @@ All notable user-facing changes are recorded here. CodeNib follows
   commits and pull request template. They were the words of your request
   before. A name you gave the thread is still the title. When the agent writes
   nothing, the commit names the files that changed.
+- The Mac app looks like a precise instrument. The page and its bars lie on
+  one dark surface, with the sidebar a shade lighter beside it and code in
+  wells a little darker; text is brighter, and the lines between regions and
+  the line numbers beside code are easier to see.
+  Every bar is one height, every row of a list another, and the words of
+  every page begin on one edge. What was measured, such as how long ago a
+  thread moved, how long a command took or how full a part of the chip was,
+  is in mono figures of one width.
+- The main button of a page in the Mac app is filled in white, and is blue
+  only while there is something to send, review or merge. Violet marks words
+  whose code has changed since they were written; the colours of the code
+  map no longer stand for anything else.
+- The send button of a new thread stands at the end of the line you write on.
+- Dialogs, menus, pickers and the editor's find panel in the Mac app follow
+  the sizes of the pages: one height for a button, one for a field, and no text
+  smaller than the rest. In a menu the row you are on is the lit one, and what
+  is chosen carries a check. Comments in code are easier to read on added and
+  removed lines.
 - The Mac app says what an agent is doing while you wait: waiting for the
   model, thinking, reading a file, running a command, starting a subagent or
   writing, with the time and tokens spent, as Claude Code does in a terminal.
@@ -297,6 +315,16 @@ All notable user-facing changes are recorded here. CodeNib follows
 - Agents that Codex starts in a thread are no longer stopped when Codex answers
   before they are done. The thread waits for them, and Codex then takes up what
   they did. Tokens they used are counted too.
+- In a narrow Mac app window the bar under a thread folds what is left at its
+  default, such as the model or *This Mac*, to an icon. It cut off what had
+  failed.
+- On the data path, the name of a part such as *Unified memory* is no longer
+  cut off, and the last size under a chart is no longer cut at its edge. Where
+  the data path stands under a board of measurements it keeps inside the page:
+  it ran to the window's edges, and its button and code were cut off at the
+  right.
+- A long change in the Mac app is drawn before you scroll to it. Each file
+  was drawn only once it came into sight, so empty room showed first.
 - The buttons at the top right of the Mac app stand at equal distances, and the
   last one lines up with the column under it. Menus opened with the mouse no
   longer have a white ring.

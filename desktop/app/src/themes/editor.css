@@ -3,7 +3,7 @@
 
 .toolbar {
   height: 42px;
-  padding: 0 14px 0 16px;
+  padding: 0 15px 0 16px;
   gap: 12px;
 }
 
@@ -22,19 +22,19 @@
 
 .toolbar-own {
   display: inline-flex;
-  gap: 2px;
+  gap: 4px;
 }
 
-/* A bar's tools stand in one row: each has 6px around what is drawn in it and
-   2px to the next, so icons and words alike are 14px apart, and the last ends
-   where the column under it does. */
+/* A bar's tools stand in one row: each is a key, with 5px around what is drawn
+   in it and 4px to the next, so icons and words alike are 14px apart, and the
+   last ends where the column under it does. */
 :is(.toolbar-tools, .file-tools) .icon-tool {
   margin-left: 0;
 }
 
 /* A switch is seen by its fill, so its own edge keeps that distance. */
 .toolbar-tools > .seg {
-  margin-right: 6px;
+  margin-right: 5px;
 }
 
 .crumbs .crumb-sep {
@@ -246,7 +246,7 @@
 
 .ag-head {
   flex: none;
-  height: 36px;
+  height: var(--bar);
   display: flex;
   align-items: center;
   gap: 2px;
@@ -611,9 +611,10 @@
   color: var(--ink);
 }
 
+/* With words to send, the key is armed: it lights in the nib's blue. */
 .ag-send.is-on:not(:disabled) {
   background: var(--nib);
-  color: var(--sheet);
+  color: var(--nib-ink);
 }
 
 .ag-send svg {
@@ -637,7 +638,7 @@
   max-width: 640px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--raised, var(--sheet));
   box-shadow: var(--shadow-card, 0 6px 24px rgb(0 0 0 / 0.35));
 }
@@ -841,8 +842,8 @@
 
 .tlist-env svg {
   flex: none;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   opacity: 0.85;
 }
 

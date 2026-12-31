@@ -7,6 +7,7 @@ abandons what a note describes, update its status line in the same change.
 | Note | Status | About |
 |------|--------|-------|
 | [delta-comparison.md](delta-comparison.md) | current | The desktop app beside Zed's Delta: the comparison table and what is still to do |
+| [desktop-look.md](desktop-look.md) | current | How the Mac app looks and why: what it took from Delta, Lody and t3code, the decisions of each round, and the sheet a round is scored against |
 | [kernel-measurement.md](kernel-measurement.md) | current, one question open | `codenib/tune` and `codenib/lens`: what each measures and how both came to be on main |
 | [agents-of-agents.md](agents-of-agents.md) | current | Subagents, Claude Code workflows and Codex's helpers in a thread: what each stream tells and how it is shown |
 | [threads-together.md](threads-together.md) | current | Threads that message each other and move between machines |

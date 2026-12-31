@@ -227,8 +227,13 @@ chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac ap
 81. A part of a change leads to the step that wrote it, as Agent Blame does,
     for a task's own change (`desktop/app/src/lib/wrote.ts`). Lines of merged
     work still lead to their commit, not to the conversation.
-82. Greys and line widths follow Delta's own window on macOS, measured in
-    pixels. The nib, its blue, the `›` prompt stay ours.
+82. Greys and line widths followed Delta's own window on macOS, measured in
+    pixels, until 2026-12-31. The ink and the hairlines are now the app's
+    own, brighter and stronger, and every bar of the main column lies on the
+    page's surface. The sidebar is still a step above the page, as Delta's
+    is: a darker one and one level with the page were both tried and
+    refused. Why is in [`desktop-look.md`](desktop-look.md). The nib, its
+    blue and the `›` prompt stay ours.
 
 83. The review shows one card per file, its name kept in sight. A file marked
     *Seen* (its box, or `v`) folds, and opens again if its change is edited.
@@ -469,7 +474,8 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   judgement; the lines it was not given are counted by us.
 - **Design rules** are in `desktop/DESIGN.md`, and `design-check.py` refuses
   gradients, glows, side bars, stray sizes and raw colours. Delta was not
-  opened again for this round.
+  opened again for this round. The look itself, and the sheet a round on it
+  is scored against, are in [`desktop-look.md`](desktop-look.md).
 - **The words beside the code** (time machine, second round). The first round
   replayed git alone: long files were left out, and a file a commit had not
   touched showed nothing. Now every changed file is listed, a chosen file shows
