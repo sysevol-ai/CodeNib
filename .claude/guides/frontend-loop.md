@@ -1,19 +1,16 @@
 # Frontend loop — running & iterating the web demo
 
-How to run, screenshot, and self-critique CodeNib's web demo (the
-DeepWiki-style repo browser: **wiki / codemap / ask**). This is the playbook for
-any agent doing a UI iteration loop. For where the product is *headed* (graph
-overhaul, differentiation), see [`graph-frontend-direction.md`](../design/graph-frontend-direction.md).
-
-> **The demo is on `main`** — FastAPI backend `codenib/web/`, Next.js frontend
-> `web/`, and the wiki layer `codenib/wiki/` were merged via PR #166/#167. No
-> branch switch is needed; work from the repo checkout. (The original iteration
-> branch `claude/deepwiki-loop` is now effectively merged — only a 1-line diff in
-> `codenib/web/repo_registry.py` remains, so don't `git switch` to it.)
+How to run, screenshot, and self-critique CodeNib's Wiki: the FastAPI backend
+`codenib/web/` with the Wiki layer `codenib/wiki/`, and the Vite + React
+frontend `web/` (Next.js until #355). This is the playbook for any agent doing
+a UI iteration loop. The frontend's own rules are in
+[`web/AGENTS.md`](../../web/AGENTS.md).
 
 ## Run it
 
-Two processes: a FastAPI backend on **:8000** and a Next.js dev server on **:3000**.
+Two processes: a FastAPI backend on **:8000** and a Vite dev server on **:3000**.
+`make web-start` (`scripts/dev_web.sh`) starts both and `make web-stop` stops
+them; the steps below are the same by hand.
 Run the backend **from the repo root** (its `data_dir` is relative).
 
 ```bash
@@ -35,10 +32,10 @@ until curl -sf http://127.0.0.1:8000/api/health; do sleep 2; done   # -> {"statu
 ```
 
 ```bash
-# --- frontend (Next.js) ---
+# --- frontend (Vite) ---
 cd web
-npm install            # first time only
-npm run dev            # = `next dev`; binds :3000 (no port flag anywhere)
+npm install                    # first time only
+npx vite --host 127.0.0.1 --port 3000   # a bare `npm run dev` binds Vite's default :5173
 ```
 
 - The ASGI app is `app = FastAPI(...)` in `codenib/web/app.py` (target `codenib.web.app:app`).
@@ -46,14 +43,10 @@ npm run dev            # = `next dev`; binds :3000 (no port flag anywhere)
 - **Repo pool**: 4 repos served from prebuilt vector stores under `${CODENIB_PREBUILT_DIR}`
   (~840 per-instance dirs; `qa_config.yaml` sets `prebuilt_dir`, overridable via
   `CODENIB_DEMO_PREBUILT_DIR`). Layout: `<dir>/<instance_id>/{repo,l0,l2}/index_<suffix>.faiss`.
-- **Frontend → backend** is wired by `NEXT_PUBLIC_API_BASE` (default `http://127.0.0.1:8000`).
-  Don't confuse it with `CODENIB_DEMO_MODEL`, which only sets the backend's LLM.
-- **Over SSH with the default or another loopback API base**, forward port
-  3000 only. The browser talks same-origin to the frontend, and the Next.js
-  dev server proxies `/api/*` to `CODENIB_API_BASE` (default
-  `http://127.0.0.1:8000`) server-side: `ssh -L 3000:localhost:3000 <host>`.
-  A non-loopback `NEXT_PUBLIC_API_BASE` bypasses that proxy and must be
-  browser-reachable with suitable CORS configuration.
+- **Frontend → backend**: the browser talks same-origin to Vite, which proxies
+  `/api/*` to `CODENIB_API_BASE` (default `http://127.0.0.1:8000`). Don't
+  confuse it with `CODENIB_DEMO_MODEL`, which only sets the backend's LLM.
+- **Over SSH**, forward port 3000 only: `ssh -L 3000:localhost:3000 <host>`.
 
 ## Performance & caching (why a page can feel slow)
 
@@ -138,8 +131,7 @@ npm run dev            # = `next dev`; binds :3000 (no port flag anywhere)
   `<data_dir>/wiki_cache/wiki.sqlite3` — NOT under `${CODENIB_PREBUILT_DIR}`
   (that holds the prebuilt graph + vectors).
   The **first** visit to an un-narrated page runs the model (~8–20s); after that
-  it's ~2ms. The codemap / wiki-page subgraph is computed **dynamically** per
-  request but is fast (~50–115ms), so it isn't cached.
+  it's ~2ms.
 - **Pre-warm the cache** so navigation is instant (run once per data_dir; ~minutes):
   ```bash
   B=http://127.0.0.1:8000; PY=<codenib-conda-python>
@@ -155,9 +147,8 @@ npm run dev            # = `next dev`; binds :3000 (no port flag anywhere)
   Prompt or index identity changes select a fresh entry automatically. To
   retry degraded entries without discarding healthy pages, use
   `wiki-cache-prewarm --retry-degraded-now`.
-- **Frontend weight**: Mermaid (~1MB) and the Cytoscape graph are `next/dynamic`
-  lazy-loaded, so the narrative paints first. Remember `next dev` is unminified —
-  a production `next build && next start` is markedly faster than the dev server.
+- **Frontend weight**: the Vite dev server serves unbundled modules, so
+  `npm run build && npm run preview` is markedly faster than `vite` for timing.
 
 ## Screenshot / visual verification (Playwright)
 
@@ -172,7 +163,7 @@ cd web && mkdir -p ../verification
 # (1) live smoke test against the REAL running stack:
 node verify.mjs http://127.0.0.1:3000/ home 1280 900
 #     -> ../verification/home.png + JSON {httpStatus, horizontalScroll, consoleErrors, pageErrors}
-# (2) offline flow test with a fully MOCKED backend (no server/LLM, but next dev must be up):
+# (2) offline flow test with a fully MOCKED backend (no server/LLM, but Vite must be up):
 node qa_verify.mjs answer        # modes: loaded | answer | mobile | down
 #     -> ../verification/<name>.png : qa-loaded / qa-answer / qa-mobile / qa-backend-down
 #        (note: `down` writes qa-backend-down.png, NOT qa-down.png) + JSON {counts, consoleErrors}
@@ -212,6 +203,4 @@ When iterating the UI against criteria:
 ## What "good" looks like
 
 Legible labels, real interactivity, and — the product's whole bet — **every claim
-and every graph edge is clickable to the exact source line**. The current graph
-(Mermaid auto-layout) does not meet this bar; the planned replacement does. See
-[`graph-frontend-direction.md`](../design/graph-frontend-direction.md).
+is clickable to the exact source line**.

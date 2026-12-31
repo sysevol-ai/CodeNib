@@ -21,6 +21,9 @@ from codenib.web import app as web_app
 
 TOKEN = "test-session-token"
 URL = "/api/repos/shop"
+# How long a crew may take before it counts as stuck. It takes a few seconds
+# alone, and half a minute on a machine that runs 64 tests at once.
+STUCK_SECONDS = 60
 # Plans two parts, or writes the file its part names.
 CLAUDE = textwrap.dedent(
     """
@@ -108,13 +111,25 @@ def _until(client: TestClient, lead: str, *stages: str) -> dict:
     """Wait as the window does: it reads the notes over and over, and each
     read also looks for tasks a restart cut off."""
 
-    deadline = time.time() + 30
+    deadline = time.time() + STUCK_SECONDS
     while time.time() < deadline:
         client.get(f"{URL}/annotations")
         task = client.get(f"{URL}/tasks/{lead}").json()
         if task["stage"] in stages:
             return task
     raise AssertionError(f"still {task['stage']!r}: {task['progress']}")
+
+
+def _ended(client: TestClient, lead: str) -> dict:
+    """Wait for the task alone, with nothing else looking for waiting tasks."""
+
+    deadline = time.time() + STUCK_SECONDS
+    while True:
+        task = client.get(f"{URL}/tasks/{lead}").json()
+        if task["status"] not in ("queued", "running"):
+            return task
+        assert time.time() < deadline, f"still {task['status']}: {task['progress']}"
+        time.sleep(0.05)
 
 
 def test_a_crew_from_goal_to_change(client: TestClient) -> None:
@@ -141,11 +156,7 @@ def test_one_agent_instead(client: TestClient) -> None:
     _until(client, lead, "ready")
     task = client.post(f"{URL}/crews/{lead}/solo").json()
     assert (task["crew"], task["stage"]) == ("", "")
-    deadline = time.time() + 30
-    while client.get(f"{URL}/tasks/{lead}").json()["status"] in ("queued", "running"):
-        assert time.time() < deadline
-        time.sleep(0.05)
-    assert client.get(f"{URL}/tasks/{lead}").json()["status"] != "failed"
+    assert _ended(client, lead)["status"] != "failed"
 
 
 @pytest.mark.parametrize("then", ["solo", "start"])
@@ -166,11 +177,7 @@ def test_a_choice_made_as_the_planning_ends_is_not_lost(
     lead = _plan(client)
     _until(client, lead, "ready")
     assert client.post(f"{URL}/crews/{lead}/{then}", json={}).status_code == 200
-    deadline = time.time() + 15
-    while client.get(f"{URL}/tasks/{lead}").json()["status"] in ("queued", "running"):
-        assert time.time() < deadline, "it never started"
-        time.sleep(0.05)
-    assert client.get(f"{URL}/tasks/{lead}").json()["status"] != "failed"
+    assert _ended(client, lead)["status"] != "failed"
 
 
 def test_a_crew_needs_the_session_key_and_a_crew(client: TestClient) -> None:

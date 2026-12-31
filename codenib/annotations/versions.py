@@ -11,6 +11,7 @@ was tried and not picked stays on the task's record.
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -27,22 +28,49 @@ from .runner import (
     _left,
     branch_name,
     own_worktree,
+    stop_task,
     write_patch,
 )
 from .tasks import Task, TaskStore
 
 log = logging.getLogger(__name__)
 
+#: How long an agent that is stopped may take to leave its worktree, in seconds.
+LEAVES_IN = 60.0
+
+
+def _rested(repo: Path, tasks: TaskStore, version: str, task: Task) -> Task:
+    """The task with its agent at rest. The person need not hear it out: once a
+    version was measured it can be kept, which ends the agent's turn."""
+
+    timed = any(
+        one["id"] == version and on.get("state") == "timed"
+        for one in task.trials.get("versions") or []
+        for on in one["on"].values()
+    )
+    if not timed:
+        raise AnnotationError("The agent is working: stop it, or wait until it ends")
+    until = time.monotonic() + LEAVES_IN
+    while task.status in ("queued", "running"):
+        if time.monotonic() > until:
+            raise AnnotationError("The agent could not be stopped: try again")
+        # Again each time: between two rounds of a turn no agent is up to stop.
+        stop_task(repo, task.id, tasks.state)
+        time.sleep(0.2)
+        task = tasks.get(task.id)
+    return task
+
 
 def keep(repo: Path, task_id: str, version: str, state: Optional[Path] = None) -> Task:
-    """Make ``version`` what the change holds; "0" is the code before."""
+    """Make ``version`` what the change holds; "0" is the code before. An agent
+    still at work is stopped for a version that was measured."""
 
     tasks = TaskStore(repo, state)
     task = tasks.get(task_id)
-    if task.status in ("queued", "running"):
-        raise AnnotationError("The agent is working: stop it, or wait until it ends")
     if task.diff.get("accepted") or task.diff.get("rejected"):
         raise AnnotationError("Part of this change was already applied or discarded")
+    if task.status in ("queued", "running"):
+        task = _rested(repo, tasks, version, task)
     task = _awake(repo, task, state)
     worktree = own_worktree(repo, task)
     if worktree is None or not worktree.is_dir():
@@ -106,6 +134,8 @@ def _commit(
         write_patch(run_dir / "diff.patch", patch)
         same = {k: v for k, v in task.diff.items() if k in ("commits", "on_edits")}
         diff = {**same, "branch": branch_name(task.id), "base": base, **found}
+    else:  # back at the code before: the review reads what is on disk
+        (run_dir / "diff.patch").unlink(missing_ok=True)
     _commit_staged(worktree, f"{title}\n\nCodeNib task {task.id}")
     _leave(worktree, task.id, run_dir, left)
     status = "needs_review" if diff else "done"

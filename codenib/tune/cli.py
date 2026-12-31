@@ -54,12 +54,14 @@ The person watches each step in the app, and picks the version to keep.
    is computing, how much waiting for memory, on which lines, and the least
    it could take. What counts as right is fixed from here on.
 
-3. Edit the kernel, one idea at a time, then
+3. Edit the kernel, one idea at a time and the plainest first: a verdict takes
+   seconds, and says more than thinking it through. Then
    {me} try "What you changed" "Why it should help, from what was measured"
    Both are for the person, in the language they wrote to you in.
    Checks the answer on new data, then takes turns with the code before and
    with the best version so far. It says what the change saves, whether it
-   beats the best, and what it moved. Let that choose the next idea.
+   beats the best, and what it moved. Let that choose the next idea. The
+   person may keep a version as soon as it was measured, which ends your turn.
    {me} use N   puts version N back in the worktree; 0 is the code before.
 
 4. A first gain is seldom the last: look at the lines that lead now, and go on

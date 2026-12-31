@@ -38,7 +38,8 @@ repos/
 # DeepWiki parity self-improvement harness — local scratch/evidence, not source.
 web/loop/
 web/LOOP.md
-web/node_modules/
+# No trailing slash: a symlinked node_modules is a file to git.
+web/node_modules
 web/.next/
 web/dist/
 web/out/
@@ -59,6 +60,8 @@ web/*.tsbuildinfo
 !desktop/src-tauri/tauri.conf.json
 !desktop/src-tauri/capabilities/*.json
 !desktop/app/*.json
+!desktop/examples/transpose/measurements/h100-*.json
+!test/web/fixtures/datapath/*.json
 # Keep committed experiment-run evidence (relocated out of results/).
 !docs/experiments/agent_compile_runs/**/*.json
 !docs/experiments/jev_retrieval_cases.json

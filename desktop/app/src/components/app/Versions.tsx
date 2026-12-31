@@ -36,7 +36,7 @@ function Bar({ took, seen, x }: { took: number; seen?: Seen; x: (ms: number) => 
   const all = computing + waiting || 1;
   return (
     <span className="vs-bar" style={{ width: `${x(took)}%` }}>
-      <i style={{ flexGrow: computing / all }} title={seen?.split && `Computing, ${ms((took * computing) / all)}`} />
+      <i style={{ flexGrow: computing / all }} title={seen?.split && `Computing and reading what is close by, ${ms((took * computing) / all)}`} />
       {waiting / all > 0.005 && <i className="is-waiting" style={{ flexGrow: waiting / all }} title={`Waiting for memory, ${ms((took * waiting) / all)}`} />}
     </span>
   );
@@ -95,6 +95,7 @@ export function Versions({
   onLine,
   onPoint,
   onKeep,
+  working = false,
 }: {
   trials: Trials;
   picked?: string;
@@ -107,6 +108,8 @@ export function Versions({
   onPoint?: (held: Held) => void;
   /** Make a version what the change holds. */
   onKeep?: (version: string) => Promise<void>;
+  /** The agent is still at it: keeping a version ends its turn. */
+  working?: boolean;
 }) {
   const [on, setOn] = useState(trials.chips[0]?.id);
   const [keeping, setKeeping] = useState("");
@@ -176,8 +179,15 @@ export function Versions({
                       : ""}
                 </span>
               </button>
-              {onKeep && one !== now && (one === BEFORE ? trials.versions.length > 0 : r?.state === "timed") && (
-                <Button variant="ghost" size="sm" className="vs-keep" disabled={!!keeping} onClick={() => keep(one)}>
+              {onKeep && (working ? one !== BEFORE : one !== now) && (one === BEFORE ? trials.versions.length > 0 : r?.state === "timed") && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="vs-keep"
+                  disabled={!!keeping}
+                  title={working ? "Stops the agent, and measures this version once more" : undefined}
+                  onClick={() => keep(one)}
+                >
                   {keeping === one ? "Measuring" : one === BEFORE ? "Go back" : "Keep"}
                 </Button>
               )}

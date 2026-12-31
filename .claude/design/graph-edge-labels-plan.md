@@ -1,5 +1,7 @@
 # Feature Plan — LLM Dependency Labels on Graph Edges
 
+> **Status, 2026-12-31:** Shipped in #276, then left behind: `codenib/web/edge_label.py` and its route remain, but since #1038 nothing in the Wiki calls `fetchEdgeLabel` outside its test.
+
 > **Goal:** in the interactive graph view, show a short LLM-written phrase
 > describing *how/why* one symbol depends on another (e.g. "validates input",
 > "loads config"), shown on hover/click, generated on-demand and cached, with

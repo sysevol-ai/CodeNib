@@ -10,6 +10,10 @@
 @import "./themes/crew.css";
 @import "./themes/versions.css";
 @import "./themes/replay.css";
+@import "./themes/datapath.css";
+@import "./themes/megakernel.css";
+@import "./themes/system.css";
+@import "./themes/experiment.css";
 @import "./themes/code.css";
 @import "./themes/finish.css";
 

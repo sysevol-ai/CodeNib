@@ -1,5 +1,7 @@
 # CodeNib Agent Runtime — coherent design
 
+> **Status, 2026-12-31:** History. §0's verdict stands: ship flat embedding pre-load. The sweep tooling and configs it names were removed in #1124; what remains is test-only, in `codenib/eval/agent_runner/`.
+
 Status: **decided by experiment** (2026-06-19). Extends
 `.claude/design/preload-vs-skill-architecture.md` (confirmed 2026-06-05). §1–§8
 below are the design as proposed; §0 is what the runtime-probe data actually

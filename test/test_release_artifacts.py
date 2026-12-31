@@ -34,7 +34,7 @@ _PACKAGED_README = """# CodeNib
 
 https://arxiv.org/abs/2607.25431
 
-@misc{yu2026codenibmultiviewdataserving,
+@misc{yu2026codenibincrementalmultiviewcode,
 """
 
 
@@ -251,7 +251,7 @@ def test_packaged_readme_requires_the_arxiv_citation() -> None:
     citation = """
 ## Citation
 https://arxiv.org/abs/2607.25431
-@misc{yu2026codenibmultiviewdataserving,
+@misc{yu2026codenibincrementalmultiviewcode,
 """
     validate_readme_citation(citation)
 

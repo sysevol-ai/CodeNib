@@ -1,5 +1,7 @@
 # What DeltaDB suggests for CodeNib
 
+> **Status, 2026-12-31:** A proposal, not started: `codenib/annotations` has no turn fencing yet.
+
 Notes of 2026-12-22. What is said of Delta comes from notes the user gave us
 (Zed's blog posts and delta.dev/docs); only the thread, subagent, worktree and
 review pages of its docs were read again here.
