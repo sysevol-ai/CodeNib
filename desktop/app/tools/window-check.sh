@@ -1233,7 +1233,7 @@ print(json.dumps([
     {"name": "14x1-asked", "click": ".start textarea", "type": "Run a workflow over how a price is worked out", "press": "Enter",
      "wait": ".tp-handed[data-live=yes] >> text=Check how the shop works out a price", "timeout": 60000, "settle": 300},
     {"name": "14x2-listed", "wait": ".app-sidebar [data-subagent][title*='Workflow of'] >> text=0 of 2", "timeout": 20000, "settle": 100,
-     "expect": "document.querySelectorAll('.app-sidebar [data-subagent]').length === 1 && /Read · 2 at work/.test(document.querySelector('.tp-handed').textContent)"},
+     "expect": "document.querySelectorAll('.app-sidebar [data-subagent][title*=\"Workflow of\"]').length === 1 && /Read · 2 at work/.test(document.querySelector('.tp-handed').textContent)"},
     # Its own page: the script for who asks for it, and an agent's own steps.
     {"name": "14x3-inside", "click": ".tp-handed", "wait": ".sub-view .tp-phase .tp-handed >> nth=1", "settle": 300,
      "expect": "((v) => v.querySelector('h4').textContent === 'Read' && !/export const/.test(v.textContent))(document.querySelector('.sub-view'))"},

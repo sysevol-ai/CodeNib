@@ -290,7 +290,7 @@ def run_workflow(emit, pause, allowed):
     for label in list(agents)[:2]:
         stands(label, "start")
         reads(label)
-    time.sleep(pause * 3)
+    time.sleep(pause * 6)  # both at work, for as long as a slow machine needs
     ends("read:pricing")
     ends("read:checkout")
     stands("check:tests", "start")
