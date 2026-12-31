@@ -611,7 +611,10 @@ print(json.dumps([
     {"name": "14f-answered", "wait": "text=halves the total", "timeout": 60000, "settle": 2500},
     # An edit shows its lines in the conversation, a command what it printed.
     {"name": "14f-tools", "click": ".tp-tool[data-kind=run] .tp-tool-more", "wait": ".tp-output", "settle": 300,
-     "expect": "document.querySelector('.tp-output').textContent.includes('1 failed, 3 passed')"
+     # A long printout keeps its two ends: how it began and how it went.
+     "expect": "document.querySelectorAll('.to .tp-output').length === 2"
+               " && document.querySelector('.to .tp-output:last-child').textContent.includes('1 failed, 3 passed')"
+               " && /Show all 62 lines/.test(document.querySelector('.to-gap').textContent)"
                # The file it edited is listed, whether or not it is still at work.
                " && document.querySelector('.tv-files:not(.tv-contents)').textContent.includes('pricing.py')"
                " && document.querySelector('.tp-tool-exit').textContent === 'exit 1'"
@@ -619,6 +622,9 @@ print(json.dumps([
                " && /its last command failed/.test(document.querySelector('.tv-failed')?.textContent ?? '')"
                " && !!document.querySelector('.tp-tool[data-kind=edit] .diff-row.is-add .hljs-keyword')"
                " && !!document.querySelector('.tp-tool-command [class^=hljs-]')"},
+    {"name": "14f-tools-all", "click": ".to-gap", "settle": 200,
+     "expect": "document.querySelectorAll('.to .tp-output').length === 1"
+               " && document.querySelector('.to .tp-output').textContent.includes('test_case_30 PASSED')"},
     {"name": "14f-tools-close", "click": ".tp-tool[data-kind=run] .tp-tool-more", "settle": 200,
      "expect": "!document.querySelector('.tp-output')"},
     # On its right: what it changed, the code that uses it, the docs that speak
@@ -1741,7 +1747,9 @@ print(json.dumps([
      "expect": "/From 8 MB to 64 MB of data, a pixel comes to cost 2\\.\\d× as much/.test(document.querySelector('.sw-says').textContent)"
                " && /moving the data sets the speed/.test(document.querySelector('.sw-says').textContent)"
                " && /Against baseline: no faster at any size/.test(document.querySelector('.sw-version.is-on').textContent)"
-               " && document.querySelectorAll('.sw-other, .sw-copy').length === 2"},
+               " && document.querySelectorAll('.sw-other, .sw-copy').length === 2"
+               # The few numbers it comes down to stand above the sentences.
+               " && [...document.querySelectorAll('.sw-readings dd')].map((d) => d.textContent).join(' ') === '0.099ns 2.2× 1.0×'"},
     {"name": "18d3-point", "hover": ".sw-chart svg", "wait": ".sw-tip", "settle": 300,
      "expect": "/plain copy: 0\\.\\d+ ns/.test(document.querySelector('.sw-tip').textContent)"},
     {"name": "18d4-other", "click": ".sw-version >> nth=0", "wait": ".sw-version.is-on >> text=baseline", "settle": 300,

@@ -1156,3 +1156,42 @@ button.dp-cell:hover,
   display: block;
   margin: 0 0 8px;
 }
+
+/* The sweep's few numbers, read before its sentences. */
+.sw-readings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 44px;
+  margin: 18px 0 0;
+}
+
+.sw-readings dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 34px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-readings [data-warn] dd {
+  color: var(--warn);
+}
+
+.sw-unit {
+  margin-left: 4px;
+  color: var(--muted-ink);
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.sw-readings dt {
+  margin-top: 2px;
+  color: var(--muted-ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.sw-readings + .sw-says {
+  color: var(--ink-2);
+}

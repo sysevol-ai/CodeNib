@@ -2,7 +2,7 @@ import { Play } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { message } from "@/lib/backend";
-import { bytesOf, nsOf, sweepAgainst, sweepSays, type Sweep, type SweptKernel } from "@/lib/measuredPath";
+import { bytesOf, nsOf, sweepAgainst, sweepSays, type Sweep, type SweptKernel, sweepReadings } from "@/lib/measuredPath";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -227,6 +227,28 @@ function Run({ repo, known, onDone }: { repo: string; known: Sweep[]; onDone: ()
   );
 }
 
+/** A number that moves to its new value when the version changes, so the eye
+ *  sees which readings changed and which stayed. */
+function Counted({ value, digits }: { value: number; digits: number }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+  useEffect(() => {
+    const start = from.current;
+    from.current = value;
+    if (start === value || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return setShown(value);
+    const began = performance.now();
+    let frame = 0;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - began) / 240);
+      setShown(start + (value - start) * (1 - (1 - t) ** 3));
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return <>{shown.toFixed(digits)}</>;
+}
+
 /**
  * The size sweep of each kernel: the one lens that needs nothing from the
  * chip's maker. What is drawn was measured on a machine; the sentences under
@@ -259,6 +281,17 @@ export function SweepView({ repo, sweeps, onRan }: { repo: string; sweeps: Swept
                 </span>
               </h3>
               <Chart versions={c.versions} chosen={chosen} />
+              <dl className="sw-readings">
+                {sweepReadings(chosen).map((r) => (
+                  <div key={r.what} data-warn={r.warn ? "yes" : undefined}>
+                    <dd className="mono">
+                      <Counted value={r.value} digits={r.digits} />
+                      <span className="sw-unit">{r.unit}</span>
+                    </dd>
+                    <dt>{r.what}</dt>
+                  </div>
+                ))}
+              </dl>
               <ul className="sw-says">
                 {sweepSays(chosen).map((line) => (
                   <li key={line}>{line}</li>
