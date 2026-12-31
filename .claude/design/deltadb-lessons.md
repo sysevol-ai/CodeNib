@@ -16,7 +16,7 @@ do that job for one person's machine.
 
 | Idea | CodeNib today | Judgement |
 |---|---|---|
-| Event log is the record, screens are drawn from it | Each task has an append-only `events.jsonl` with sequence numbers; the conversation and the crew's tracks are drawn from it. The task's state is a separate JSON file | Extend: make state follow from the log |
+| Event log is the record, screens are drawn from it | Each task has an append-only `events.jsonl` with sequence numbers; the conversation and its subagents are drawn from it. The task's state is a separate JSON file | Extend: make state follow from the log |
 | Fenced turns: recorded, duplicate, fenced | None. A task could be started twice and the two runs removed each other's worktree; the start now refuses a task that already runs, in this process only | First |
 | Line to the tool call that wrote it | `git blame` to a commit, repository memory to a session | Second; edits made through a shell need a diff after each command, since edit calls alone miss them |
 | Anchors to spans with an identity | Notes are found again by their snippet and the lines around it | Later: needs every edit recorded, people's own included. Until then, a hybrid: follow recorded edits, fall back to the snippet |

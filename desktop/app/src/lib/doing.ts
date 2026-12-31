@@ -37,6 +37,7 @@ const SHORT: Record<string, string> = {
   searching: "is searching",
   running: "is running a command",
   subagent: "is waiting for a subagent",
+  workflow: "is running a workflow",
   tool: "is using a tool",
   compacting: "is compacting the conversation",
   retrying: "is trying again",
@@ -66,6 +67,8 @@ export function doingLine(now: Doing): { does: string; on?: string; mono?: boole
       return { does: "Running a command" };
     case "subagent":
       return { does: "Waiting for a subagent" };
+    case "workflow":
+      return { does: "Running a workflow" };
     case "tool":
       return { does: "Using", on: now.text, mono: true };
     case "compacting":

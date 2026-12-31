@@ -112,7 +112,6 @@ def _brief(repo: Path, task: Task) -> Dict[str, Any]:
         "doing": task.progress if task.status == "running" else "",
         "error": task.error,
         "parent": letters.short(task.parent) if task.parent else "",
-        "crew": bool(task.crew),
         "created": task.created,
     }
 

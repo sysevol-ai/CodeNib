@@ -73,7 +73,7 @@ export function useTaskSettings(repo: string, task: Task | undefined, fallback: 
   };
   return {
     setAgent:
-      rests && !planning && !(task.crew && task.stage)
+      rests && !planning
         ? (agent) => {
             const problem = agentProblem(agents, agent);
             if (problem) {

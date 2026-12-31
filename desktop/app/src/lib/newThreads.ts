@@ -29,7 +29,6 @@ export interface Chosen {
   model: string;
   effort: string;
   mode: string;
-  crew: boolean;
 }
 
 export interface Place {

@@ -87,6 +87,9 @@ export interface Trials {
   /** The one the change holds now: 0 is the code before, and "" is code that
    *  nobody measured. */
   now?: string;
+  /** Experiments on a version, whose answer nobody asks for: the kernel with
+   *  something left out, and the share of the version's time it still takes. */
+  probes?: { title: string; of: string; share?: number; ms?: number }[];
   /** It is being measured as it is, for the first time. */
   looking?: boolean;
 }
