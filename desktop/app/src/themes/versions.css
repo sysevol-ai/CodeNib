@@ -187,8 +187,9 @@
   opacity: 1;
 }
 
-.vs-row:is(:hover, :focus-within, [aria-current="true"]):has(.vs-keep) .vs-saved {
-  visibility: hidden;
+/* Beside the saving, which is what one keeps a version for. */
+.vs-rows:has(.vs-keep) .vs-pick {
+  padding-right: 88px;
 }
 
 /* ---------- what was found of the one picked ---------- */

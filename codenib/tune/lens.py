@@ -6,7 +6,8 @@
 - **Waiting for memory.** The kernel runs once more with every page of its
   data on one small piece of memory. It does the same work and touches the
   same addresses, but its data is always close by. What that saves is what it
-  spends waiting for data.
+  spends waiting for memory. The rest is not all computing: reads out of order
+  cost time even when the data is close by, and that is not told apart.
 - **Least time.** Reading every input and writing every output once, on this
   chip, with nothing computed. A version cannot do much better than that.
 - **By line.** Many times a second, which line it is on: once as it is, once
@@ -240,7 +241,8 @@ def words(sight: Sight, tree: Path) -> str:
     if waiting is not None:
         out.append(
             f"{waiting:.0%} of it is waiting for memory: with its data close by "
-            f"it takes {sight.near:.4g} ms. The rest is computing."
+            f"it takes {sight.near:.4g} ms. The rest is computing, and reading "
+            "what is close by: many small reads out of order cost time there too."
         )
     if sight.least:
         out.append(
@@ -255,7 +257,7 @@ def words(sight: Sight, tree: Path) -> str:
 
 
 def split(sight: Sight) -> Tuple[float, float]:
-    """Computing and waiting, in milliseconds."""
+    """The time that is not waiting for memory, and the time that is, in ms."""
 
     waiting = (sight.waiting or 0.0) * sight.ms
     return sight.ms - waiting, waiting

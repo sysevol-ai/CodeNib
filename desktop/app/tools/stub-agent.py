@@ -233,9 +233,10 @@ void scale(const float *x, float *y, int n) {
 """
 
 
-def make_faster(say, tool, came):
+def make_faster(say, tool, came, goes_on):
     """A kernel, what holds it up, a wrong version and a faster one: CodeNib
-    measures them all, as it does for a real agent."""
+    measures them all, as it does for a real agent. One that ``goes_on`` has
+    an idea after that which it does not come to the end of."""
 
     cli = os.environ["STUB_AGENT_TUNE"]
     source, launch = Path("fast/scale.c"), Path(".codenib/scale.json")
@@ -270,6 +271,9 @@ def make_faster(say, tool, came):
     me("try", "Skip five additions of six", "The loop adds the same number 48 times")
     source.write_text(KERNEL.replace("k++", "k += 6").replace("0.125f", "0.75f"))
     me("try", "Add six at once", "The same sum in 8 additions instead of 48")
+    if goes_on:
+        source.write_text(KERNEL.replace("k++", "k += 5"))
+        time.sleep(300)
     return "`scale` adds six at once now, in `fast/scale.c:4`."
 
 
@@ -591,7 +595,7 @@ def main() -> int:
         time.sleep(pause)
         think(pause * 4)
     if "kernel faster" in prompt:
-        answer = make_faster(say, tool, came)
+        answer = make_faster(say, tool, came, "do not stop" in prompt)
     elif "Unroll this one" in prompt:
         # Goes on with that kernel, and leaves measuring it to the person.
         source = Path("fast/scale.c")
