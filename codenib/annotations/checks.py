@@ -21,7 +21,10 @@ ended by running those tests itself and they passed, its run is taken instead
   of the change; and the slow, external and serial tiers a project declares
   as pytest markers are left out, as its own quick test target does;
 - Go (``go.mod``): ``go test ./...``;
-- Rust (``Cargo.toml``): ``cargo test``.
+- Rust (``Cargo.toml``): ``cargo test``;
+- JavaScript and TypeScript (``package.json``): its ``test`` script, by the
+  package manager its lockfile names. One that waits for edits (``--watch``)
+  never ends, so it is not run.
 
 Nothing is left in the worktree to be committed with the change: Python
 writes no bytecode or pytest cache, and Cargo builds in the task's run folder.
@@ -29,11 +32,13 @@ writes no bytecode or pytest cache, and Cargo builds in the task's run folder.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -269,6 +274,64 @@ def _own_python(worktree: Path, repo: Path, wait: bool) -> Optional[str]:
     return str(own_env.env_python(repo, worktree))
 
 
+#: The lockfile of each package manager besides npm.
+_LOCKS = {
+    "pnpm-lock.yaml": "pnpm",
+    "yarn.lock": "yarn",
+    "bun.lock": "bun",
+    "bun.lockb": "bun",
+}
+_NODE_LABELS = ("npm test", "pnpm test", "yarn test", "bun run test")
+#: What a test runner says when it has nothing to run, which it calls a failure.
+_NODE_NO_TESTS = re.compile(
+    r"^[^A-Za-z\n]*(?:Error: )?No tests? (?:files? )?found\b", re.M
+)
+#: The totals of Jest and Vitest, then of Node's own runner and of Mocha.
+_NODE_TOTALS = re.compile(r"^[ \t]*Tests:?[ \t]+(\d.*)$", re.M)
+_NODE_COUNTS = re.compile(
+    r"^[^A-Za-z0-9\n]*(?:(pass|fail) (\d+)|(\d+) (passing|failing)\b.*)$", re.M
+)
+
+
+def _node_tests(
+    worktree: Path,
+) -> Optional[Tuple[List[str], Dict[str, str], str]]:
+    """How to run the ``test`` script of the root ``package.json``; None when
+    it has none, or one that would not end."""
+
+    try:
+        package = json.loads((worktree / "package.json").read_text("utf-8"))
+        script = package["scripts"]["test"]
+        named = str(package.get("packageManager") or "").partition("@")[0]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if not isinstance(script, str) or not script.strip():
+        return None
+    # What `npm init` writes, and scripts that wait for the next edit.
+    if "no test specified" in script or re.search(r"--watch(?!=false)", script):
+        return None
+    locked = (name for lock, name in _LOCKS.items() if (worktree / lock).is_file())
+    manager = named if named in ("npm", *_LOCKS.values()) else next(locked, "npm")
+    return (
+        [manager, "run", "test"],
+        # Runners that watch by default run once under CI, and write nothing.
+        {"CI": "1", "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0"},
+        "bun run test" if manager == "bun" else f"{manager} test",
+    )
+
+
+def _node_summary(output: str) -> str:
+    totals = _NODE_TOTALS.findall(output)
+    if totals:
+        return totals[-1].strip()[:200]
+    counts: Dict[str, str] = {}
+    for kind, n, m, said in _NODE_COUNTS.findall(output):
+        counts["failed" if (kind or said).startswith("fail") else "passed"] = n or m
+    return ", ".join(
+        f"{counts[k]} {k}" for k in ("passed", "failed") if counts.get(k, "0") != "0"
+    )
+
+
 def detect(
     worktree: Path, repo: Path, run_dir: Path, *, wait: bool = True
 ) -> Optional[Tuple[List[str], Dict[str, str], str]]:
@@ -308,7 +371,7 @@ def detect(
             },
             "pytest",
         )
-    return None
+    return _node_tests(worktree)
 
 
 def test_hint(worktree: Path, repo: Path, run_dir: Path) -> str:
@@ -364,6 +427,12 @@ def _summary(label: str, output: str, code: int, program: str = "") -> str:
         passed = sum(1 for line in lines if line.startswith("ok"))
         if failed or passed:
             return f"{passed} packages ok, {failed} failed"
+    if label in _NODE_LABELS:
+        if code == 127:
+            return "not run: the packages this repository needs are not installed"
+        found = _node_summary(output)
+        if found:
+            return found
     if code == 0:
         return "passed"
     # The tests never started: setting up their environment failed. Its own
@@ -508,6 +577,36 @@ def tests_near(worktree: Path, changed: List[str]) -> Optional[List[str]]:
     return sorted(picked)
 
 
+def run_whole(
+    argv: Sequence[str], cwd: Path, env: Mapping[str, str], timeout: float
+) -> "subprocess.CompletedProcess[str]":
+    """Run a command to its end, with all it prints in ``stdout``. One that
+    takes too long is stopped with everything it started, and raises
+    ``TimeoutExpired`` with its output."""
+
+    process = subprocess.Popen(
+        list(argv),
+        cwd=cwd,
+        env=dict(env),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+        start_new_session=True,
+    )
+    try:
+        output, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            process.kill()
+        output, _ = process.communicate()
+        raise subprocess.TimeoutExpired(argv, timeout, output=output) from exc
+    return subprocess.CompletedProcess(list(argv), process.returncode, output)
+
+
 def run_checks(
     worktree: Path,
     repo: Path,
@@ -587,18 +686,7 @@ def run_checks(
     started = time.monotonic()
     env = {**own_environ(), **extra}
     try:
-        done = subprocess.run(
-            argv,
-            cwd=worktree,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            errors="replace",
-            timeout=timeout,
-            check=False,
-        )
+        done = run_whole(argv, worktree, env, timeout)
     except FileNotFoundError:
         return {
             "command": label,
@@ -630,6 +718,8 @@ def run_checks(
         status = "error"  # interrupted, internal error, usage, or no pytest
     elif label == "pytest" and done.returncode == 5:
         status, summary = "none", "no tests were collected"
+    elif label in _NODE_LABELS and _NODE_NO_TESTS.search(output):
+        status, summary = "none", "it found no tests"
     else:
         status = "failed"
     (run_dir / "checks.log").write_text(output, encoding="utf-8")
