@@ -758,7 +758,9 @@ window, and quicker than a terminal with a profiler. Delta has nothing for it.
   measuring. In the second window run the version that stayed was the first one,
   and the person had to wait three and a half minutes more to keep it. *Keep* is
   there now as soon as a version was measured, and ends the agent's turn. With a
-  stand-in agent it takes 7 s from the click; not yet tried with a real one.
+  real agent, on the same softmax and once: the code before was timed after 26 s,
+  a version that saves 6% after 98 s, *Keep* was asked for then, and the version
+  was the change after 1 min 59 s. Judged again it saves 5.9% and 6.6%.
 - **The first run in the window was wrong.** It ended on "31% saved" for a version
   that is 6 to 7% slower.
 - **The clock was wrong on a Mac.** To keep the GPU from slowing down,
@@ -775,6 +777,25 @@ window, and quicker than a terminal with a profiler. Delta has nothing for it.
   to anyone. That is done for the M6 now (0.93 to 0.97 ms here, 0.94 to 1.00 ms
   there). On the H100 an earlier, separate program agreed on which version wins,
   with 11.6% saved.
+- **Another size, another answer (2026-12-31).** A version was timed at one size
+  only. A faster one now takes turns with the code before at up to three of the
+  launch's other sizes, and its row says where it is slower. On an M6, with a
+  softmax changed so that it takes extra passes over long rows:
+
+  | Numbers a row | Two extra passes | One extra pass |
+  | --- | --- | --- |
+  | 2,048 | no loss told, twice | no loss told, twice |
+  | 4,096, the real size | 6.3% saved | 9.1% saved |
+  | 8,192 | no loss told, twice | no loss told, twice |
+  | 16,384 | 26% and 27% longer | 7.6% longer in one of two rounds |
+
+  The same code against itself was never called slower, in 12 rounds. A size
+  took 4 to 10 s where nothing was found and 19 s where a loss was.
+- **One reading is not a finding.** This began with a reading of the separate
+  benchmark that put the kept softmax at 15% slower with 8,192 numbers a row. It
+  is not: that benchmark times one version and then the other, and at that size
+  tells the same code from itself by up to 19%. A benchmark is held against
+  identical code before its numbers are believed.
 - **Small gains were missed.** Of two rounds on the terminal's version one said
   5.9% faster, 12 of 12 turns; the other gave up after 7 turns, two of them
   lost. A version may now lose three turns of eighteen. In a simulation with

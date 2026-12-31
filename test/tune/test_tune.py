@@ -286,6 +286,35 @@ def test_two_good_versions_are_told_apart_side_by_side(monkeypatch):
     assert (behind.state, behind.over.state) == ("faster", "slower")
 
 
+def there(monkeypatch, took):
+    """The same at another size, with the turns it took."""
+
+    left = iter(took)
+    monkeypatch.setattr(judge, "_turn", lambda *a: (list(next(left)), ""))
+    asked = launch.Launch("f", "f.c", "cpu", {"n": 1, "rows": 4}, ())
+    return judge.at_size(asked, None, "a", "b", {"n": 8192, "rows": 4})
+
+
+def test_slower_at_another_size_takes_as_much_proof_as_faster_here(monkeypatch):
+    slow, quick = (1.0, 1.15), (1.0, 0.9)
+    found = there(monkeypatch, [slow] * 9)
+    assert (found.state, found.won, found.turns) == ("slower", 0, 8)
+    assert found.saved == pytest.approx(-0.15)
+    a_little = there(monkeypatch, [quick] + [(1.0, 1.05)] * 11)
+    assert (a_little.state, a_little.won, a_little.turns) == ("slower", 1, 12)
+    # The quicker one is let go soon, and what is only noise after six.
+    assert there(monkeypatch, [quick, slow, quick]).turns == 3
+    noise = there(monkeypatch, [(1.0, 1.01)] * 9)
+    assert (noise.state, noise.turns) == ("same", 6)
+
+
+def test_a_wrong_answer_at_another_size_names_the_size(monkeypatch):
+    monkeypatch.setattr(judge, "_turn", lambda *a: ([1.0, 1.0], "y[3] is 2"))
+    asked = launch.Launch("f", "f.c", "cpu", {"n": 1, "rows": 4}, ())
+    found = judge.at_size(asked, None, "a", "b", {"n": 8192, "rows": 4})
+    assert (found.state, found.note) == ("wrong", "At n 8,192, y[3] is 2")
+
+
 def test_what_is_seen_says_how_much_is_waiting():
     sight = lens.Sight("A chip", ms=10.0, near=4.0, least=1.0)
     assert sight.waiting == pytest.approx(0.6)
@@ -412,6 +441,101 @@ def test_a_compiler_ends_with_the_turn_that_asked(tmp_path):
     assert time.monotonic() - began < 20
 
 
+@needs_compiler
+def test_a_faster_version_that_is_slower_at_another_size_is_said_to_be(project, tune):
+    source = project / "src" / "scale.c"
+    # The last takes too little time to say anything, and one is the real size.
+    also = [{"n": 50000}, {"n": 200000}, {"n": 100000}, {"n": 7}]
+    said = tune.start(project, {**LAUNCH, "also": also})
+    assert "long enough to be timed" not in said
+    chip = tune.trials["chips"][0]
+    assert [one["at"] for one in chip["also"]] == ["n 50,000", "n 100,000"]
+
+    # It does the work of three of the code before where there is little of it.
+    again = "for (int r = 0; r < (n < 80000 ? 18 : 1); r++) for (int i = 0;"
+    source.write_text(QUICK.replace("for (int i = 0;", again))
+    said = tune.attempt(project, "Fewer additions")
+    assert "Version 1 is faster" in said
+    assert "At n 50,000 it is slower than the code before" in said
+    assert "No loss could be told from chance at n 100,000" in said
+    on = tune.trials["versions"][0]["on"]["cpu"]
+    small, large = on["at"]
+    assert (small["verdict"], large["verdict"]) == ("slower", "same")
+    assert small["saved"] < -0.03 and small["won"][0] == 0 and not on["timing"]
+    assert on["lines"] and "slower at n 50,000" in tune.listed()
+
+    # One that was cut short is timed there as it is kept, and only there.
+    versions_ = tune.trials["versions"]
+    versions_[0]["on"]["cpu"]["at"] = [large]
+    tune._save({**tune.trials, "versions": versions_})
+    assert tune.check(project, "1").state == "faster"
+    on = tune.trials["versions"][0]["on"]["cpu"]
+    assert [one["at"] for one in on["at"]] == ["n 100,000", "n 50,000"]
+    assert on["at"][0] == large and on["at"][1]["verdict"] == "slower"
+
+
+@needs_compiler
+def test_one_kept_while_the_other_sizes_are_timed_says_which_were_not(
+    project, tune, monkeypatch
+):
+    tune.start(project, {**LAUNCH, "also": [{"n": 50000}, {"n": 100000}]})
+    (project / "src" / "scale.c").write_text(QUICK)
+    seen, real = [], judge.at_size
+
+    def stops(*asked):
+        seen.append(tune.trials["versions"][0]["on"]["cpu"])
+        if len(seen) == 2:
+            raise judge.Stopped("stopped")
+        return real(*asked)
+
+    monkeypatch.setattr(judge, "at_size", stops)
+    with pytest.raises(judge.Stopped):
+        tune.attempt(project, "Fewer additions")
+    # It could be kept at each of them, and named the size still to come.
+    assert [one["state"] for one in seen] == ["timed", "timed"]
+    assert [one["timing"] for one in seen] == ["n 50,000", "n 100,000"]
+    tune.settle(project)
+    on = tune.trials["versions"][0]["on"]["cpu"]
+    assert [one["at"] for one in on["at"]] == ["n 50,000"] and "timing" not in on
+
+
+@needs_compiler
+def test_a_version_wrong_on_new_data_at_another_size_is_wrong(
+    project, tune, monkeypatch
+):
+    tune.start(project, {**LAUNCH, "also": [{"n": 50000}]})
+    bad = judge.Verdict("wrong", note="At n 50,000, y[3] is 2")
+    monkeypatch.setattr(judge, "at_size", lambda *a: bad)
+    (project / "src" / "scale.c").write_text(QUICK)
+    assert "Version 1 is wrong" in tune.attempt(project, "Fewer additions")
+    on = tune.trials["versions"][0]["on"]["cpu"]
+    assert on == {"state": "wrong", "note": bad.note} and not tune.trials["best"]
+
+
+@needs_compiler
+def test_a_version_whose_measuring_is_stopped_is_not_called_wrong(
+    project, tune, monkeypatch
+):
+    said = tune.start(project, LAUNCH)
+    assert "half and twice the size in also" in said
+    assert tune.trials["chips"][0]["also"] == []
+    (project / "src" / "scale.c").write_text(QUICK)
+    turn, taken = judge._turn, []
+
+    def stops(*asked):
+        taken.append(asked)
+        if len(taken) == 3:  # one at the other size, and one at the real one
+            build.STOPPED.set(lambda: True)
+        return turn(*asked)
+
+    monkeypatch.setattr(judge, "_turn", stops)
+    with pytest.raises(judge.Stopped):
+        contextvars.copy_context().run(tune.attempt, project, "Fewer additions")
+    tune.settle(project)
+    on = tune.trials["versions"][0]["on"]["cpu"]
+    assert (on["state"], on["note"]) == ("none", "Stopped") and "saved" not in on
+
+
 def test_infinity_is_near_to_nothing_but_itself(project, tmp_path):
     asked, inf = launch.read(LAUNCH, project), np.inf
 
@@ -533,7 +657,9 @@ def test_a_kernel_from_one_picture_to_another_says_how_it_is_called(
     (project / "blur.metal").write_text(BLUR)
     call = change.picture_call(BLUR, "blur", "blur.metal")
     asked = launch.read(call, project)
-    assert [asked.at(a.count, asked.also[0]) for a in asked.data] == [257 * 130 * 4] * 2
+    assert [asked.at(a.count, asked.also[-1]) for a in asked.data] == [
+        257 * 130 * 4
+    ] * 2
     text = build.entry(asked, project / "blur.metal")
     assert "if (i == 1) { cn_to[0] = (unsigned)(w); cn_to[1] = (unsigned)(h);" in text
     for other in (
