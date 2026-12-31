@@ -292,8 +292,10 @@ export function ReviewView({
   const unseen = files.filter((f) => !isSeen(seen, f.path, f.lines));
   const notes = useLineNotes({ repo, task, hunks: hunks ?? NO_HUNKS });
   // Code that has to be fast: the version in the change, or another one that
-  // was tried, to read beside it.
-  const trials = trialsOf(task);
+  // was tried, to read beside it. What a measuring service holds is not in
+  // this worktree, so the review of its change shows none of it.
+  const measured = trialsOf(task);
+  const trials = measured?.source ? null : measured;
   const [picked, setPicked] = useState(() => chosenOf(taskId));
   // None of them once the agent went on with the code: then the change itself.
   const version = trials?.versions.find((v) => v.id === (picked ?? trials.now));

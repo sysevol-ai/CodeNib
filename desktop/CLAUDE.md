@@ -37,6 +37,12 @@ or a workflow, which ends before its thread does. To wait for the thread, use
 `.tv-events[data-live=no]`; a fixed pause passed here and failed on the Mac
 (#1319).
 
+The window check takes its steps once for every engine and colour scheme,
+against the same services. A stand-in whose state moves as it is used has to
+begin anew for each thread: `stub-measuring.py` holds one search for each
+thread that follows it. With one search for all of them, it has ended before
+the second engine looks.
+
 A new check goes into `.github/workflows/desktop.yml` in the same change, or
 nothing runs it: `inbox-check` crashed unnoticed from #1271 on.
 

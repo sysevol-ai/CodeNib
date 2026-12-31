@@ -142,6 +142,11 @@ second engine beside it. Recommended instead, and also waiting for their word:
 
 ## Stages
 
+The server GPU's half of stages 3 and 4 is no longer CodeNib's to measure: a
+measuring service does it, and a thread shows what that service holds
+([measuring-service.md](measuring-service.md)). CodeNib measures what the
+machine it runs on can.
+
 1. **Done in this cut.** The first page lists no measurement files, ⌘K has no
    entry for them, and the screen's view is gone: its bookmark opens the
    project. `window-check.sh` proves it on a project whose checkout holds such
@@ -160,6 +165,10 @@ before stage 2.
 
 ## Open
 
+- "Only from a thread" now reads: a reading is shown in a thread, under the
+  name of who measured it, and it gets there when that thread's agent says
+  which search it works in. Whether a search that no thread started, a swarm
+  run from a terminal, may be opened in the window is not decided.
 - Whether the parts that no thread can feed are deleted: the import of a
   measurement file, `told()` and its routes, and the recorded runs under
   `desktop/examples/`.

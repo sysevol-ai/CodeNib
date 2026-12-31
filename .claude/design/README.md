@@ -9,6 +9,7 @@ abandons what a note describes, update its status line in the same change.
 | [delta-comparison.md](delta-comparison.md) | current | The desktop app beside Zed's Delta: the comparison table and what is still to do |
 | [kernel-measurement.md](kernel-measurement.md) | current, one question open | `codenib/tune` and `codenib/lens`: what each measures and how both came to be on main |
 | [kernel-instrument.md](kernel-instrument.md) | first cut on a branch, later stages open | Where kernel readings are shown and where they may come from: only from a thread, laid out by what a tuning engineer asks |
+| [measuring-service.md](measuring-service.md) | first cut on a branch | A kernel that is measured elsewhere: the record a measuring service sends, and how a thread comes to show it |
 | [agents-of-agents.md](agents-of-agents.md) | current | Subagents, Claude Code workflows and Codex's helpers in a thread: what each stream tells and how it is shown |
 | [threads-together.md](threads-together.md) | current | Threads that message each other and move between machines |
 | [wiki-threads-overlay.md](wiki-threads-overlay.md) | current | GitHub threads on the code a Wiki page explains |

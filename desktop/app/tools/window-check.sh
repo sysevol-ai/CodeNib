@@ -1767,6 +1767,16 @@ one["path"][4]["at"] = [{"file": "kernels/blur.metal", "line": 16, "end": 17, "w
 (root.parent / "blur/measurements/notes.json").write_text('{"rows": [1, 2]}')
 (root.parent / "blur/measurements/wrong.json").write_text('{"schema": "codenib.datapath/1", "kernel": "blur 3x3", "chip": "Apple M3 Max", "path": [{"name": "L2", "used": 81}]}')
 PY
+# A measuring service the person named, standing for one on a GPU machine: its
+# search goes on each time CodeNib reads it.
+mkdir -p "$WORK/state"
+python3 - "$WORK/state" "$HERE/stub-measuring.py" <<'PY'
+import json, sys
+from pathlib import Path
+state, stub = Path(sys.argv[1]), sys.argv[2]
+command = [sys.executable, stub, str(state / "search-reads")]
+(state / "measuring.json").write_text(json.dumps({"services": {"gpu-box": {"command": command}}}))
+PY
 KERNELS_LOG="$WORK/kernels.log"
 # No sweep runs in a check. Off a Mac CodeNib refuses one by itself. On a Mac it
 # would take the GPU for a minute, so its `swift` is one that refuses.
@@ -1800,6 +1810,24 @@ print(json.dumps([
     # ...and a bookmark of the screen that drew them opens the project.
     {"name": "18d-bookmark", "local": {"kind": "datapath", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 40000, "settle": 1500,
      "expect": "!document.querySelector('.dp, .sw, .ade-lane, .ka-matrix-row')"},
+    # What is measured elsewhere is shown in the thread whose agent works in
+    # it: a search of the person's measuring service, as that service holds
+    # it, under its name and with nothing to keep from here...
+    {"name": "19-search", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 40000, "settle": 500},
+    {"name": "19a-shown", "click": ".start textarea", "type": "Follow the search for the softmax kernel on gpu-box", "press": "Enter", "wait": ".vs-from", "timeout": 60000, "settle": 300,
+     "expect": "((rows) => /^softmax_rows on the H100 PCIe/.test(document.querySelector('.vs-head').textContent) && document.querySelector('.vs-from').textContent === 'gpu-box, still searching' && rows.length >= 3 && rows[0].querySelector('.vs-title').textContent === 'The reference' && !rows[0].querySelector('.status-mark') && rows[1].querySelector('.vs-id').textContent === '1' && rows[2].querySelector('.vs-id').textContent === '2' && !document.querySelector('.vs-keep, .tp-measure') && /Measured by gpu-box on rack-7, not by CodeNib\\./.test(document.querySelector('.vs-why').textContent))([...document.querySelectorAll('.vs-row')])"},
+    # ...and read again by itself as the search goes on, until it has ended.
+    {"name": "19b-ended", "wait": '.vs-from:text-is("gpu-box")', "timeout": 60000, "settle": 600,
+     "expect": "((rows) => rows.length === 5 && rows[3].dataset.state === 'failed' && rows[3].querySelector('.vs-says').textContent === 'Stopped at the build' && /^Slower at rows 1,023, \\+8\\.0%$/.test(rows[4].querySelector('.vs-there').textContent) && !document.querySelector('.vs-keep, .tp-measure') && !/undefined|NaN/.test(document.querySelector('.vs').textContent))([...document.querySelectorAll('.vs-row')])"},
+    {"name": "19c-version", "click": ".vs-row:nth-child(5) .vs-pick", "wait": ".vs-why >> text=gpu-box calls it", "settle": 300,
+     "expect": "((why) => /It takes 52% less time\\./.test(why) && /It takes 14% less than version 2, the best until then\\./.test(why) && /At rows 1,023 it takes 8\\.0% more time than the reference\\./.test(why) && /Made by claude-1 from version 2\\./.test(why) && /gpu-box calls it p_a1c2d33f9a2c81c07be5, measured as job-9d21\\./.test(why) && !/undefined|NaN|See its change/.test(why))(document.querySelector('.vs-why').textContent)"},
+    {"name": "19d-not-timed", "click": ".vs-row:nth-child(4) .vs-pick", "wait": ".vs-why >> text=It was not timed", "settle": 300,
+     "expect": "/It was not timed: it stopped at the build\\. row_max4 is not declared\\./.test(document.querySelector('.vs-why').textContent)"},
+    # A search in its first minutes, with nothing timed yet, is shown as that
+    # and not left out until its first time comes.
+    {"name": "19e-again", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 40000, "settle": 500},
+    {"name": "19f-begun", "click": ".start textarea", "type": "Follow the search that has just begun on gpu-box", "press": "Enter", "wait": ".vs-from", "timeout": 60000, "settle": 300,
+     "expect": "((rows) => document.querySelector('.vs-from').textContent === 'gpu-box, still searching' && rows.length === 2 && rows[0].querySelector('.vs-title').textContent === 'The reference' && rows[0].querySelector('.vs-says').textContent === 'Not timed yet' && rows[1].querySelector('.vs-says').textContent === 'Being measured' && !document.querySelector('.vs-keep, .tp-measure') && /^Measured by gpu-box on rack-7, not by CodeNib\\.\\s*$/.test(document.querySelector('.vs-why').textContent) && !/undefined|NaN|0\\.0+ ms/.test(document.querySelector('.vs').textContent))([...document.querySelectorAll('.vs-row')])"},
 ]))
 PY
 KERNEL_REPOS="[{\"path\":\"$KERNELS\",\"name\":\"blur\",\"remote\":\"example/blur\",\"port\":$KERNELS_API,\"session\":\"$KERNELS_KEY\"}]"

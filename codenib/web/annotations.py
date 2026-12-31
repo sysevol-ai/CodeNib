@@ -111,6 +111,7 @@ from ..annotations.tasks import Task
 from ..annotations.uses import graph_uses
 from ..paths import repo_state_dir
 from ..tune import change as tuned_change
+from ..tune import service as measuring
 from ..tune.build import BuildError
 from ..tune.judge import RunError
 from ..tune.launch import LaunchError
@@ -1250,6 +1251,27 @@ async def get_task_data_path(repo_id: str, task_id: str, request: Request) -> di
     space = await _space(request, repo_id)
     try:
         return await asyncio.to_thread(_data_path, space, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/search")
+async def read_task_search(repo_id: str, task_id: str, request: Request) -> dict:
+    """Read again the search this thread shows, at the measuring service that
+    holds it (``codenib.tune.service``). The window asks while the thread is
+    looked at. A read that fails leaves what was shown."""
+
+    space = await _local_space(request, repo_id)
+    tasks = TaskStore(space.repo, space.state)
+    try:
+        source = (await asyncio.to_thread(tasks.get, task_id)).trials.get("source")
+        if not source:
+            raise HTTPException(status_code=409, detail="This thread shows no search")
+        found = await measuring.read(source["service"], source["search"])
+        shown = await asyncio.to_thread(measuring.show, tasks, task_id, found)
+        return {"trials": shown}
+    except measuring.ServiceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

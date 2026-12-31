@@ -28,6 +28,17 @@
   font-family: var(--font-mono);
 }
 
+/* Who measured, where CodeNib did not. */
+.vs-from {
+  flex: none;
+  white-space: nowrap;
+  color: var(--muted-ink);
+}
+
+.vs-from[data-unread="true"] {
+  color: var(--warn);
+}
+
 .vs-input {
   margin-left: auto;
   overflow: hidden;
