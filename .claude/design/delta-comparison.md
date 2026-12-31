@@ -804,3 +804,78 @@ window, and quicker than a terminal with a profiler. Delta has nothing for it.
 - **Not shown.** That the window is the quicker way on a GPU. Nothing here was
   timed against Nsight: on the server at hand its command-line tool
   stops at a lock file that another user left. On a Mac the lines stay unknown.
+
+### Read beside Obelisk (2026-12-30)
+
+Obelisk (tommy0103/obelisk, read at c88518e, not run) is an archive of agent
+sessions with a reader on top. Its views are thinly linked (no way from a file
+to the sessions that touched it; a recap's evidence is not shown) and it has
+no view of the code. Its reader is the careful part.
+
+- **Taken:** a printout is read for its shape. Rows of the same fields are a
+  table, one object a list of fields, long text keeps its two ends with the
+  middle a click away, and "As printed" is always there. A sweep's few numbers
+  stand large above its sentences and count to their new value when the
+  version changes.
+- **Already here, found on reading our own code:** the line being read stays
+  put while the thread grows; a jump from a line of code lands on the step
+  that wrote it and marks it.
+- **Not taken:** the glow and grain of its backdrop (against `DESIGN.md`), the
+  recap cards, the archive of many agents.
+- **Taken too:** the start page says what happened in the project's threads
+  in the last seven days, in one sentence.
+- **Still to take:** saying why threads are put away in the sidebar.
+
+### Apple's own tools, on the person's Mac (2026-12-30)
+
+Looked up on the Mac, read-only: only the Command Line Tools are installed.
+There is no Xcode, so no Metal debugger, no Instruments and no `xctrace`, and
+no offline `metal` compiler; `powermetrics` (needs an administrator) and
+`sample` are there. The size sweep is the one lens that runs on this Mac as it
+stands. Reading an Instruments trace would need Xcode installed first.
+
+### The sweep as an instrument (2026-12-30)
+
+- **Drawn as it is measured.** The sweep program says each point as it has it;
+  the service keeps the sweep under way and the window asks for it every 300
+  ms. The sizes to come are ticks on the axis. No finding is stated before
+  the last point.
+- **A range picked by a drag.** The readings and a row for each size follow
+  the range; a press without a drag lets go of it.
+- **Checked** with a stand-in that says a recorded sweep point by point
+  (`tools/stub-sweep.py`, through `CODENIB_SWEEP_PROGRAM`), in Chromium. The
+  Metal program's own telling of points has not been run on a Mac yet.
+
+### Direction chosen: a precise instrument (2026-12-30)
+
+The person chose, of four looks, "精密仪器": near-black, hairlines, large mono
+readings, dense, short motion, nothing against `DESIGN.md`. Each round on the
+Data path screen is scored by me against one sheet and sent with a screenshot;
+the person has the last word.
+
+| Of 100 | Before | Round 1 |
+|---|---|---|
+| What was measured comes first (15) | 5 | 13 |
+| One thing leads the screen (15) | 8 | 12 |
+| Density and alignment (15) | 9 | 11 |
+| Reads like an instrument: axes, units, readouts (15) | 9 | 12 |
+| Hover, range, live, keys (15) | 10 | 13 |
+| Type and colour kept to the rules (10) | 8 | 8 |
+| Motion only on change (5) | 4 | 4 |
+| Says what is not known (10) | 8 | 9 |
+| **Sum** | **61** | **82** |
+
+Round 1: the measured sweep stands above the hand-written path; its readings
+are a row above the plot; the plot is taller, with a line at each size, a mark
+at each point measured and a crosshair read off both axes; arrows move the
+mark and Shift+arrow picks a range.
+
+Round 2 (87: 13, 13, 13, 13, 13, 9, 4, 9): the versions are a table with
+their numbers in line (cheapest, what each came from, faster or not below and
+past the step, how far the runs lie apart); beside a sweep the path's numbers
+are a size smaller and say who reported them. Screenshots for a person are
+taken at twice the sharpness (`SCALE=2`).
+
+Left: the page's title and count still speak of the reported path and not of
+what was measured; the light scheme was not looked at; nothing was seen in
+WebKit or on the Mac, and WebKit is not installed where this was checked.

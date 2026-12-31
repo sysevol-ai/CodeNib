@@ -620,6 +620,13 @@ Under the curve the screen says what the times show:
 - **Whether a version is faster than the one it came from**, below and past the
   step. A difference smaller than the runs of one size lie apart is called none.
 
+While a sweep runs, each size is drawn as it is measured, with the sizes
+still to come marked on the axis; what the times show is said only once all of
+them are in. On a finished sweep, drag across the chart to pick a range of
+sizes: the numbers above become that range's (a pixel's cost, the time over a
+plain copy, the speed beside each other version) and a row is listed for each
+size in it. **Whole sweep** lets go of the range.
+
 Every size is timed over as many pixels (a small picture is run many times in
 one go), from the GPU's own clock, best of seven runs after two to warm up.
 The band behind the line reaches to the worst run. From a terminal:

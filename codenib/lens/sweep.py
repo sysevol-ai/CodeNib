@@ -30,13 +30,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
+import shlex
 import shutil
 import statistics
 import subprocess
 import sys
+import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 SCHEMA = "codenib.sweep/1"
 RUNNER = Path(__file__).with_name("metal_sweep.swift")
@@ -211,6 +214,23 @@ def against(now: Dict[str, Any], before: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def program() -> List[str]:
+    """The command that runs a sweep here, or why there is none."""
+
+    other = os.environ.get("CODENIB_SWEEP_PROGRAM")
+    if other:  # another runner, as the window check uses in place of a GPU
+        return shlex.split(other)
+    if platform.system() != "Darwin":
+        raise CannotRun("The size sweep runs Metal kernels, on a Mac only")
+    swift = shutil.which("swift")
+    if not swift:
+        raise CannotRun(
+            "The size sweep needs `swift`, from Apple's command line tools: "
+            "run `xcode-select --install`"
+        )
+    return [swift, str(RUNNER)]
+
+
 def run(
     kernel: Path,
     *,
@@ -220,31 +240,54 @@ def run(
     runs: int = 7,
     largest: int = 8192,
     cwd: Optional[Path] = None,
+    heard: Optional[Callable[[str, Any], None]] = None,
 ) -> Dict[str, Any]:
-    """Sweep a Metal kernel on this Mac's GPU; the sweep as it is written down."""
+    """Sweep a Metal kernel on this Mac's GPU; the sweep as it is written down.
 
-    if platform.system() != "Darwin":
-        raise CannotRun("The size sweep runs Metal kernels, on a Mac only")
-    swift = shutil.which("swift")
-    if not swift:
-        raise CannotRun(
-            "The size sweep needs `swift`, from Apple's command line tools: "
-            "run `xcode-select --install`"
-        )
-    argv = [swift, str(RUNNER), str(kernel), "--runs", str(runs)]
+    ``heard`` is told of the sweep as it goes: ``("sizes", [bytes, ...])``
+    once, then ``("point", {...})`` as each size is measured.
+    """
+
+    argv = program() + [str(kernel), "--runs", str(runs)]
     argv += ["--largest", str(largest)]
     if function:
         argv += ["--function", function]
+    proc = subprocess.Popen(
+        argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd
+    )
+    said: List[str] = []
+
+    def listen() -> None:
+        assert proc.stderr is not None
+        for line in proc.stderr:
+            word, _, rest = line.strip().partition(" ")
+            if word in ("sizes", "point"):
+                try:
+                    value = json.loads(rest)
+                except ValueError:
+                    continue
+                if heard:
+                    heard(word, value)
+            elif line.strip():
+                said.append(line.strip())
+
+    ear = threading.Thread(target=listen, daemon=True)
+    ear.start()
+    late = threading.Timer(_TIMEOUT_SECONDS, proc.kill)
+    late.start()
     try:
-        done = subprocess.run(
-            argv, capture_output=True, text=True, timeout=_TIMEOUT_SECONDS, cwd=cwd
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise CannotRun("The sweep did not finish in fifteen minutes") from exc
-    if done.returncode:
-        said = (done.stderr or "").strip().splitlines()
+        assert proc.stdout is not None
+        printed = proc.stdout.read()
+        code = proc.wait()
+    finally:
+        overran = not late.is_alive()
+        late.cancel()
+    ear.join(timeout=5)
+    if code and overran:
+        raise CannotRun("The sweep did not finish in fifteen minutes")
+    if code:
         raise CannotRun(said[-1] if said else "The sweep stopped without a word")
-    sweep = json.loads(done.stdout)
+    sweep = json.loads(printed)
     sweep["version"] = {"name": name, **({"from": parent} if parent else {})}
     from datetime import date
 

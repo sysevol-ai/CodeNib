@@ -141,7 +141,11 @@ PY
 mkdir -p "$WORK/bin"
 cp "$HERE/stub-agent.py" "$WORK/bin/claude"
 LOG="$WORK/wiki.log"
+# There is no GPU to sweep here: a stand-in says a sweep measured earlier,
+# point by point, as the Metal program would.
+SWEEP="python3 $HERE/stub-sweep.py $APP_DIR/../../test/web/fixtures/datapath/blur-baseline-sweep.json"
 SERVE=(env PATH="$WORK/bin:$PATH" STUB_AGENT_PAUSE=0.8 STUB_AGENT_TUNE="$APP_DIR/../../codenib/tune/cli.py" CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CODENIB_HOME="$WORK/state"
+  CODENIB_SWEEP_PROGRAM="$SWEEP"
   CODENIB_TASK_WORKTREES="$WORK/task-worktrees" CODENIB_WEB_FRONTEND_DIR="$WORK/front" "${CODENIB[@]}" wiki)
 "${SERVE[@]}" "$REPO" --no-open --port 0 --api-port 0 --preset fast >"$LOG" 2>&1 &
 PIDS+=($!)
@@ -634,7 +638,10 @@ print(json.dumps([
     {"name": "14f-answered", "wait": "text=halves the total", "timeout": 60000, "settle": 2500},
     # An edit shows its lines in the conversation, a command what it printed.
     {"name": "14f-tools", "click": ".tp-tool[data-kind=run] .tp-tool-more", "wait": ".tp-output", "settle": 300,
-     "expect": "document.querySelector('.tp-output').textContent.includes('1 failed, 3 passed')"
+     # A long printout keeps its two ends: how it began and how it went.
+     "expect": "document.querySelectorAll('.to .tp-output').length === 2"
+               " && document.querySelector('.to .tp-output:last-child').textContent.includes('1 failed, 3 passed')"
+               " && /Show all 62 lines/.test(document.querySelector('.to-gap').textContent)"
                # The file it edited is listed, whether or not it is still at work.
                " && document.querySelector('.tv-files:not(.tv-contents)').textContent.includes('pricing.py')"
                " && document.querySelector('.tp-tool-exit').textContent === 'exit 1'"
@@ -642,6 +649,9 @@ print(json.dumps([
                " && /its last command failed/.test(document.querySelector('.tv-failed')?.textContent ?? '')"
                " && !!document.querySelector('.tp-tool[data-kind=edit] .diff-row.is-add .hljs-keyword')"
                " && !!document.querySelector('.tp-tool-command [class^=hljs-]')"},
+    {"name": "14f-tools-all", "click": ".to-gap", "settle": 200,
+     "expect": "document.querySelectorAll('.to .tp-output').length === 1"
+               " && document.querySelector('.to .tp-output').textContent.includes('test_case_30 PASSED')"},
     {"name": "14f-tools-close", "click": ".tp-tool[data-kind=run] .tp-tool-more", "settle": 200,
      "expect": "!document.querySelector('.tp-output')"},
     # On its right: what it changed, the code that uses it, the docs that speak
@@ -1227,6 +1237,7 @@ print(json.dumps([
     # A crew is an experiment: not offered until it is turned on from the palette.
     {"name": "14x0-not-offered", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start-row .status-mark", "settle": 500,
      "expect": "!document.querySelector('.crew-pick') && " + os.environ["BELOW"]},
+    {"name": "14x0-lately", "expect": "/^Last 7 days\\d+ threads? started: /.test(document.querySelector('.start-lately')?.textContent ?? '')"},
     {"name": "14x0a-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
     {"name": "14x0b-palette", "type": "experiment crew", "wait": "[cmdk-item] >> text=Experiments: offer Crew", "settle": 200},
     # The edge of the docs and files ends above the bar: it takes no click there.
@@ -1777,17 +1788,39 @@ print(json.dumps([
     {"name": "18d2-shown", "run": "document.querySelector('.sw').scrollIntoView()", "settle": 400,
      "expect": "/From 8 MB to 64 MB of data, a pixel comes to cost 2\\.\\d× as much/.test(document.querySelector('.sw-says').textContent)"
                " && /moving the data sets the speed/.test(document.querySelector('.sw-says').textContent)"
-               " && /Against baseline: no faster at any size/.test(document.querySelector('.sw-version.is-on').textContent)"
-               " && document.querySelectorAll('.sw-other, .sw-copy').length === 2"},
+               " && /^one read0\\.099 nsbaselineno fasterno faster5%$/.test(document.querySelector('.sw-version.is-on').textContent)"
+               " && document.querySelectorAll('.sw-other, .sw-copy').length === 2"
+               # The few numbers it comes down to stand above the sentences.
+               " && [...document.querySelectorAll('.sw-readings dd')].map((d) => d.textContent).join(' ') === '0.099ns 2.2× 1.0×'"},
     {"name": "18d3-point", "hover": ".sw-chart svg", "wait": ".sw-tip", "settle": 300,
      "expect": "/plain copy: 0\\.\\d+ ns/.test(document.querySelector('.sw-tip').textContent)"},
     {"name": "18d4-other", "click": ".sw-version >> nth=0", "wait": ".sw-version.is-on >> text=baseline", "settle": 300,
-     "expect": "/Where it started/.test(document.querySelector('.sw-version.is-on').textContent)"},
-    # A sweep that cannot run says why, and nothing is kept.
+     "expect": "/where it started/.test(document.querySelector('.sw-version.is-on').textContent)"},
+    # The sweep offers each of the project's Metal kernels to run.
     {"name": "18d5-run", "click": "text=Sweep a kernel", "wait": ".sw-run select", "settle": 200,
      "expect": "[...document.querySelectorAll('.sw-run option')].map((o) => o.textContent).join() === 'kernels/blur-one-read.metal,kernels/blur.metal'"},
-    {"name": "18d6-refused", "click": "text=Run on this Mac", "wait": "[data-sonner-toast] >> text=/on a Mac only|this Mac has no Metal device/", "timeout": 20000, "settle": 300, "allowErrors": True,
-     "expect": "document.querySelectorAll('.sw-version').length === 2"},
+    # A drag across sizes reads them alone: the numbers and a row for each.
+    {"name": "18d6-pick", "drag": [".sw-chart svg", -400], "wait": ".sw-range", "settle": 400,
+     "expect": "document.querySelectorAll('.sw-table tbody tr').length > 3"
+               " && !document.querySelector('.sw-says')"
+               " && /the middle of \\d+ sizes/.test(document.querySelector('.sw-readings').textContent)"
+               " && /the speed of one read here/.test(document.querySelector('.sw-readings').textContent)"
+               " && !!document.querySelector('.sw-picked')"},
+    # The keys read it too: an arrow moves the mark, with Shift it picks.
+    {"name": "18d6a-keys", "run": "document.querySelector('.sw-chart').focus(); window.__at = document.querySelector('.sw-tip strong')?.textContent", "press": "ArrowRight", "wait": ".sw-read-words", "settle": 150,
+     "expect": "document.querySelector('.sw-tip strong').textContent !== window.__at"},
+    {"name": "18d6b-keys-pick", "press": "Shift+ArrowRight", "settle": 100},
+    {"name": "18d6c-keys-more", "press": "Shift+ArrowRight", "settle": 200,
+     "expect": "document.querySelectorAll('.sw-table tbody tr').length === 3"},
+    {"name": "18d7-whole", "click": "text=Whole sweep", "wait": ".sw-says", "settle": 200,
+     "expect": "!document.querySelector('.sw-range') && !document.querySelector('.sw-picked')"},
+    # A sweep is drawn as it is measured: each size as it comes, the rest ahead.
+    {"name": "18d8-live", "click": "text=Run on this Mac", "wait": ".sw-live .sw-came >> nth=2", "timeout": 20000, "settle": 100,
+     "expect": "/of 8/.test(document.querySelector('.sw-live .sw-readings').textContent)"
+               " && document.querySelectorAll('.sw-live .sw-ahead').length === 8"
+               " && !document.querySelector('.sw-live .sw-says')"},
+    {"name": "18d9-kept", "wait": "[data-sonner-toast] >> text=Swept: measurements/blur-version-3-sweep.json", "timeout": 30000, "settle": 500,
+     "expect": "!document.querySelector('.sw-live') && document.querySelectorAll('.sw-version').length === 3"},
     {"name": "18e-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
     {"name": "18e1-palette", "type": "data path", "wait": "[cmdk-item] >> text=Data path", "settle": 200},
     {"name": "18f-back", "press": "Enter", "wait": ".dp-path", "settle": 400},

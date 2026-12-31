@@ -3882,3 +3882,123 @@ input:is([type="radio"], [type="checkbox"]) {
 .review .tp-impact h3 {
   margin-left: 0;
 }
+
+/* What a command printed, read for its shape. */
+.to {
+  position: relative;
+}
+
+.to-gap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  margin: 4px 0;
+  padding: 3px 9px;
+  border: 0;
+  border-block: 1px dashed var(--line);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.to-gap:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.to-gap-n {
+  color: var(--muted-ink);
+}
+
+.to-raw {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 9px 4px auto;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-ink);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.to-raw:hover,
+.to-raw[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.to-raw svg {
+  width: 13px;
+  height: 13px;
+}
+
+.to-table {
+  margin: 0 9px;
+  border-collapse: collapse;
+  font-family: var(--code-font);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.to-table th {
+  padding: 0 18px 2px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted-ink);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.to-table td {
+  max-width: 420px;
+  padding: 1px 18px 1px 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.to-more {
+  margin: 4px 9px 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+
+.to-fields {
+  display: grid;
+  gap: 1px 0;
+  margin: 0 9px;
+  font-family: var(--code-font);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.to-fields > div {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) 1fr;
+  gap: 0 18px;
+}
+
+.to-fields dt {
+  color: var(--muted-ink);
+}
+
+.to-fields dd {
+  margin: 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* With its middle put away a printout is short: both ends show at once, with
+   no second scroll inside the thread's. */
+.tp-tool-body:has(.to-gap) {
+  max-height: none;
+}

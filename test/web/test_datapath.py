@@ -6,11 +6,13 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
 
+from codenib.lens import sweep as lens
 from codenib.web import datapath
 
 
@@ -200,6 +202,7 @@ def test_a_worktree_adds_the_versions_only_it_has(tmp_path: Path):
 
 # ---------- sweeps ----------
 
+REPO = Path(__file__).parents[2]
 # Synthetic shapes live only in tests. The upstream Mac JSON was not tracked.
 EXAMPLE = Path(__file__).parent / "fixtures/datapath"
 
@@ -287,3 +290,55 @@ def test_the_sweep_says_why_it_cannot_run_off_a_mac(tmp_path: Path, monkeypatch)
     monkeypatch.setattr(lens.platform, "system", lambda: "Linux")
     with pytest.raises(lens.CannotRun, match="on a Mac"):
         lens.run(tmp_path / "k.metal")
+
+
+def _stub_sweep(monkeypatch, pause: str = "0") -> None:
+    stub = REPO / "desktop/app/tools/stub-sweep.py"
+    recorded = EXAMPLE / "blur-baseline-sweep.json"
+    monkeypatch.setenv("CODENIB_SWEEP_PROGRAM", f"{sys.executable} {stub} {recorded}")
+    monkeypatch.setenv("STUB_SWEEP_PAUSE", pause)
+
+
+def test_a_sweep_is_heard_point_by_point(tmp_path, monkeypatch):
+    _stub_sweep(monkeypatch)
+    heard = []
+    sweep = lens.run(
+        tmp_path / "k.metal", name="again", heard=lambda w, v: heard.append((w, v))
+    )
+    assert heard[0][0] == "sizes" and len(heard[0][1]) == len(sweep["points"])
+    assert [v for w, v in heard if w == "point"] == sweep["points"]
+    assert sweep["version"] == {"name": "again"}
+
+
+def test_a_runner_that_fails_says_its_last_word(tmp_path, monkeypatch):
+    script = tmp_path / "bad.py"
+    script.write_text("import sys; sys.stderr.write('no such kernel\\n'); sys.exit(2)")
+    monkeypatch.setenv("CODENIB_SWEEP_PROGRAM", f"{sys.executable} {script}")
+    with pytest.raises(lens.CannotRun, match="no such kernel"):
+        lens.run(tmp_path / "k.metal")
+
+
+def test_the_service_says_how_a_sweep_stands(tmp_path, monkeypatch):
+    import subprocess
+    import time
+
+    _stub_sweep(monkeypatch, "0.02")
+    root = tmp_path / "project"
+    (root / "kernels").mkdir(parents=True)
+    (root / "kernels/blur.metal").write_text("// a kernel\n")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    assert datapath.sweeping(root) == {"state": "none"}
+    began = datapath.sweep(root, "kernels/blur.metal", "baseline", "")
+    assert began["state"] == "running"
+    with pytest.raises(HTTPException) as twice:
+        datapath.sweep(root, "kernels/blur.metal", "other", "")
+    assert twice.value.status_code == 409
+    for _ in range(200):
+        stands = datapath.sweeping(root)
+        if stands["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert stands["state"] == "done", stands
+    assert stands["kept"] == "measurements/blur-baseline-sweep.json"
+    assert len(stands["points"]) == len(stands["sizes"]) > 5
+    assert datapath.told(root)["sweeps"][0]["kernel"] == "blur"
