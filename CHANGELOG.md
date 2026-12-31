@@ -26,7 +26,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   it is slow, on which lines, and how little it could take; then each version
   the agent tries, against the code before and with its answer checked. Point at
   a line to say what to try there, and keep the version you want, also while the
-  agent is still at work. See
+  agent is still at work. A faster version is timed at other sizes too, and says
+  where it is slower. See
   [Make a kernel faster](desktop/README.md#make-a-kernel-faster).
 - Threads in the Mac app can be renamed: right-click one in the sidebar, or
   *Go > Rename Task…*. An empty name goes back to the words it began with.
@@ -260,6 +261,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 - *Ask CodeNib* in the Mac app can start and follow threads with Claude Code and
   Codex: the app came without what its tools run on, so they never connected.
+- The buttons at the top right of the Mac app stand at equal distances, and the
+  last one lines up with the column under it. Menus opened with the mouse no
+  longer have a white ring.
+- In the Mac app the edge that widens the docs and files no longer takes the
+  clicks on a button in the bar under it, such as *Crew*.
 - Bold words that end in Chinese, Japanese or Korean punctuation, such as
   `**完成。**接着`, show as bold in the Mac app and the web Wiki. The asterisks
   showed instead.
