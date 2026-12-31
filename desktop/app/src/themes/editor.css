@@ -343,20 +343,13 @@
   display: block;
 }
 
-:is(.ag-log, .tv-log) code,
 :is(.ag-log, .tv-log) .tp-event .mono {
   cursor: pointer;
 }
 
-:is(.ag-log, .tv-log) code:hover,
 :is(.ag-log, .tv-log) .tp-event .mono:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-
-:is(.ag-log, .tv-log) pre code {
-  cursor: inherit;
-  text-decoration: none !important;
 }
 
 .ag-about {
