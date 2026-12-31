@@ -142,7 +142,7 @@ def test_it_passes_over_a_codenib_too_old_to_serve_it(checkout, tmp_path):
 
 def test_the_documented_install_names_a_profile():
     # `dsh plugin` refuses to run without --profile <name>.
-    for page in ("README.md", "docs/codegraph.md", "plugins/dsh/README.md"):
+    for page in ("docs/codegraph.md", "plugins/dsh/README.md"):
         commands = [
             line
             for line in (ROOT / page).read_text().splitlines()

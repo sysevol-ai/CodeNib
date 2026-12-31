@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
@@ -17,16 +16,22 @@ MIN_TEXT = 13
 WIDTH_ATTR = 'width="830"'
 
 PICTURES = re.findall(r"<picture>(.*?)</picture>", README, re.S)
-# The README of the v0.2.7 tag, which its PyPI page shows, still links to these.
-# Delete them once a later release is out.
-KEPT = {"caller-path-dark.svg", "caller-path-light.svg"}
+# Older READMEs link to these on main: v0.2.6's, which its PyPI page shows, and
+# v0.2.7's, tagged and not yet released. Delete them once a later release is out.
+KEPT = {
+    "caller-path-dark.svg",
+    "caller-path-light.svg",
+    "thread-tokens-dark.svg",
+    "thread-tokens-light.svg",
+    "wiki-callpath-gin.png",
+    "wiki-map-requests.png",
+}
 DRAWN = sorted(
     path for path in (ROOT / "assets/readme").glob("*.svg") if path.name not in KEPT
 )
 
 
 def test_each_drawn_figure_ships_in_both_themes_and_is_used() -> None:
-    assert DRAWN, "expected drawn figures in assets/readme"
     names = {path.name for path in DRAWN}
     for name in names:
         stem, _, theme = name.removesuffix(".svg").rpartition("-")
@@ -84,31 +89,6 @@ def test_each_moving_image_has_a_still_one() -> None:
             '<source media="(prefers-reduced-motion: reduce)" '
             f'srcset="{name}.png">' in README
         )
-
-
-@pytest.mark.parametrize("theme", ["light", "dark"])
-def test_change_impact_shows_the_recorded_guard_report(theme: str) -> None:
-    record = json.loads(
-        (ROOT / "landing/assets/demos/guard-requests.json").read_text("utf-8")
-    )
-    svg = (ROOT / f"assets/readme/change-impact-{theme}.svg").read_text("utf-8")
-    tests = record["guard"]["tests"]
-    names = {test["path"][0].rpartition(".")[2] for test in tests}
-    assert set(re.findall(r">(test_\w+)</text>", svg)) == names
-    (failed,) = record["run"]["listed"]["failed"]
-    assert re.search(rf'class="failed">{failed.rpartition("::")[2]}</text>', svg)
-    for hop in {name for test in tests for name in test["path"][1:]}:
-        assert f">{hop.rpartition('.')[2]}()</text>" in svg
-    run = record["run"]
-    for shown in (
-        f">{len(tests)}</text>",
-        f">of {record['guard']['total_tests']} test functions reach the change<",
-        f">{run['listed']['seconds']:.1f} s</text>",
-        f">to find the failure, not {run['full_suite']['seconds']:.0f} s</text>",
-    ):
-        assert shown in svg
-    # The same failure, and no other, in the whole suite.
-    assert run["full_suite"]["failed"] == [failed]
 
 
 def test_readme_images_are_the_product_captures_and_drawn_figures() -> None:

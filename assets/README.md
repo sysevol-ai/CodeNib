@@ -18,10 +18,11 @@ directory asks for. Render it again when the icon changes.
 `codenib_wiki.png` is the release Quickstart screenshot generated from the
 default static Wiki over a clean CodeNib checkout.
 
-`readme/` holds the images on the repository README. The `wiki-*` images are
-captured from the hosted demo by `web/scripts/capture-readme.mjs`; run it again
-when the Wiki's map or Overview changes. The SVG figures are drawn by
-`scripts/render_readme_figures.py`, once for each GitHub theme; the rules they
-follow are in `AGENTS.md` under "Figures and Images".
+`readme/` holds the images on the repository README. `system-ade.*` is filmed
+from codenib.ai by `web/scripts/capture-readme-app.mjs`; run it again when the
+System ADE changes. SVG figures are drawn by `scripts/render_readme_figures.py`,
+once for each GitHub theme; the rules they follow are in `AGENTS.md` under
+"Figures and Images". The `caller-path-*`, `thread-tokens-*` and `wiki-*` files
+are no longer on the README; older releases' READMEs still link to them.
 
 Update a canonical file, sync its mirrors, then run the check before committing.
