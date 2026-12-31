@@ -416,7 +416,7 @@ for words in map(str.strip, sys.stdin):
 <tr><td>子 agent</td><td>agent 自己派出去，在同一份代码里，做完汇报</td><td>分头查资料、读代码</td></tr>
 <tr><td>分叉</td><td>从某一句话复制出一个新任务，代码也回到那一刻</td><td>想试另一种做法</td></tr>
 <tr><td>互相写信</td><td>一个任务给另一个留言，对方下一步就能看到</td><td>两件事有交集</td></tr>
-<tr><td>分工</td><td>把目标拆成几块，各有副本，最后合成一个改动</td><td>几块确实互不相干</td></tr>
+<tr><td>工作流</td><td>agent 写一段脚本，分阶段派出别的 agent，再接着用它们的结果</td><td>同样的事要在很多互不相干的地方做</td></tr>
 </tbody></table></div>
 <p>换人接手几乎是标配：Lody 可以把同一个对话交给另一个 agent，Paseo 可以把任务连同背景转过去，我们也可以。更值得想的是，<strong>好几个 agent 同时干活时，谁来防止它们互相踩到。</strong></p>
 <p>几个设计决定：</p>
@@ -428,8 +428,8 @@ for words in map(str.strip, sys.stdin):
 <li><strong>冲突交给写它的人。</strong> 合并冲突时，让写了那一部分的 agent 来解决，因为只有它知道自己为什么这么写。</li>
 <li><strong>先看依赖，再分工。</strong> 关系图在这里又派上用场：两块要改同一个函数，就并成一块；一块要用另一块的代码，就排在它后面，并指出是哪一行。拆不开，就建议只用一个 agent。</li>
 </ul>
-<figure class="shot wide"><img width="1936" height="564" loading="lazy" src="/assets/blogs/build-an-ade/crew.webp" alt="四个 agent 的甘特图，前三个并行，第四个等它们"><figcaption>一次真实的分工：前三块同时做，第四块等它们，一共 4 分 09 秒。菱形是合入的时刻，箭头表示在等谁。</figcaption></figure>
-<p>拆不开就别拆，我们测过代价。在 103 道修代码的题上，一个 agent 解出 59%，一组 agent 只解出约 52%，花费还更高。这些题每道都是一件事，本来就不适合分工，所以它说明的是：<strong>一件事拆给很多 agent，不会让它们更聪明。</strong> 只有当手上真有几件互不相干的事，多个 agent 才能省下时间。</p>
+<figure class="shot wide"><img width="1936" height="564" loading="lazy" src="/assets/blogs/build-an-ade/crew.webp" alt="四个 agent 的甘特图，前三个并行，第四个等它们"><figcaption>我们第一版自己做的分工，一次真实的运行：前三块同时做，第四块等它们，一共 4 分 09 秒。菱形是合入的时刻，箭头表示在等谁。</figcaption></figure>
+<p>拆不开就别拆，我们测过代价。在 103 道修代码的题上，一个 agent 解出 59%，一组 agent 只解出约 52%，花费还更高。这些题每道都是一件事，本来就不适合分工，所以它说明的是：<strong>一件事拆给很多 agent，不会让它们更聪明。</strong> 只有当手上真有几件互不相干的事，多个 agent 才能省下时间。所以我们后来拿掉了自己做的分工：Claude Code 和 Codex 现在会自己派出 agent，ADE 只负责把每个 agent 做了什么显示出来。</p>
 <p>最后，ADE 自己也应该能被 agent 使用。我们把“开项目、开任务、转交、查看进度”做成命令行和 MCP 工具，于是你可以用一句话让一个 agent 去安排别的 agent。但它<strong>不能合并、不能批权限、不能替你同意计划</strong>。</p>
 
 <h2 id="s14">自己动手，按这个顺序</h2>

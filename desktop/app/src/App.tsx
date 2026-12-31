@@ -11,7 +11,6 @@ import { AppSidebar } from "@/components/app/AppSidebar";
 import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { PythonDialog } from "@/components/app/PythonDialog";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
-import { CrewView } from "@/components/app/CrewView";
 import { TaskLine, TaskTools, TaskView } from "@/components/app/TaskPane";
 import { WaitingMessages } from "@/lib/followUp";
 import { WaitingThreads } from "@/lib/sending";
@@ -283,15 +282,9 @@ function TaskScreen({ repo, task, inside }: { repo: string; task: string; inside
   return (
     <>
       {bar}
-      {shown?.crew && shown.crew === shown.id ? (
-        <TaskTools.Provider value={tools}>
-          <CrewView key={task} repo={repo} lead={shown} />
-        </TaskTools.Provider>
-      ) : (
-        <TaskTools.Provider value={tools}>
-          <TaskView key={task} repo={repo} taskId={task} inside={inside ?? null} />
-        </TaskTools.Provider>
-      )}
+      <TaskTools.Provider value={tools}>
+        <TaskView key={task} repo={repo} taskId={task} inside={inside ?? null} />
+      </TaskTools.Provider>
     </>
   );
 }

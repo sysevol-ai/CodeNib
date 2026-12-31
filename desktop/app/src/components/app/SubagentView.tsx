@@ -18,11 +18,25 @@ export function SubagentAsked({ text }: { text: string }) {
   );
 }
 
+/** The script a workflow runs, for who wants to read it. */
+export function WorkflowScript({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="sub-asked">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {open ? "Hide its script" : "Show its script"}
+      </button>
+      {open && <pre className="tp-output">{text}</pre>}
+    </li>
+  );
+}
+
 /** One subagent's work, over the conversation it belongs to: that stays as it
  *  was underneath, and the way back leads to the same line. */
 export function SubagentView({
   over,
   name,
+  what,
   about,
   waits,
   front,
@@ -31,6 +45,8 @@ export function SubagentView({
 }: {
   over: RefObject<HTMLElement | null>;
   name: string;
+  /** "Subagent", or "Workflow" for one that starts them. */
+  what: string;
   about: ReactNode;
   /** The agent waits for the person's word, back in the conversation. */
   waits: boolean;
@@ -73,7 +89,7 @@ export function SubagentView({
     <section
       ref={own}
       className="sub-view"
-      aria-label={`Subagent: ${name}`}
+      aria-label={`${what}: ${name}`}
       style={place}
       tabIndex={-1}
       onClick={(e) => {

@@ -10,6 +10,11 @@ eighteen; or when it is 10% or more and there in each of eight. A version that
 does not look better after six, or has lost four, is not run further. The best
 version so far takes part in every turn, so that two good versions are told
 apart by runs side by side and not by their numbers.
+
+What is quick at one size may be slow at another, so a faster version also
+takes turns at some of the other sizes, twelve at most. That it is slower there
+takes the same proof as that it is faster here, so a small loss can go unseen:
+no loss found is not the same as none.
 """
 
 from __future__ import annotations
@@ -30,7 +35,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..annotations.person_env import own_environ
 from .build import STOPPED, boxed
-from .launch import Launch
+from .launch import Launch, words
 
 WORTH = 0.03
 #: Turns before it may be given up, before it may count, and at most; and how
@@ -43,6 +48,12 @@ CLEAR, CLEAR_TURNS = 0.10, 8
 START_TIMEOUT = 120.0
 #: Bytes of data up to which other sizes are checked at the same time.
 SIDE_BY_SIDE = 128 << 20
+#: At another size, a version that was the quicker in two of the first three
+#: turns is not run further there.
+GLANCE, GLANCE_WON = 3, 2
+#: An experiment shows where the time goes and is kept by nobody, so a few
+#: turns do.
+PROBE_TURNS = 5
 
 #: Told of each turn: how many were taken, of how many, and the share saved.
 OnTurn = Callable[[int, int, float], None]
@@ -50,6 +61,10 @@ OnTurn = Callable[[int, int, float], None]
 
 class RunError(RuntimeError):
     """The kernel did not run to its end, in words for the agent."""
+
+
+class Stopped(RunError):
+    """Nobody waits for the answer any more, which says nothing of the kernel."""
 
 
 @dataclass
@@ -122,9 +137,9 @@ def _wait(
                 if late or STOPPED.get()():
                     process.kill()
                     process.communicate()
-                    why = (
-                        f"it did not end within {timeout:.0f} s" if late else "stopped"
-                    )
+                    if not late:
+                        raise Stopped("stopped") from None
+                    why = f"it did not end within {timeout:.0f} s"
                     raise RunError(why) from None
 
 
@@ -207,20 +222,27 @@ def unwritten(launch: Launch, answers: Path) -> str:
 
 
 def _turn(
-    launch: Launch, root: Path, libraries: Sequence[Path], sizes: Mapping[str, int]
+    launch: Launch,
+    root: Path,
+    libraries: Sequence[Path],
+    sizes: Mapping[str, int],
+    answers: bool = True,
 ) -> Tuple[List[float], str]:
     """All on the same new data: how long each took, and how the second is
-    wrong by the first."""
+    wrong by the first, where the answers are asked for."""
 
     seed = secrets.randbits(48)
     with tempfile.TemporaryDirectory(prefix="codenib-turn-") as folder:
         took = [0.0] * len(libraries)
         for i in random.sample(range(len(libraries)), len(libraries)):
-            more = {"out": f"{folder}/{i}.npz", "both": i == 0} if i < 2 else {}
+            kept = answers and i < 2
+            more = {"out": f"{folder}/{i}.npz", "both": i == 0} if kept else {}
             asked = order(
                 launch, root, libraries[i], sizes=dict(sizes), seed=seed, **more
             )
             took[i] = statistics.median(start(asked)["ms"])
+        if not answers:
+            return took, ""
         return took, differs(launch, Path(folder) / "0.npz", Path(folder) / "1.npz")
 
 
@@ -280,17 +302,59 @@ def _elsewhere(launch: Launch, root: Path, before: Path, after: Path) -> str:
     timed, so small ones run side by side."""
 
     def one(sizes: Dict[str, int]) -> str:
-        where = ", ".join(f"{k} {v:,}" for k, v in sizes.items())
         try:
             _, bad = _turn(launch, root, [before, after], sizes)
+        except Stopped:
+            raise
         except RunError as exc:
             bad = str(exc)
-        return f"At {where}, {bad}" if bad else ""
+        return f"At {words(sizes)}, {bad}" if bad else ""
 
     small = all(sum(launch.bytes(sizes)) < SIDE_BY_SIDE for sizes in launch.also)
     with ThreadPoolExecutor(4 if small else 1) as pool:
         runs = [pool.submit(copy_context().run, one, s) for s in launch.also]
         return next((bad for bad in (r.result() for r in runs) if bad), "")
+
+
+def side_by_side(
+    launch: Launch, root: Path, before: Path, after: Path
+) -> Tuple[float, float]:
+    """The share of the time of ``before`` that ``after`` takes, and its time
+    in ms, whatever it answers."""
+
+    pairs = [
+        _turn(launch, root, [before, after], launch.sizes, answers=False)[0]
+        for _ in range(PROBE_TURNS)
+    ]
+    share = statistics.median(b / a for a, b in pairs)
+    return share, statistics.median(b for _, b in pairs)
+
+
+def at_size(
+    launch: Launch, root: Path, before: Path, after: Path, sizes: Mapping[str, int]
+) -> Verdict:
+    """Whether ``after`` is ``slower`` at these sizes, or ``same``: that no loss
+    was told from chance. Of a gain there it says nothing."""
+
+    pairs: List[Tuple[float, float]] = []
+    told = ""
+    while len(pairs) < ENOUGH and not told:
+        try:
+            took, bad = _turn(launch, root, [before, after], sizes)
+        except Stopped:
+            raise
+        except RunError as exc:
+            bad = str(exc)
+        if bad:
+            return Verdict("wrong", note=f"At {launch.apart(sizes)}, {bad}")
+        pairs.append((took[0], took[1]))
+        if len(pairs) == GLANCE and sum(b < a for a, b in pairs) >= GLANCE_WON:
+            break
+        # The code before, as if it were the version.
+        told = _so_far([(b, a) for a, b in pairs])[2]
+    verdict = _verdict(pairs)
+    verdict.state = "slower" if told == "clear" else "same"
+    return verdict
 
 
 def judge(
@@ -315,6 +379,8 @@ def judge(
     while len(pairs) < ALL:
         try:
             took, bad = _turn(launch, root, all_of, launch.sizes)
+        except Stopped:
+            raise
         except RunError as exc:
             return Verdict("wrong", note=str(exc))
         if bad:

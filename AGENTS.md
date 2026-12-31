@@ -315,8 +315,9 @@ ones for the README.
   ships as `NAME-light.svg` and `NAME-dark.svg` in a `<picture>` element. The
   product captures are the only images that keep their own dark surface.
 - Keep captures current. When the Wiki's map or Overview changes, take the
-  README's captures again with `node web/scripts/capture-readme.mjs`; do not
-  retouch them. A moving capture ships with a still one for readers who turn
+  README's captures again with `node web/scripts/capture-readme.mjs`; when the
+  app window on codenib.ai changes, film it again with
+  `node web/scripts/capture-readme-app.mjs`. Do not retouch them. A moving capture ships with a still one for readers who turn
   motion off.
 - No raw output as illustration. Logs, long command output and generated
   files belong behind a link to the page that explains them, not in the

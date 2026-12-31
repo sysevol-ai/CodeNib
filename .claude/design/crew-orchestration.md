@@ -1,10 +1,15 @@
 # Crews: several agents on one goal
 
-> **Status, 2026-12-31:** On main since #1271; offered in the app only behind the `crew` experiment since #1289.
+> **Status, 2026-12-31: removed.** It was on main from #1271, and behind an
+> experiment from #1289. The user chose the agents' own ways of splitting work
+> instead ([agents-of-agents.md](agents-of-agents.md)): a team solved no more
+> than one agent at half as much cost again, and Claude Code and Codex now
+> start agents of their own. What found the uses of a changed function lives on
+> in `codenib/annotations/uses.py`, for the kernels a change reaches. The rest
+> of this note is as it was written.
 
-Status: built 2026-12-22, on the desktop branch. Code:
-`codenib/annotations/crew_plan.py` (the split), `crew.py` (running it),
-`codenib/web/crews.py` (routes), `desktop/app/src/components/app/CrewView.tsx`.
+Built 2026-12-22, on the desktop branch, in `crew_plan.py` (the split),
+`crew.py` (running it), `web/crews.py` (routes) and `CrewView.tsx`.
 
 ## What we knew before
 

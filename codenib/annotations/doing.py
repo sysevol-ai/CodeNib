@@ -20,7 +20,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
-from .events import SUBAGENT, _claude_tool, command_event, passes
+from .events import SUBAGENT, WORKFLOW, _claude_tool, beside, command_event, passes
 
 #: - ``waiting``: the model was asked and has not begun to answer;
 #: - ``thinking``: it reasons (``text``: about what, when the agent says so);
@@ -30,6 +30,7 @@ from .events import SUBAGENT, _claude_tool, command_event, passes
 #: - ``searching``: the code (``text``: for what);
 #: - ``running``: a command (``command``);
 #: - ``subagent``: work it handed on (``text``: what for);
+#: - ``workflow``: a script that starts subagents in phases (``text``: what for);
 #: - ``tool``: another tool (``text``: which);
 #: - ``compacting``: it shortens a long conversation to go on with;
 #: - ``retrying``: the model could not be reached, and it asks again.
@@ -43,6 +44,7 @@ KINDS = (
     "searching",
     "running",
     "subagent",
+    "workflow",
     "tool",
     "compacting",
     "retrying",
@@ -125,6 +127,8 @@ def _step(event: Optional[Dict[str, Any]], name: str = "") -> Dict[str, Any]:
     command = str(event.get("command") or "")
     if kind == "run" and command.startswith(SUBAGENT):
         return {"what": "subagent", "text": command[len(SUBAGENT) :]}
+    if kind == "run" and command.startswith(WORKFLOW):
+        return {"what": "workflow", "text": command[len(WORKFLOW) :]}
     if kind == "run":
         return {"what": "running", "command": command}
     return {"what": "tool", "text": name} if name else {}
@@ -167,6 +171,8 @@ class ClaudeDoing(_Doing):
         self._thought = 0
         self._name = ""
         self._input = ""
+        #: What works on beside it after its answer.
+        self._beside: List[Dict[str, Any]] = []
 
     def _count(self, exact: int = 0) -> None:
         about = self._chars // _CHARS + self._thought
@@ -193,6 +199,12 @@ class ClaudeDoing(_Doing):
             if not any(c["what"] == "subagent" for c in self._open.values()):
                 self._open.clear()
             return self._next()
+        if kind == "system" and subtype == "background_tasks_changed":
+            self._beside = [
+                {"what": what, "text": str(task.get("description") or "")}
+                for what, task in beside(record)
+            ]
+            return []
         if kind == "system" and subtype == "thinking_tokens":
             self._thought += int(record.get("estimated_tokens_delta") or 0)
             self._count()
@@ -208,6 +220,8 @@ class ClaudeDoing(_Doing):
             self._open.clear()
             self._told = {}
             self._before = self._chars = self._thought = self.tokens = 0
+            if self._beside:
+                return self._tell(self._beside[-1])
             return [{"kind": "doing", "what": ""}]
         return []
 

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { message } from "@/lib/backend";
 import { agentName, type Task, type TaskEvent } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
+import { isWorkflow, subagentName } from "@/lib/subagents";
 import { IconButton } from "./IconButton";
 
 /** Answers what a task's agent asks for; rejects when it no longer waits. */
@@ -30,7 +31,7 @@ export function answersOf(events: TaskEvent[]): Map<string, string> {
   return new Map(events.filter((e) => e.kind === "asked" && e.call).map((e) => [e.call!, e.text ?? ""]));
 }
 
-const VIEW = ".task-view, .agent-panel, .cw-steps";
+const VIEW = ".task-view, .agent-panel";
 
 /** The request the person can answer on this screen, if there is one. */
 export const askIn = (at: Element | null): HTMLElement | undefined =>
@@ -149,6 +150,10 @@ export function AskBox({
             <>
               change <span className="mono">{e.path}</span>
             </>
+          ) : isWorkflow(e) ? (
+            <>
+              start the workflow <em>{subagentName(e)}</em>
+            </>
           ) : e.command ? (
             "run this"
           ) : (
@@ -168,7 +173,7 @@ export function AskBox({
         )}
       </div>
       {(e.diff || e.command) && (
-        <div className="tp-ask-what" key={e.call} tabIndex={0} aria-label={e.diff ? "The lines it would change" : "The command"}>
+        <div className="tp-ask-what" key={e.call} tabIndex={0} aria-label={e.diff ? "The lines it would change" : isWorkflow(e) ? "Its script" : "The command"}>
           {children(e)}
         </div>
       )}
