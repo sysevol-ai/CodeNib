@@ -22,6 +22,8 @@ export interface WikiFieldProps {
   onNavigate?: (href: string) => void;
   /** Opens an area inside the host instead of following its link. */
   onPickArea?: (areaId: string) => void;
+  /** Paused by the reader: the points and the route stand still. */
+  held?: boolean;
   /** The area of the page being read, lit while nothing is pointed at. */
   focus?: string | null;
 }
@@ -74,7 +76,17 @@ function Caption({ scene, stop }: { scene: FieldScene; stop: FieldStop | null })
  * A repository's map as a field of points, one per recorded symbol, with the
  * Overview's main path replaying across it. Names are links to each area's page.
  */
-export default function WikiField({ scene, layout, areaHref, top, placeholder, onNavigate, onPickArea, focus = null }: WikiFieldProps) {
+export default function WikiField({
+  scene,
+  layout,
+  areaHref,
+  top,
+  placeholder,
+  onNavigate,
+  onPickArea,
+  focus = null,
+  held = false,
+}: WikiFieldProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -147,6 +159,9 @@ export default function WikiField({ scene, layout, areaHref, top, placeholder, o
   useEffect(() => {
     engineRef.current?.setFocus(focus);
   }, [focus, scene]);
+  useEffect(() => {
+    engineRef.current?.setHeld(held);
+  }, [held]);
 
   const labels = useMemo(() => planLabels(placed, region, scene), [placed, region, scene]);
   const stopRef = useRef<HTMLSpanElement>(null);
@@ -249,7 +264,7 @@ export default function WikiField({ scene, layout, areaHref, top, placeholder, o
           <div className="nf-stage" ref={stageRef}>
             {!scene && placeholder ? <div className="nf-placeholder">{placeholder}</div> : null}
           </div>
-          <div className="nf-caption" aria-live="polite">
+          <div className="nf-caption" aria-live="off">
             <div className="nf-says">
               <p>{scene ? <Caption scene={scene} stop={stop} /> : "\u00a0"}</p>
               {/* Every line the replay will show, unseen, so the tallest one sets
