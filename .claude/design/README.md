@@ -7,6 +7,7 @@ abandons what a note describes, update its status line in the same change.
 | Note | Status | About |
 |------|--------|-------|
 | [delta-comparison.md](delta-comparison.md) | current | The desktop app beside Zed's Delta: the comparison table and what is still to do |
+| [kernel-measurement.md](kernel-measurement.md) | current, one question open | `codenib/tune` and `codenib/lens`: what each measures and how both came to be on main |
 | [crew-orchestration.md](crew-orchestration.md) | current | Several agents on one goal (behind the `crew` experiment) |
 | [threads-together.md](threads-together.md) | current | Threads that message each other and move between machines |
 | [wiki-threads-overlay.md](wiki-threads-overlay.md) | current | GitHub threads on the code a Wiki page explains |
