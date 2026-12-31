@@ -39,3 +39,15 @@ nothing runs it: `inbox-check` crashed unnoticed from #1271 on.
 `API_LEVEL` in `codenib/_api.py`, the CHANGELOG's latest entry and the end of
 `delta-comparison.md` are taken by whichever PR merges first. After rebasing
 on main, take the next number again and re-read where your entry goes.
+
+## Names two PRs both take
+
+Two PRs that each pass can break the app once both are merged. After merging
+main into a branch, run the window check again.
+
+- Every sheet in `app/src/themes/` is loaded on every page. `.dp` was a column in
+  #1282 and a page in #1289, and the page lay in one heap. `design-check.py`
+  refuses a class that the sheets of two features style; add a new feature's
+  sheet to its `FEATURES`.
+- The window check finds a control by its label. When you move or rename one,
+  search `window-check.sh` for the old label (#1289 left eight steps behind).

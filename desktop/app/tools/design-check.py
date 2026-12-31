@@ -7,6 +7,9 @@
 A rule that the styles keep already allows nothing. One they do not keep yet
 allows as many places as there are today: the number may only go down. A line
 that has a reason to differ says it in a comment, ``/* design: ... */``.
+
+A class belongs to one feature: every sheet is loaded on every page, so a name
+that two of them style is laid out by both.
 """
 
 import re
@@ -16,6 +19,8 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent / "src"
 #: The colours themselves, and those of code.
 PALETTES = {"tokens.css", "code.css"}
+#: Sheets of one feature each. The others are layers that style the same things.
+FEATURES = "code crew datapath experiment megakernel replay system versions".split()
 SIZES = {"13px", "14px", "15px", "16px", "22px", "28px", "0", "inherit"}
 WEIGHTS = {"400", "500", "600", "inherit", "normal"}
 
@@ -76,6 +81,28 @@ def lines_of(path: Path):
             yield number, text.strip()
 
 
+def classes_of(path: Path) -> set:
+    """The classes a sheet styles by their name alone, outside of any other."""
+
+    text = re.sub(r"/\*.*?\*/", "", path.read_text("utf-8"), flags=re.S)
+    selectors = ",".join(re.findall(r"([^{};]+)\{", text)).split(",")
+    return {m[1] for s in selectors if (m := re.fullmatch(r"\.([\w-]+)", s.strip()))}
+
+
+def shared_classes() -> list:
+    """Each class that the sheets of two features style, with those sheets."""
+
+    owners = {}
+    for feature in FEATURES:
+        for name in classes_of(SRC / "themes" / f"{feature}.css"):
+            owners.setdefault(name, []).append(f"{feature}.css")
+    return [
+        f".{name}: {', '.join(sheets)}"
+        for name, sheets in sorted(owners.items())
+        if len(sheets) > 1
+    ]
+
+
 def main() -> int:
     found = {name: [] for name, _, _ in RULES}
     for path in sorted([*SRC.glob("themes/*.css"), SRC / "index.css"]):
@@ -96,6 +123,10 @@ def main() -> int:
         elif len(places) < allowed:
             failed = True
             print(f"{name}: down to {len(places)}; write that in RULES")
+    if shared := shared_classes():
+        failed = True
+        print("a class of two features; name one of them anew")
+        print("\n".join(f"  {place}" for place in shared))
     if failed:
         print("See desktop/DESIGN.md.")
     return int(failed)

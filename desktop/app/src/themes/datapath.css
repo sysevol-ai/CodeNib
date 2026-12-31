@@ -451,17 +451,19 @@ button.dp-cell:hover,
 }
 
 /* ---------- on a project's first page ---------- */
+/* Under the box, on its two lines: marks stand under its ›, words under what
+   is written in it. */
 .start-tasks {
   display: grid;
-  gap: 20px;
+  gap: 28px;
 }
 
 .start-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  min-height: 28px;
+  min-height: 32px;
   padding: 0 8px;
   border-radius: 6px;
   color: var(--ink-2);
@@ -472,6 +474,10 @@ button.dp-cell:hover,
 .start-row:hover {
   background: var(--well);
   color: var(--ink);
+}
+
+.start-row > .start-row-title:first-child {
+  margin-left: 24px;
 }
 
 .start-row-title {
@@ -497,8 +503,8 @@ button.dp-cell:hover,
 }
 
 .start-more {
-  margin: 2px 0 0;
-  padding: 0 8px;
+  margin: 6px 0 0;
+  padding: 0 8px 0 32px;
   font-size: 13px;
 }
 

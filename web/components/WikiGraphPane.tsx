@@ -993,7 +993,7 @@ export default function WikiGraphPane({
       }
       return {
         title: node.title,
-        detail: summary ? `${summary} · Click to read this page` : "Click to read this page",
+        detail: summary ? `${summary} · Open to read this page` : "Open to read this page",
       };
     }
     return idle ?? null;
@@ -1009,8 +1009,16 @@ export default function WikiGraphPane({
       ref={paneRef}
       aria-label="Map of this Wiki"
     >
+      {/* The title comes first in the tab order, as it is drawn above the map. */}
+      {header && (
+        <div className="wiki-graph-head" ref={headRef}>
+          {header}
+        </div>
+      )}
       <svg
         ref={svgRef}
+        role="group"
+        aria-label="Areas and pages"
         width={size.width}
         height={size.height}
         onPointerDown={(event) => {
@@ -1215,7 +1223,8 @@ export default function WikiGraphPane({
                     textAnchor={label.anchor}
                     fontSize={11.5 / view.k}
                     strokeWidth={layer === "halo" ? 4 / view.k : undefined}
-                    aria-hidden={layer === "halo" ? true : undefined}
+                    // Where nodes are links their names are read there, not twice.
+                    aria-hidden={layer === "halo" || !readonly ? true : undefined}
                     className={layer === "halo" ? `wg-label-halo${state}` : `wg-label${near.has(label.id) ? " is-near" : ""}${state}`}
                   >
                     {label.lines.map((line, index) => (
@@ -1246,7 +1255,7 @@ export default function WikiGraphPane({
                       textAnchor={routeView.label!.anchor}
                       fontSize={13 / view.k}
                       strokeWidth={layer === "halo" ? 5 / view.k : undefined}
-                      aria-hidden={layer === "halo" ? true : undefined}
+                      aria-hidden={layer === "halo" || !readonly ? true : undefined}
                       className={layer === "halo" ? "wg-route-name-halo" : "wg-route-name"}
                     >
                       {routeView.label!.lines.map((line, index) => (
@@ -1264,11 +1273,6 @@ export default function WikiGraphPane({
         )}
       </svg>
 
-      {header && (
-        <div className="wiki-graph-head" ref={headRef}>
-          {header}
-        </div>
-      )}
       {!embedded && (
         <div className="wiki-graph-controls">
           {extraControls}

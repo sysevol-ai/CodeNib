@@ -54,7 +54,6 @@ export function ContextPane({ repo, task }: { repo: string; task?: string }) {
   };
   return (
     <>
-    <PaneEdge pane="side" />
     <aside
       className="context-pane tv-side"
       {...scroll}
@@ -91,6 +90,7 @@ export function ContextPane({ repo, task }: { repo: string; task?: string }) {
         )}
       </section>
     </aside>
+    <PaneEdge pane="side" />
     </>
   );
 }

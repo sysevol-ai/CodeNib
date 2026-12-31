@@ -302,7 +302,7 @@ try {
     page.on("response", response => { if (response.status() >= 400) failed.push(response.url()); });
     await page.goto(`${site}/`, { waitUntil: "networkidle" });
     await revealPage(page);
-    assert.equal(await page.title(), "CodeNib: Agents Write the Code. You Decide.");
+    assert.equal(await page.title(), "CodeNib: Make Kernels Faster. Prove It.");
     const download = page.locator(".hero-ctas .btn-primary");
     assert.equal(await download.count(), 1);
     assert.match(await download.getAttribute("href"), /github\.com\/sysevol-ai\/CodeNib\/releases\?q=/);
