@@ -1209,3 +1209,89 @@ button.dp-cell:hover,
   margin-right: 10px;
   color: var(--muted-ink);
 }
+
+/* A range of sizes picked on the chart, and what was measured in it. */
+.sw-chart[data-picks] svg {
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.sw-picked {
+  fill: var(--nib);
+  opacity: 0.12;
+}
+
+.sw-range {
+  margin-top: 14px;
+}
+
+.sw-range-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.sw-range-head strong {
+  font-weight: 600;
+}
+
+.sw-range-clear {
+  margin-left: auto;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.sw-range-clear:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.sw-table {
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-table th {
+  padding: 0 28px 2px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted-ink);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.sw-table td {
+  padding: 0 28px 0 0;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.sw-table td.is-own {
+  color: var(--ink);
+}
+
+/* A sweep under way: the sizes still to come are ticks on the axis, and each
+   point stands where it was measured. */
+.sw-ahead {
+  stroke: var(--line-strong);
+}
+
+.sw-came {
+  stroke-width: 1.5;
+}
+
+.sw-busy {
+  font-size: 13px;
+}

@@ -812,3 +812,15 @@ There is no Xcode, so no Metal debugger, no Instruments and no `xctrace`, and
 no offline `metal` compiler; `powermetrics` (needs an administrator) and
 `sample` are there. The size sweep is the one lens that runs on this Mac as it
 stands. Reading an Instruments trace would need Xcode installed first.
+
+### The sweep as an instrument (2026-12-30)
+
+- **Drawn as it is measured.** The sweep program says each point as it has it;
+  the service keeps the sweep under way and the window asks for it every 300
+  ms. The sizes to come are ticks on the axis. No finding is stated before
+  the last point.
+- **A range picked by a drag.** The readings and a row for each size follow
+  the range; a press without a drag lets go of it.
+- **Checked** with a stand-in that says a recorded sweep point by point
+  (`tools/stub-sweep.py`, through `CODENIB_SWEEP_PROGRAM`), in Chromium. The
+  Metal program's own telling of points has not been run on a Mac yet.

@@ -141,7 +141,11 @@ PY
 mkdir -p "$WORK/bin"
 cp "$HERE/stub-agent.py" "$WORK/bin/claude"
 LOG="$WORK/wiki.log"
+# There is no GPU to sweep here: a stand-in says a sweep measured earlier,
+# point by point, as the Metal program would.
+SWEEP="python3 $HERE/stub-sweep.py $APP_DIR/../../test/web/fixtures/datapath/blur-baseline-sweep.json"
 SERVE=(env PATH="$WORK/bin:$PATH" STUB_AGENT_PAUSE=0.8 STUB_AGENT_TUNE="$APP_DIR/../../codenib/tune/cli.py" CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CODENIB_HOME="$WORK/state"
+  CODENIB_SWEEP_PROGRAM="$SWEEP"
   CODENIB_TASK_WORKTREES="$WORK/task-worktrees" CODENIB_WEB_FRONTEND_DIR="$WORK/front" "${CODENIB[@]}" wiki)
 "${SERVE[@]}" "$REPO" --no-open --port 0 --api-port 0 --preset fast >"$LOG" 2>&1 &
 PIDS+=($!)
@@ -1758,7 +1762,22 @@ print(json.dumps([
     # Off a Mac the sweep says why it cannot run, and nothing is kept.
     {"name": "18d5-run", "click": "text=Sweep a kernel", "wait": ".sw-run select", "settle": 200,
      "expect": "[...document.querySelectorAll('.sw-run option')].map((o) => o.textContent).join() === 'kernels/blur-one-read.metal,kernels/blur.metal'"},
-    {"name": "18d6-refused", "click": "text=Run on this Mac", "wait": "[data-sonner-toast] >> text=on a Mac only", "timeout": 20000, "settle": 300, "allowErrors": True},
+    # A drag across sizes reads them alone: the numbers and a row for each.
+    {"name": "18d6-pick", "drag": [".sw-chart svg", -400], "wait": ".sw-range", "settle": 400,
+     "expect": "document.querySelectorAll('.sw-table tbody tr').length > 3"
+               " && !document.querySelector('.sw-says')"
+               " && /the middle of \\d+ sizes/.test(document.querySelector('.sw-readings').textContent)"
+               " && /the speed of one read here/.test(document.querySelector('.sw-readings').textContent)"
+               " && !!document.querySelector('.sw-picked')"},
+    {"name": "18d7-whole", "click": "text=Whole sweep", "wait": ".sw-says", "settle": 200,
+     "expect": "!document.querySelector('.sw-range') && !document.querySelector('.sw-picked')"},
+    # A sweep is drawn as it is measured: each size as it comes, the rest ahead.
+    {"name": "18d8-live", "click": "text=Run on this Mac", "wait": ".sw-live .sw-came >> nth=2", "timeout": 20000, "settle": 100,
+     "expect": "/of 8/.test(document.querySelector('.sw-live .sw-readings').textContent)"
+               " && document.querySelectorAll('.sw-live .sw-ahead').length === 8"
+               " && !document.querySelector('.sw-live .sw-says')"},
+    {"name": "18d9-kept", "wait": "[data-sonner-toast] >> text=Swept: measurements/blur-version-3-sweep.json", "timeout": 30000, "settle": 500,
+     "expect": "!document.querySelector('.sw-live') && document.querySelectorAll('.sw-version').length === 3"},
     {"name": "18e-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
     {"name": "18e1-palette", "type": "data path", "wait": "[cmdk-item] >> text=Data path", "settle": 200},
     {"name": "18f-back", "press": "Enter", "wait": ".dp-path", "settle": 400},
