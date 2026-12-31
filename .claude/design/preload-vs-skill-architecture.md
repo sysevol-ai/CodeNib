@@ -1,5 +1,7 @@
 # Pre-load vs Skill — confirmed architecture for agent-compile
 
+> **Status, 2026-12-31:** History. The agent-compile arms it compares were removed in #1124; [`agent-runtime.md`](agent-runtime.md) §0 holds the verdict.
+
 Status: **confirmed** (2026-06-05). Supersedes the "offer-a-skill" framing of the
 agent-compile sweep. See also `line-span-eval-harness` memory + the span-eval
 work in `codenib/eval/retrieval_eval.py`.

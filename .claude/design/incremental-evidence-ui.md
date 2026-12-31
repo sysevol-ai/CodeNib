@@ -1,5 +1,7 @@
 # Surfacing incremental maintenance in the web demo
 
+> **Status, 2026-12-31:** Shipped in part in 205b0543 (the rail's cold build and warm patch). Not a current plan.
+
 **Status:** approved, not started. **Target:** launch week.
 **Owner:** Mihir. **Written:** 2026-07-22.
 **Depends on:** PR #332 (`yj/incremental-in-product`) — this branches off its head.

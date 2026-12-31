@@ -5,6 +5,8 @@ SPDX-License-Identifier: Apache-2.0
 
 # Pre-load-aware agent runtime: scatter → isolate → converge (DRAFT)
 
+> **Status, 2026-12-31:** History. `eager` and `eager_gated` survive as test-only pre-load modes in `codenib/eval/agent_runner/preload.py`; the orchestrator path below is gone.
+
 > Status: draft for discussion. Sits after PR #248 (Qwen backend + honest eval
 > infra). This is the runtime that finally consumes pre-load correctly.
 

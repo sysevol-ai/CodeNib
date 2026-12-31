@@ -31,6 +31,40 @@ it. The CI jobs key off exactly these markers (`unit`, `integration`,
 executables and SCIP/Fact/clangd Python gates through `make core-test`) — see
 [`docs/ci_cd.md`](../docs/ci_cd.md) for the job chain.
 
+## Tests under CI's parallelism
+
+Both unit gates run `pytest -n auto --timeout=180` with the `grep` extra
+installed: on the self-hosted runner that is 64 tests at once. `make test`
+runs serially, with no timeout and without `grep`. A test that passes there,
+and on a quiet hosted runner, can still fail on main's Full CI. Run a new or
+changed unit test alone and with `-n auto` before pushing.
+
+- **Never read a state that a background thread sets as if the request had
+  set it.** A task reads "queued" until its own thread marks it running, which
+  under load can come after the next request. Gate the canned agent instead
+  (`CODENIB_TASK_GATE` in `test/web/test_task_routes.py`), or wait for the
+  state with a deadline.
+- **Give every wait one generous limit** (60 s in the route tests), not a
+  short one per step: a crew that takes a few seconds alone took half a minute
+  under load (#1304).
+- **Timestamps are kept to the second.** Do not prove an order by comparing
+  two of them unless the runs are seconds apart.
+- **What the app reads on its first request, a stand-in must give it.** The
+  Wiki reads its allowed origins then, so stand-in settings without them fail
+  whenever the test is the first in its worker to call the app (#1304).
+
+## Known environment failures
+
+These fail for reasons outside the change; say so in the PR rather than
+diagnosing them again.
+
+- `test/annotations/test_task_context.py::test_a_named_issue_goes_along_as_information`
+  needs a network download, refused in sandboxes (#1272, #1274, #1298, #1301).
+- `test/annotations/test_task_sessions.py::test_event_helpers` failed on main
+  as well as on #1244 and #1253–#1260.
+- Locally, a umask of `002` fails `test/test_captured_directory.py`, which
+  records file modes; CI runs with `022`.
+
 ## Fixtures & caches
 
 - Repo fixtures cache clones under `${CODENIB_TEMP_DIR}/gt-test/`.
