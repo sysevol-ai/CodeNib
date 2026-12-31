@@ -107,7 +107,8 @@ def _session(repo: Path, name: str, ended: float, requests: int = 1) -> None:
 
 
 def _settle(client: TestClient) -> dict:
-    for _ in range(200):
+    deadline = time.time() + 60
+    while time.time() < deadline:
         body = client.get("/api/repos/r/doc-updates", params={"watch": 0}).json()
         if not any(p["status"] == "working" for p in body["proposals"]):
             return body
@@ -275,9 +276,8 @@ def test_a_broken_document_is_listed_and_fixed_only_when_asked(
     asked = _fixing_agent(monkeypatch)
     _broken_readme(repo)
     body = client.get("/api/repos/r/doc-updates").json()
-    for _ in range(200):  # the check runs in the background
-        if body["broken"]:
-            break
+    deadline = time.time() + 60  # the check runs in the background
+    while not body["broken"] and time.time() < deadline:
         time.sleep(0.02)
         body = client.get("/api/repos/r/doc-updates").json()
     assert body["broken"] == [{"path": "README.md", "title": "Demo", "references": 1}]

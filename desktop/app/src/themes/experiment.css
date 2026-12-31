@@ -122,6 +122,12 @@
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
+/* Picking another version or timing changes the answer's length. The text keeps
+   room for a question, two lines of answer and a line of reason, below the
+   words, so the evidence under it stays put. */
+.ade-summary > div:first-child {
+  min-height: calc(20px + 8px + 2.6 * var(--answer-size) + 24px);
+}
 .ade-summary p {
   max-width: 88ch;
   font-size: 16px;

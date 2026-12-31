@@ -160,6 +160,13 @@ while Int(side.rounded()) <= most && 2 * side * side * Double(bytesPerPixel) <= 
     side *= 2.0.squareRoot()
 }
 
+/// Said on the way, one line each, for whoever watches the sweep run.
+func tell(_ word: String, _ value: Any) {
+    let data = try! JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+    FileHandle.standardError.write("\(word) ".data(using: .utf8)! + data + "\n".data(using: .utf8)!)
+}
+
+tell("sizes", sides.map { 2 * $0 * $0 * bytesPerPixel })
 var points: [[String: Any]] = []
 for side in sides {
     guard let src = picture(side), let dst = picture(side) else { break }
@@ -185,6 +192,7 @@ for side in sides {
         "ns": three(mine, per: elements),
         "copy_ns": three(plain, per: elements),
     ])
+    tell("point", points[points.count - 1])
 }
 
 func sysctl(_ name: String) -> String {

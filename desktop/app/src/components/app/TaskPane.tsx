@@ -41,6 +41,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { type Doing, type DoingNow, doingLine, doingNow, doingShort, passedAtOnce, secondsSay, stillAway, tokensSay } from "@/lib/doing";
 import { backend, message, type WriterId } from "@/lib/backend";
+import { ToolOutput } from "@/components/app/ToolOutput";
 import { draftOf, followUp, hearsAtOnce, keepDraft, sendLater, sendNow, takeBack, useWaiting, wereHeard, workingHint } from "@/lib/followUp";
 import {
   STOPPED,
@@ -87,6 +88,7 @@ const RUN_QUOTE_LINES = 40;
 const GO_ON = "Go on from where you stopped.";
 import { LONG, useLongList } from "@/hooks/use-long-list";
 import { cn } from "@/lib/utils";
+import { AgentLogo } from "./AgentLogo";
 import { Coloured } from "./CodeLines";
 import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
@@ -119,6 +121,7 @@ import { choose, trialsOf } from "@/lib/trials";
 import { isKernelCode } from "@/lib/dataPath";
 import { foldTurn, foldTurns, readingAt, useTalkPlan } from "@/lib/talkPlan";
 import { firstLine, Folding, FoldMark, TalkContents } from "./TalkContents";
+import { PullRequest } from "./PullRequest";
 import { RunningHead } from "./RunningHead";
 import { SubagentAsked, SubagentView, WorkflowScript } from "./SubagentView";
 import { soughtDone, soughtIn, stepThatWrote } from "@/lib/wrote";
@@ -620,7 +623,7 @@ function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live:
           {hunks.length > 0 ? (
             hunks.map((h, i) => <HunkDiff key={i} hunk={h} />)
           ) : (
-            <pre className="tp-output">{result?.output || "It printed nothing."}</pre>
+            <ToolOutput output={result?.output ?? ""} />
           )}
         </div>
       )}
@@ -1961,6 +1964,7 @@ export function TaskView({
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const [text, setText] = useState(() => draftOf(taskId).text);
   const [busy, setBusy] = useState(false);
+  const [pulling, setPulling] = useState(false);
   // A message just sent shows at once, before the service records it.
   const [pending, setPending] = useState<string | null>(null);
   const shownEvents = useMemo(
@@ -2669,7 +2673,12 @@ export function TaskView({
           </span>
         )}
         <span className="tv-by">
-          {settings.setAgent ? null : <span className="tv-by-agent">{agentName(task.agent)}</span>}
+          {settings.setAgent ? null : (
+            <span className="tv-by-agent">
+              <AgentLogo id={task.agent} />
+              {agentName(task.agent)}
+            </span>
+          )}
           <SettingPicks repo={repo} settings={settings} plain />
         </span>
         {where && (
@@ -3102,12 +3111,7 @@ export function TaskView({
                   <DropdownMenuItem
                     title="Push and open a pull request"
                     disabled={busy}
-                    onSelect={() =>
-                      void act(async () => {
-                        const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode: "pull_request" });
-                        if (r?.pull_request) void backend.openExternal(r.pull_request);
-                      }, "Pushed the branch")
-                    }
+                    onSelect={() => setPulling(true)}
                   >
                     <GitPullRequest />
                   Push and open a pull request
@@ -3180,6 +3184,7 @@ export function TaskView({
           )}
         </aside>}
       </div>
+      {pulling && <PullRequest repo={repo} task={task.id} onClose={() => setPulling(false)} onPushed={() => void after()} />}
     </section>
   );
 }

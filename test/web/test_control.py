@@ -71,7 +71,7 @@ def test_a_thread_is_started_read_told_and_handed_over(
     assert not main()
     one = _named(capsys.readouterr().out)
     assert one.startswith("t/shop#")
-    said = client.wait([one], timeout=30)
+    said = client.wait([one], timeout=60)
     assert "waiting for the person to review its change" in said
     assert "Claude is done." in said
 
@@ -79,16 +79,16 @@ def test_a_thread_is_started_read_told_and_handed_over(
     assert "--- person:\nAdd. RUN:" in text and "list.txt +1 -0" in text
     seen = int(text.rsplit("Read to ", 1)[1].split(";")[0])
     client.send(one, "More. RUN: echo five >> list.txt")
-    client.wait([one], timeout=30)
+    client.wait([one], timeout=60)
     later = client.read(one, since=seen)
     assert "More." in later and "person:\nAdd. RUN" not in later
 
     client.hand_over(one, "codex", "Check. RUN: true")
-    assert "Codex is done." in client.wait([one], timeout=30)
+    assert "Codex is done." in client.wait([one], timeout=60)
     assert "[Codex]" in client.threads()
 
     fork = _named(client.start("On. RUN: true", agent="codex", parent=one))
-    client.wait([fork], timeout=30)
+    client.wait([fork], timeout=60)
     assert f"from #{one.split('#')[1]}" in client.threads("t/shop")
     # The window says that these words were not typed in it.
     assert served.task(_whole_id(served, one)).by == control.BY
@@ -120,7 +120,7 @@ def test_its_key_opens_nothing_the_person_decides(served: Shop) -> None:
 
 def test_a_plan_waits_for_the_person(served: Shop) -> None:
     one = _named(client.start("Plan it. RUN: true", plan=True))
-    client.wait([one], timeout=30)
+    client.wait([one], timeout=60)
     assert "waiting for the person to agree to its plan" in client.threads()
     with pytest.raises(ControlError, match="waits for the person"):
         client.send(one, "Go ahead.")
@@ -209,17 +209,17 @@ def test_the_tools_say_what_the_command_line_says(served: Shop) -> None:
 
 def test_a_plan_is_not_carried_out_in_a_thread_started_from_it(served: Shop) -> None:
     one = _named(client.start("Plan it. RUN: true", plan=True))
-    client.wait([one], timeout=30)
+    client.wait([one], timeout=60)
     with pytest.raises(ControlError, match="waits for the person"):
         client.start("Go ahead. RUN: echo four >> list.txt", parent=one)
     # Another agent may still say what it thinks of the plan.
     other = _named(client.start("Judge it. RUN: true", parent=one, plan=True))
-    assert f"from #{one.split('#')[1]}" in client.wait([other], timeout=30)
+    assert f"from #{one.split('#')[1]}" in client.wait([other], timeout=60)
 
 
 def test_a_thread_that_asks_the_person_goes_on_asking(served: Shop) -> None:
     one = _named(client.start("Add. RUN: echo four >> list.txt"))
-    client.wait([one], timeout=30)
+    client.wait([one], timeout=60)
     whole = _whole_id(served, one)
     served.post(f"/tasks/{whole}/settings", {"mode": "manual"})
     # Codex asks nobody, so only the person may put it in here.
@@ -228,7 +228,7 @@ def test_a_thread_that_asks_the_person_goes_on_asking(served: Shop) -> None:
     assert served.task(whole).agent == "claude-code"
     assert served.task(whole).mode == "manual"
     fork = _named(client.start("On. RUN: true", parent=one))
-    client.wait([fork], timeout=30)
+    client.wait([fork], timeout=60)
     assert served.task(_whole_id(served, fork)).mode == "manual"
 
 

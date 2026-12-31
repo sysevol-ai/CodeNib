@@ -40,7 +40,8 @@ cp -R "$WORK/python/." "$TARGET/"
 
 PY="$TARGET/bin/python3.12"
 "$PY" -m pip install --quiet --no-cache-dir --upgrade pip
-"$PY" -m pip install --quiet --no-cache-dir "$REPO[graph]"
+# mcp serves `codenib app mcp`, the tools Ask CodeNib starts threads with.
+"$PY" -m pip install --quiet --no-cache-dir "$REPO[graph,mcp]"
 
 # The tree-sitter grammars CodeNib reads code with. The language pack would
 # otherwise download each from GitHub the first time it is used, so the app

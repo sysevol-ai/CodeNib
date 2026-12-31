@@ -37,6 +37,11 @@ FAKE_AGENT = textwrap.dedent(
             text = text.replace("x * 1", "x * 2")
             Path("NOTES.md").write_text("new file" + chr(10))
         path.write_text(text)
+        for name in ("commit.md", "pull_request.md"):
+            said = os.environ.get("FAKE_AGENT_" + name.split(".")[0].upper())
+            if said:
+                Path(".codenib").mkdir(exist_ok=True)
+                Path(".codenib", name).write_text(said)
     results = []
     for index, annotation_id in enumerate(ids):
         key = "A-" + annotation_id if mode == "mangle" else annotation_id

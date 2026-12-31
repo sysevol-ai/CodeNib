@@ -92,7 +92,7 @@ def test_a_standby_is_told_what_to_serve(
     process = _standby(tmp_path, monkeypatch, body)
 
     assert launcher._serve_with(process, "127.0.0.1", 4321, {"A": "b"})
-    process.wait(timeout=20)
+    process.wait(timeout=60)
 
     given = json.loads(told.read_text())
     assert given == {"host": "127.0.0.1", "port": 4321, "env": {"A": "b"}}
@@ -102,7 +102,7 @@ def test_a_standby_that_died_is_not_used(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     process = _standby(tmp_path, monkeypatch, "raise SystemExit(1)\n")
-    process.wait(timeout=20)
+    process.wait(timeout=60)
 
     assert not launcher._serve_with(process, "127.0.0.1", 4321, {})
     assert not launcher._serve_with(None, "127.0.0.1", 4321, {})

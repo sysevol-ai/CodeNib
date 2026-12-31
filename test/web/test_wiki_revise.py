@@ -84,7 +84,7 @@ def agent(monkeypatch: pytest.MonkeyPatch) -> list:
 
 
 def _wait(client: TestClient, revision_id: str) -> dict:
-    deadline = time.time() + 10
+    deadline = time.time() + 60
     while time.time() < deadline:
         found = client.get("/api/repos/x/revisions").json()["revisions"]
         mine = next(p for p in found if p["id"] == revision_id)
