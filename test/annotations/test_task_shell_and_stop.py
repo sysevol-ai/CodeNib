@@ -62,7 +62,7 @@ def test_a_running_agent_stops_when_asked(tmp_path: Path):
     worktree = tmp_path / "worktree"
     worktree.mkdir()
     script = tmp_path / "slow.py"
-    script.write_text("import sys, time\nsys.stdin.read()\ntime.sleep(60)\n")
+    script.write_text("import sys, time\nsys.stdin.read()\ntime.sleep(120)\n")
     agent = CommandAgent([sys.executable, str(script)], timeout=120)
     result = {}
 
@@ -77,15 +77,13 @@ def test_a_running_agent_stops_when_asked(tmp_path: Path):
         )
 
     thread = threading.Thread(target=run)
-    started = time.monotonic()
     thread.start()
-    for _ in range(100):
-        if stop_agent(worktree):
-            break
+    until = time.monotonic() + 60
+    while not stop_agent(worktree) and time.monotonic() < until:
         time.sleep(0.05)
-    thread.join(timeout=20)
+    thread.join(timeout=60)
 
-    assert not thread.is_alive() and time.monotonic() - started < 20
+    assert not thread.is_alive()  # long before it would have ended by itself
     assert result["run"].error == STOPPED
     # Nothing runs there any more.
     assert stop_agent(worktree) is False
@@ -109,11 +107,11 @@ def _stopped_run(script: Path, worktree: Path, ready: Path) -> str:
 
     thread = threading.Thread(target=run)
     thread.start()
-    until = time.monotonic() + 20
+    until = time.monotonic() + 60
     while not ready.exists() and time.monotonic() < until:
         time.sleep(0.05)
     assert ready.exists() and stop_agent(worktree)
-    thread.join(timeout=20)
+    thread.join(timeout=60)  # every script here goes on for 120 s
     assert not thread.is_alive()
     return result["run"].error
 
@@ -128,13 +126,13 @@ def test_a_stopped_agent_ends_the_command_it_runs(tmp_path: Path):
     script.write_text(
         "import signal, subprocess, sys, time\n"
         "command = subprocess.Popen([sys.executable, '-c', 'import time; "
-        "time.sleep(60)'], start_new_session=True, stdout=subprocess.DEVNULL)\n"
+        "time.sleep(120)'], start_new_session=True, stdout=subprocess.DEVNULL)\n"
         "def end(*_):\n"
         "    command.kill()\n"
         f"    open({str(ended)!r}, 'w').close(); sys.exit(143)\n"
         "signal.signal(signal.SIGTERM, end)\n"
         f"open({str(ready)!r}, 'w').close()\n"
-        "time.sleep(60)\n"
+        "time.sleep(120)\n"
     )
 
     assert _stopped_run(script, worktree, ready) == STOPPED
@@ -172,12 +170,10 @@ def test_an_agent_that_will_not_end_is_killed(
         "import signal, time\n"
         "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
         f"open({str(ready)!r}, 'w').close()\n"
-        "time.sleep(60)\n"
+        "time.sleep(120)\n"
     )
-    started = time.monotonic()
 
     assert _stopped_run(script, worktree, ready) == STOPPED
-    assert time.monotonic() - started < 20
 
 
 def test_a_change_gets_the_parallel_agent_hooks(monkeypatch: pytest.MonkeyPatch):

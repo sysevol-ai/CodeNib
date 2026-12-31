@@ -46,7 +46,9 @@ changed unit test alone and with `-n auto` before pushing.
   state with a deadline.
 - **Give every wait one generous limit** (60 s in the route tests), not a
   short one per step: a run that takes a few seconds alone took half a minute
-  under load (#1304).
+  under load (#1304). The wait for an agent to end after a stop is one too. Let
+  the canned agent go on for longer than that wait, so that a stop that does
+  nothing still fails the test, and do not time the stop as well.
 - **No unit test may ask a model through the real `claude` or `codex`.** Both
   may be on the path and signed in, so a test that does spends the person's plan
   and passes all the same. Give the runner a stand-in, and to look for a leak, put

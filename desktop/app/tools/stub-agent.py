@@ -672,6 +672,12 @@ def main() -> int:
             pricing.write_text(
                 body.replace("    return total\n", f"{rule}    return total\n")
             )
+        words = Path(".codenib")
+        words.mkdir(exist_ok=True)
+        (words / "commit.md").write_text(f"Add {name}\n")
+        (words / "pull_request.md").write_text(
+            f"Add {name}\n\n## Summary\n\n- `{name}` takes ten percent off.\n"
+        )
         say(
             tool("Edit", file_path=str(pricing)),
             tool("Bash", command="python -m pytest -q | tail -n 5"),

@@ -120,6 +120,7 @@ import { choose, trialsOf } from "@/lib/trials";
 import { isKernelCode } from "@/lib/dataPath";
 import { foldTurn, foldTurns, readingAt, useTalkPlan } from "@/lib/talkPlan";
 import { firstLine, Folding, FoldMark, TalkContents } from "./TalkContents";
+import { PullRequest } from "./PullRequest";
 import { RunningHead } from "./RunningHead";
 import { SubagentAsked, SubagentView, WorkflowScript } from "./SubagentView";
 import { soughtDone, soughtIn, stepThatWrote } from "@/lib/wrote";
@@ -1962,6 +1963,7 @@ export function TaskView({
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const [text, setText] = useState(() => draftOf(taskId).text);
   const [busy, setBusy] = useState(false);
+  const [pulling, setPulling] = useState(false);
   // A message just sent shows at once, before the service records it.
   const [pending, setPending] = useState<string | null>(null);
   const shownEvents = useMemo(
@@ -3103,12 +3105,7 @@ export function TaskView({
                   <DropdownMenuItem
                     title="Push and open a pull request"
                     disabled={busy}
-                    onSelect={() =>
-                      void act(async () => {
-                        const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode: "pull_request" });
-                        if (r?.pull_request) void backend.openExternal(r.pull_request);
-                      }, "Pushed the branch")
-                    }
+                    onSelect={() => setPulling(true)}
                   >
                     <GitPullRequest />
                   Push and open a pull request
@@ -3181,6 +3178,7 @@ export function TaskView({
           )}
         </aside>}
       </div>
+      {pulling && <PullRequest repo={repo} task={task.id} onClose={() => setPulling(false)} onPushed={() => void after()} />}
     </section>
   );
 }

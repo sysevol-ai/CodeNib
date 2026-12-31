@@ -191,7 +191,7 @@ export function compare(e: Experiment, targetIndex: number, base: string, timing
                   ? "No difference" + (count === 1 ? " at the one size" : " at all " + count + " sizes") + suffix + "."
                   : !wins
                     ? "No difference that can be told" + suffix + "."
-                    : "Mixed" + suffix + ". Faster at " + sizes(wins) + ", slower at " + losses + ".";
+                    : "Mixed" + suffix + ". Faster at " + sizes(wins) + ", slower at " + sizes(losses) + ".";
   const prefix = e.targets ? "targets[" + targetIndex + "]." : "";
   const ref = (path: string, formula = "") => [formula, e.source + " → experiment.json · $." + path].filter(Boolean).join("\n");
   const field = (path: string, formula = "") => ref(prefix + path, formula);
