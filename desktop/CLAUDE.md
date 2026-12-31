@@ -16,12 +16,15 @@ checks did not run, so run them yourself.
 - `npm run build` in `desktop/app` (`tsc -b`, then the Vite build)
 - `python3 desktop/app/tools/design-check.py`
 - `node --experimental-strip-types desktop/app/tools/<name>-check.mts` for
-  each of `comments`, `reads`, `inbox` and `markdown`. A `.mts` check imports
-  `.ts` files with their extension and must not import the store.
+  each of `comments`, `reads`, `inbox`, `markdown` and `trials`. A `.mts` check
+  imports `.ts` files with their extension and must not import the store.
 - `cargo test --locked` in `desktop/src-tauri`.
 - `desktop/app/tools/window-check.sh` with the stub agent, in WebKit as well as
   Chromium: the app's window is WebKit, and a Chromium-only pass is not the
   app's engine.
+  The stub has to be executable (`install -m 755`): the search for `claude`
+  skips a file that is not, goes on along `PATH` and starts the real one, on the
+  account of whoever runs the check.
 
 In a window step, `.tp-events[data-live=no]` also matches the page of a subagent
 or a workflow, which ends before its thread does. To wait for the thread, use

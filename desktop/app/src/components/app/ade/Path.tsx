@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { ExperimentFigure } from "./ExperimentLayout";
 import { fmt, mb, short, type Reading, type Selection } from "./model";
 import { busiest } from "./Versions";
@@ -11,7 +12,7 @@ const count = (v: number) => (v >= 1e6 ? fmt(v / 1e6) + "M" : v >= 1e3 ? fmt(v /
 
 /** Data comes from HBM through L2 and shared memory to the SMs. Each level
  * shows what ncu read of it, as a share of its peak, for both versions. */
-export function Path({
+export const Path = memo(function Path({
   s,
   lines = {},
   lit,
@@ -144,4 +145,4 @@ export function Path({
       </div>
     </ExperimentFigure>
   );
-}
+});

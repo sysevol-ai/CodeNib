@@ -1,7 +1,8 @@
+import { memo } from "react";
 import { ExperimentFigure } from "./ExperimentLayout";
 import { delta, fmt, short, us, type Selection, type Reading } from "./model";
 
-export function Gap({ s }: { s: Selection }) {
+export const Gap = memo(function Gap({ s }: { s: Selection }) {
   const { i, mode, samples, base, cand, steps, total, variants, field, timingRef } = s;
   if (steps.length === 1) {
     const rows = [
@@ -95,7 +96,7 @@ export function Gap({ s }: { s: Selection }) {
       ))}
     </ExperimentFigure>
   );
-}
+});
 
 const names: Record<string, string> = {
   dram: "DRAM throughput",
@@ -186,7 +187,7 @@ export function Counters({ s }: { s: Selection }) {
   );
 }
 
-export function Bandwidth({ s, pick }: { s: Selection; pick: (i: number) => void }) {
+export function Bandwidth({ s, pick, over, onOver }: { s: Selection; pick: (i: number) => void; over?: number; onOver?: (i?: number) => void }) {
   const { i, e, b, c, base, cand, points, samples, field, timingRef } = s;
   const roof = (e.chip.dram || 0) / 1e12;
   // HBM's rating bounds only the sizes whose working set leaves L2.
@@ -260,11 +261,13 @@ export function Bandwidth({ s, pick }: { s: Selection; pick: (i: number) => void
             </text>
           </svg>
         )}
-        <div className="ade-hits">
+        <div className="ade-hits" onPointerLeave={() => onOver?.()}>
           {points.map((p) => (
             <button
               tabIndex={-1}
               key={p.i}
+              data-over={p.i === over}
+              onPointerEnter={() => onOver?.(p.i)}
               aria-label={"Bandwidth at " + p.n}
               onClick={() => pick(p.i)}
               data-ref={timingRef(

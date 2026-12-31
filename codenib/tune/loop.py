@@ -48,6 +48,8 @@ ONE_SIZE = (
     "a version is slower there. Unless the project calls the kernel with this size "
     "only, start again with half and twice the size in also."
 )
+#: What turns took: the code before, and then the version.
+Pairs = Sequence[Tuple[float, float]]
 #: Bytes of one question: a launch, and the script that makes its data.
 MOST_ASKED = 1 << 20
 
@@ -116,6 +118,12 @@ class Tune:
             if v["id"] == version:
                 v["on"][chip] = result
         self._save(trials)
+
+    def _found_wrong(self, version: str, chip: str, verdict: judge.Verdict) -> None:
+        """A version that was timed and then gave a wrong answer."""
+
+        self._replace(version, chip, _result(verdict))
+        self._not_best(version, chip)
 
     # ---------- the first look ----------
 
@@ -266,7 +274,6 @@ class Tune:
         if verdict.state == "faster":
             there = self._elsewhere(asked, root, str(number), library)
             if there and there[-1][1].state == "wrong":
-                self._save({**self.trials, "best": best})
                 return _verdict_words(number, there[-1][1], best)
             said += _there_words(there)
         with contextlib.suppress(judge.RunError):
@@ -332,19 +339,22 @@ class Tune:
     def _measure(
         self, asked: launch.Launch, root: Path, version: str, library: Path
     ) -> judge.Verdict:
-        def turn(done: int, of: int, saved: float) -> None:
-            self._set(version, asked.chip, turns=[done, of], saved=saved)
+        def turn(pairs: Pairs, saved: float) -> None:
+            so_far = {"turns": [len(pairs), judge.ALL], "pairs": _each(pairs)}
+            self._set(version, asked.chip, saved=saved, **so_far)
 
         before = self.folder / "v0" / "build" / "kernel.so"
         best = str(self.trials.get("best") or "")
         rival = self.folder / f"v{best}" / "build" / "kernel.so" if best else None
         verdict = judge.judge(asked, root, before, library, turn, rival)
         result = _result(verdict)
+        if verdict.state != "wrong":
+            result["pairs"] = _each(verdict.pairs)
         trials = self.trials
         if verdict.over:
             result["over"] = {"id": best, **_result(verdict.over)}
         if verdict.state == "faster":
-            if not verdict.over or verdict.over.state == "faster":
+            if _leads(result):
                 trials["best"] = version
             also = trials["chips"][0].get("also")
             result["timing"] = also[0]["at"] if also else ""
@@ -371,8 +381,7 @@ class Tune:
             verdict = judge.at_size(asked, root, before, library, other["sizes"])
             found.append((other["at"], verdict))
             if verdict.state == "wrong":
-                self._replace(version, asked.chip, _result(verdict))
-                self._not_best(version, asked.chip)
+                self._found_wrong(version, asked.chip, verdict)
                 break
             known.append(
                 {
@@ -398,7 +407,6 @@ class Tune:
             for v in trials["versions"]
             if v["id"] != version
             and v["on"].get(chip, {}).get("verdict") == "faster"
-            and v["on"][chip].get("again", {}).get("state") != "wrong"
         ]
         self._save({**trials, "best": max(others)[1] if others else ""})
 
@@ -477,14 +485,16 @@ class Tune:
         library = build.build(asked, root, folder / "tree", folder / "build")
         before = self.folder / "v0" / "build" / "kernel.so"
 
-        def turn(done: int, of: int, saved: float) -> None:
-            self._set(version, asked.chip, again={"turns": [done, of]})
+        def turn(pairs: Pairs, saved: float) -> None:
+            so_far = {"turns": [len(pairs), judge.ALL]}
+            self._set(version, asked.chip, again=so_far)
 
-        turn(0, judge.ALL, 0.0)
+        turn([], 0.0)
         verdict = judge.judge(asked, root, before, library, turn)
-        self._set(version, asked.chip, again=_result(verdict))
         if verdict.state == "wrong":
-            self._not_best(version, asked.chip)
+            self._found_wrong(version, asked.chip, verdict)
+            return verdict
+        self._set(version, asked.chip, again=_result(verdict))
         if verdict.state == "faster":  # sizes there was no time for before
             there = self._elsewhere(asked, root, version, library)
             if there and there[-1][1].state == "wrong":
@@ -503,6 +513,7 @@ class Tune:
                 if result.get("state") == "measuring":
                     result.update(state="none", note="Stopped")
                     result.pop("saved", None)
+                    result.pop("pairs", None)
                 result.pop("timing", None)
         folder = self.folder / "now"
         shutil.rmtree(folder, ignore_errors=True)
@@ -602,6 +613,12 @@ def _seen(sight: lens.Sight, tree: Path) -> Dict[str, Any]:
     return out
 
 
+def _each(pairs: Pairs) -> List[List[float]]:
+    """What each turn took, the code before and then the version, in ms."""
+
+    return [[float(f"{ms:.4g}") for ms in pair] for pair in pairs]
+
+
 def _result(verdict: judge.Verdict) -> Dict[str, Any]:
     if verdict.state == "wrong":
         return {"state": "wrong", "note": verdict.note}
@@ -614,6 +631,14 @@ def _result(verdict: judge.Verdict) -> Dict[str, Any]:
         "won": [verdict.won, verdict.turns],
         "checked": verdict.checked,
     }
+
+
+def _leads(result: Dict[str, Any]) -> bool:
+    """Whether a version was a real gain on the code before and on the best
+    there was."""
+
+    over = result.get("over") or {"verdict": "faster"}
+    return result.get("verdict") == over.get("verdict") == "faster"
 
 
 def _verdict_words(number: int, verdict: judge.Verdict, best: str) -> str:
