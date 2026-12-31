@@ -5,9 +5,11 @@
 name: Label PRs
 
 on:
-  # This metadata-only workflow needs write access for fork pull requests. It
-  # deliberately does not check out or execute pull-request content.
-  pull_request_target:
+  # GitHub refuses `pull_request_target` on public repositories unless an
+  # Actions policy allows it, and every run since 2026-12-02 failed to start.
+  # A same-repository pull request's token can write labels; a fork's cannot,
+  # so forks are skipped and labelled by hand.
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -16,6 +18,7 @@ permissions:
 
 jobs:
   label:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/labeler@b8dd2d9be0f68b860e7dae5dae7d772984eacd6d # v6

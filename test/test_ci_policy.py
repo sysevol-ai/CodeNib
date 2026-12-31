@@ -261,8 +261,14 @@ def test_pull_request_workflows_use_only_ephemeral_runners() -> None:
     )
     assert "runs-on: self-hosted" not in release_verify
 
+    # GitHub refuses pull_request_target on public repositories unless an
+    # Actions policy allows it, so labels come from pull_request, for this
+    # repository's own branches only: a fork's token cannot write them.
     auto_label = _workflow(".github/workflows/auto-label.yml")
-    assert "pull_request_target" in _workflow_triggers(auto_label)
+    assert set(_workflow_triggers(auto_label)) == {"pull_request"}
+    assert auto_label["jobs"]["label"]["if"] == (
+        "github.event.pull_request.head.repo.full_name == github.repository"
+    )
     assert all(
         "actions/checkout" not in str(step.get("uses", ""))
         for step in auto_label["jobs"]["label"]["steps"]

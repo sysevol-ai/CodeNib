@@ -130,7 +130,11 @@ def test_a_configured_github_wiki_clone_adds_its_pages(
     clone.mkdir()
     (clone / "Home.md").write_text("# Home\n\nSee `widget/core.py`.\n")
     config = SimpleNamespace(
-        github_wiki=False, github_wiki_path=str(clone), data_dir=str(tmp_path)
+        github_wiki=False,
+        github_wiki_path=str(clone),
+        data_dir=str(tmp_path),
+        # The app reads these at its first request, which may be this one.
+        cors_origins=[],
     )
     monkeypatch.setattr(web_app, "load_config", lambda *args, **kwargs: config)
     monkeypatch.setattr(web_app, "_github_wikis", {})

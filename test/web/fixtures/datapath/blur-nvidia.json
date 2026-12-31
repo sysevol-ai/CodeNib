@@ -1,0 +1,49 @@
+{
+  "schema": "codenib.datapath/1",
+  "kernel": "blur 3x3",
+  "chip": "NVIDIA H100",
+  "version": {
+    "name": "baseline"
+  },
+  "path": [
+    {
+      "name": "VRAM",
+      "used": 0.77,
+      "at": [
+        {
+          "file": "kernels/blur.metal",
+          "line": 14,
+          "end": 15,
+          "why": "One input is read twice."
+        }
+      ]
+    },
+    {
+      "name": "L2",
+      "used": 0.88,
+      "at": [
+        "kernels/blur.cu:13"
+      ]
+    },
+    {
+      "name": "L1",
+      "used": 0.65
+    },
+    {
+      "name": "Registers",
+      "used": 0.32
+    },
+    {
+      "name": "Compute",
+      "used": 0.7
+    }
+  ],
+  "tool": "Synthetic test fixture",
+  "environment": {
+    "compiler": "fixture"
+  },
+  "speed": {
+    "value": 6,
+    "unit": "ms"
+  }
+}

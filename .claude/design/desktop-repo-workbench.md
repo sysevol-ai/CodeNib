@@ -1,5 +1,7 @@
 # Mac app: a repository workbench centred on its Wiki
 
+> **Status, 2026-12-31:** Partly replaced. Decisions 1 and 4 put a generated Wiki at the centre; since #1229 the app opens on the repository's own files and docs, without generated pages, and since #1271 the task is at the centre. The architecture table still names live code.
+
 Design memo for turning the Mac app (`desktop/`) from "one folder, one Wiki"
 into "one repository, many checkouts, one Wiki". Records the decisions made
 with the user (2026-11-30), the architecture as built, and what is open.

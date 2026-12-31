@@ -2855,7 +2855,7 @@ class _Told:
         }
 
 
-def _before(text: str, hunks: List[Mapping[str, Any]]) -> Optional[str]:
+def before_edits(text: str, hunks: List[Mapping[str, Any]]) -> Optional[str]:
     """What a file was before these edits, or None where they do not fit it."""
 
     lines = text.split("\n")
@@ -3161,7 +3161,7 @@ def data_path(
     now, whole = _side(source, lines, reached, parser)
 
     texts = {
-        path: _before(source.file(path).text, some) for path, some in edits.items()
+        path: before_edits(source.file(path).text, some) for path, some in edits.items()
     }
     before: Dict[str, List[Dict[str, Any]]] = {}
     gone: List[Dict[str, Any]] = []

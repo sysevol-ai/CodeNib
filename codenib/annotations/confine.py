@@ -91,5 +91,7 @@ def confined(
         rules.append(rule("allow", data))
     if kept:
         rules.append(rule("deny", kept))
-    rules.append('(allow file-write* (regex #"' + _keychain() + '"))')
+    if data:
+        # An agent signs in; what has no data of its own does not.
+        rules.append('(allow file-write* (regex #"' + _keychain() + '"))')
     return [SANDBOX_EXEC, "-p", "\n".join(rules), *params, *argv]

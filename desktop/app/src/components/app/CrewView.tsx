@@ -2,7 +2,7 @@
 // worked and when it edited, and the last row the one change they make. The order comes from the code (codenib/annotations/crew_plan.py),
 // so each wait can name the line it is for.
 
-import { useAnswer } from "./AskCard";
+import { useAnswer } from "./AskBox";
 import { GitMerge, Play, RotateCw, Square, UserRound, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -416,7 +416,7 @@ function Facts({ crew, part }: { crew: Crew; part?: CrewPart }) {
 function Steps({ repo, lead, part }: { repo: string; lead: Task; part?: CrewPart }) {
   const { data, call, go } = useStore();
   const id = part ? part.task : lead.id;
-  const { task, events, missing, running, reading, saying, doing } = useTaskEvents(repo, id || undefined);
+  const { task, events, missing, running, asks, reading, saying, doing } = useTaskEvents(repo, id || undefined);
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   const waiting = useWaiting(repo, id);
@@ -466,6 +466,7 @@ function Steps({ repo, lead, part }: { repo: string; lead: Task; part?: CrewPart
           placeholder={workingHint(task, agentName(task.agent))}
           running={running}
           hears={hearsAtOnce(task)}
+          asks={asks}
           onSend={() => {
             if (text.trim()) sendLater(repo, task.id, text.trim());
             setText("");

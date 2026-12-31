@@ -53,7 +53,7 @@ export function SubagentView({
   const back = useRef(onBack);
   back.current = onBack;
   useEffect(() => {
-    if (front) own.current?.focus({ preventScroll: true });
+    if (front) (own.current?.querySelector<HTMLElement>(".tp-ask") ?? own.current)?.focus({ preventScroll: true });
   }, [front]);
   useEffect(() => {
     // Before anything else hears it: the same key stops the agent.

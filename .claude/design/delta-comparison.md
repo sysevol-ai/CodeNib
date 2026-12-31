@@ -24,7 +24,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Where work is listed | Threads under each project in the sidebar; pins, bookmarks, tags, archive, unread dots | Threads under each project, at launch; pin, archive, tags (Inbox filter); forks nested | Close |
 | Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N or a project's plus adds a thread to the sidebar at once, and its words are kept until they are sent; @files, /commands, ! in a change's reply box, model, effort and permission mode pickers | Close |
 | Pictures in a message | Shown at full width, as thumbnails or folded, whichever is chosen | Pasted or dropped, sent to Claude Code and Codex as pictures; shown small, a click shows one whole, as with those the agent looked at | Close; one size only |
-| What an agent may do | Permission requests answered in the thread; permission profiles, and a sandbox for its commands | Claude Code's modes for each task; in Manual and Accept edits it asks in the conversation, with the lines or the command. Codex keeps its own sandbox | Close; no profiles to share between tasks |
+| What an agent may do | Permission requests answered in the thread; permission profiles, and a sandbox for its commands | Claude Code's modes for each task; in Manual and Accept edits it asks in the reply box's place, with the lines or the command, answered from the keyboard. Codex keeps its own sandbox | Close; no profiles to share between tasks |
 | Watching work | Transcript as a document, live tool calls | Task view: each command with its output and each edit with its diff, in place; the words show as they are written | Close |
 | Files beside the work | File pane splits next to the thread, tabs, breadcrumb; the thread rewraps as an edge is dragged | The conversation, the file (changes or an editor) and the docs and files stand side by side; every edge drags and the conversation rewraps at each move, its reading place kept | Close |
 | Review | Changes panel: uncommitted, last turn, vs default branch, since cursor | Review view: whole change, hunk accept/discard; last turn; your own uncommitted edits, with tree marks; the branch vs the default branch | Close |
@@ -593,3 +593,193 @@ it was not opened again for this.
   the next.
 - Not tried on a Mac, nor beside a measured run. A profiler's counters per line
   would go on the same marks.
+
+### A view of our own: the data path (2026-12-29)
+
+Prompted by a look at t3code 0.1.18 beside CodeNib, and by the choice to build a
+research prototype around one claim: for kernel work, the window should show
+where the chip holds the kernel up, at which lines, version beside version.
+
+- **Delta has nothing here, and neither has t3code.** Both manage agents for
+  any software. Neither knows what a kernel, a chip or a measurement is.
+- **Now.** A Data path screen reads measurements kept with the code
+  (`measurements/*.json`): each chip's path with how full each part was, the
+  fullest marked, the lines that load it, and each version against the one it
+  came from. A version in a task's worktree stands beside the others before it
+  is merged. A thread can be started from a part. The first page of a project
+  lists where each chip is held up. CodeNib does not measure; it reads.
+- **A number for the claim.** `codenib/eval/experiments/data_path` starts a
+  thread through the service's own routes, with and without what the screen
+  would write into it, and measures the kernel again in the agent's worktree.
+  Three small cases so far. Checked with a stand-in agent only: no model has
+  run it, so there is no result yet.
+- **Not built.** Reading a profiler's own output (Instruments, Nsight,
+  `perf`); a diagram of a real chip instead of a row of parts; anything on a
+  GPU server over SSH.
+
+Along with it, from the same look:
+
+- A failed command or failed tests are said in the thread's state line and at
+  the head of the review, in red, until a later command passes.
+- What uses the changed code is listed once in a thread, and on the review.
+- The line field is drawn larger when there are few files and says what its
+  strokes are.
+- A thread's title bar has Review, Merge and one *More* menu with words, in
+  place of five icons.
+- The first page lists the threads that wait for the person.
+- The bar under the box reads "Default model · Default effort".
+- A thread whose first line is long, or the same as another's, is named by the
+  agent in a few words (its smallest model; `CODENIB_THREAD_TITLES=0` to stop).
+- Crew is an experiment, off until turned on from the palette: in the one test
+  it solved fewer tasks than a single agent.
+
+**Decided for the prototype (2026-12-29):** no further work on signing,
+updates, SSH hosts, accounts, more kinds of agent, or matching t3code's
+breadth (phone, other code hosts, terminal) until the data path claim has a
+number. What exists stays as it is.
+
+### A lens: the size sweep (2026-12-29)
+
+The person's point: the code does not show where the hardware holds a kernel
+up, so the app needs lenses. The first one needs nothing from the chip's maker.
+
+- **What it does.** Runs a Metal kernel on the Mac's GPU over picture sizes
+  from 64 to 8192 a side, with a plain copy beside it, and reads the GPU's own
+  time for each. The screen draws a pixel's cost against the data worked on and
+  says where it steps up, how the kernel stands beside the copy on each side,
+  and whether a version is faster than its parent beyond the runs' own spread.
+- **Measured on an Apple M6** (24 GB, macOS 27.0), the example blur: cheapest
+  at 8 MB of data (0.088 ns a pixel); about 2.2 times as dear from 64 MB on.
+  Below the step the blur takes 1.7 times as long as a copy; past it, as long
+  as a copy. Reading each texel once instead of twice changed nothing at any
+  size. None of this can be read from the kernel's code.
+- **A trap found on the way.** The first sweep ran small pictures many times in
+  one go and large ones once. A single short run was timed at two to three times
+  the cost of the same picture run many times, so sizes were not comparable.
+  Every size is now timed over as many pixels.
+- **Not known.** Why the step is where it is: Apple does not publish the GPU's
+  cache sizes, and the sweep was run once, on one Mac. Only kernels of the form
+  read-one-picture, write-one-picture are swept. The Python wrapper and the
+  button were checked on Linux, where they refuse; the Swift program was run on
+  the Mac by hand.
+- **Delta and t3code** have nothing that runs a kernel.
+
+### An agent's request in the box's place (2026-12-30)
+
+Prompted by reading how Lody (an open-source app for running agents) sets its
+permission requests. Delta answers them in the thread; it was not opened again
+for this.
+
+- **It stands where the reply is written.** As a card in the conversation it
+  scrolled away, while the box under it went on saying that the agent works. It
+  is the last line now, and stays at the page's foot while one reads further up.
+- **No answer by accident.** ↩ does nothing until an arrow or Tab has chosen an
+  answer, so one meant for a message never says yes. It does not take the keys
+  from a box with words in it, a menu or a dialog.
+- **Esc says no to the one request** instead of stopping the agent; the square
+  beside the answers stops it.
+- **One at a time**, with "1 of 2", where each used to have its own card.
+- Taken away: the card's border and the box that could not be used meanwhile.
+- Not tried on a Mac, nor with a real agent.
+
+### Making a kernel faster (2026-12-30)
+
+The aim: from "why is it slow" to "which version stays" without leaving the
+window, and quicker than a terminal with a profiler. Delta has nothing for it.
+
+- **The loop.** The agent writes down once how the kernel is called. CodeNib
+  runs it, says how much is computing and how much is waiting for memory, and on
+  which lines; then it measures each version against the code before and against
+  the best so far. A line can be pointed at, a version kept from the sheet.
+- **Against a terminal.** SciPy's `cdist_euclidean` on 1,000 by 1,000 points of
+  64 columns, one thread of a shared Intel Xeon, the same words to the same
+  agent (Claude Code), one after the other:
+
+  | | The window, twice | The terminal, once |
+  | --- | --- | --- |
+  | To the end | 5 min 12 s, 4 min 5 s | 13 min 34 s |
+  | Time saved in the end | 82%, 79% | 85% |
+  | Cost | $1.83, $1.29 | $4.77 |
+  | One more idea, afterwards | 39 s, its verdict after 25 s | 44 s |
+
+- **What that shows.** The time won is at the start: in the terminal the agent
+  first writes its own benchmark, answer check and profile. Once it has them, one
+  more idea takes as long as here. The terminal's version was also a little
+  better. What the window adds from then on is that the numbers are not the
+  agent's own, and that every version stays on one sheet.
+- **A kernel that waits for memory.** A 2048 by 2048 transpose: the sheet said
+  81% waiting after 22 s, and an 89% saving stood after 83 s.
+- **What was wrong at first.** Two good versions were compared by their savings
+  over the old code, which a noisy machine moves by more than they differ. They
+  now run side by side.
+- **On an H100.** A row softmax, 4,096 by 4,096, measured by the program itself
+  and not through the window, twice. *Kept on the chip* reads each row once and
+  works on it in the chip's own memory; *stored early* writes the exponentials
+  to the output first.
+
+  | | NVIDIA H100, two runs |
+  | --- | --- |
+  | Before | 0.086, 0.094 ms |
+  | Of it, waiting for memory | 32%, 42% |
+  | Kept on the chip | 15.3%, 17.4% saved |
+  | Stored early | no gain |
+  | Moving the data once | 0.081 ms |
+
+  Kept on the chip, the H100's kernel takes 0.079 to 0.081 ms, as long as moving
+  its data once, so little is left to win. From the source to why it is slow, by
+  line, took 21 and 30 s, and a version's verdict 18 to 32 s. The first run
+  shared the GPU with someone's training.
+- **What the GPU showed to be wrong.** The kernel waited for memory 32% of its
+  time and its lines about 70% of theirs. The lines' figure was the GPU's own
+  stall reasons, which count threads that wait while others work. Every line is
+  now measured the way the whole is.
+- **On an M6, against a terminal.** The same words to the same agent and model
+  for the same softmax, twice each, every run in a fresh copy. *Really saved* is
+  measured afterwards by one program for all of them, two rounds each.
+
+  | | The window | The terminal |
+  | --- | --- | --- |
+  | Why it is slow, before any edit | after 19 s, 38 s | not told |
+  | First version timed, its answer right | 5 min 22 s, 1 min 15 s | 3 min 37 s, 4 min 3 s |
+  | To the end | 7 min 15 s, 4 min 44 s | 5 min 2 s, 9 min 21 s |
+  | Of it, lost to dead connections | not known, 2 min 5 s | 1 min 24 s, 3 min 55 s |
+  | Cost | $0.58, $0.63 | $0.56, $0.48 |
+  | Ideas tried and judged | 4, 3 | 1, 1 |
+  | Really saved | 6%, 8% | 7%, 6% |
+  | What was said | 6 to 7%, 8% | no gain, 10% |
+
+- **What that shows.** Not a faster way: the times overlap, the cost is the same,
+  and so is the kernel in the end. What differs is what one knows. In one of two
+  terminal runs the agent's own benchmark could not tell a gain of 7% from noise;
+  it said the version was no faster and offered to take it back. The window's
+  words were right both times. One small kernel, with little to win (moving the
+  data takes 0.8 of 0.95 ms).
+- **What was in the way.** Most of a run is the agent thinking and writing, not
+  measuring. In the second window run the version that stayed was the first one,
+  and the person had to wait three and a half minutes more to keep it. *Keep* is
+  there now as soon as a version was measured, and ends the agent's turn. With a
+  stand-in agent it takes 7 s from the click; not yet tried with a real one.
+- **The first run in the window was wrong.** It ended on "31% saved" for a version
+  that is 6 to 7% slower.
+- **The clock was wrong on a Mac.** To keep the GPU from slowing down,
+  something runs right before the kernel. It was not waited for, and a Mac's GPU
+  ran both at once: the kernel read 2.0 ms where it takes 0.95 ms. Versions that
+  spare memory looked good because they shared it better, and the agent followed.
+  A benchmark the agent wrote for itself in a terminal showed the mistake.
+- **And too short.** Woken for 2 ms, an M6 computes at two thirds of its speed in
+  one process and at all of it in the next, so the same code waited for memory
+  0% or 54% of its time. After 8 ms the same code says 48% and 49%.
+- **What to take from it.** Taking turns, new data and many repeats do not catch
+  a clock that is wrong for both sides. Each kind of chip needs its times held
+  against a benchmark written apart from this one before its verdicts are shown
+  to anyone. That is done for the M6 now (0.93 to 0.97 ms here, 0.94 to 1.00 ms
+  there). On the H100 an earlier, separate program agreed on which version wins,
+  with 11.6% saved.
+- **Small gains were missed.** Of two rounds on the terminal's version one said
+  5.9% faster, 12 of 12 turns; the other gave up after 7 turns, two of them
+  lost. A version may now lose three turns of eighteen. In a simulation with
+  bursts of noise that finds a gain of 6% in 93 of 100 rounds instead of 74, and
+  calls no gain a gain no more often than before (under 1 in 150).
+- **Not shown.** That the window is the quicker way on a GPU. Nothing here was
+  timed against Nsight: on the server at hand its command-line tool
+  stops at a lock file that another user left. On a Mac the lines stay unknown.

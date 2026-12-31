@@ -24,8 +24,9 @@ from __future__ import annotations
 #: 5: comments on the lines of a change, kept with the notes
 #: (``kind: comment``) and answered one by one. 6: the GPU kernels a change is
 #: compiled into (tasks/{id}/kernels). 7: which memory each line of them goes to
-#: (tasks/{id}/data-path). 8: a pull request's words, read and changed before it
-#: is pushed (tasks/{id}/pull-request).
-API_LEVEL = 8
+#: (tasks/{id}/data-path). 8: the versions of a kernel measured in a thread, and
+#: keeping one (tasks/{id}/versions/{version}/keep). 9: a pull request's words,
+#: read and changed before it is pushed (tasks/{id}/pull-request).
+API_LEVEL = 9
 
 __all__ = ["API_LEVEL"]

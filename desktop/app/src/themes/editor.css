@@ -303,7 +303,9 @@
   overflow: auto;
   overflow-x: hidden;
   grid-template-columns: minmax(0, 1fr);
-  padding: 12px 0;
+  /* The room under the last line. */
+  --foot: 12px;
+  padding: 12px 0 var(--foot);
   gap: 8px;
 }
 
@@ -314,7 +316,7 @@
   max-height: none;
   min-height: 0;
   overflow: auto;
-  padding: 18px max(24px, 100% - 860px) 12px 24px;
+  padding: 18px max(24px, 100% - 860px) var(--foot) 24px;
   gap: 12px;
   font-size: 14px;
 }
@@ -343,20 +345,13 @@
   display: block;
 }
 
-:is(.ag-log, .tv-log) code,
 :is(.ag-log, .tv-log) .tp-event .mono {
   cursor: pointer;
 }
 
-:is(.ag-log, .tv-log) code:hover,
 :is(.ag-log, .tv-log) .tp-event .mono:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-
-:is(.ag-log, .tv-log) pre code {
-  cursor: inherit;
-  text-decoration: none !important;
 }
 
 .ag-about {
