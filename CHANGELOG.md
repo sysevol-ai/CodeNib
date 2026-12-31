@@ -286,6 +286,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- `codenib app read` shows how many lines a change removes from each file. It
+  always said `-0`.
 - The Wiki no longer answers "Internal Server Error" while CodeNib updates the
   index of a project whose files changed right after it was opened. It asks the
   window to try again until the new index is there. An index whose files do not
