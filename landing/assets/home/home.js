@@ -40,8 +40,40 @@ if (board && matchMedia("(min-width: 861px)").matches) {
     } catch {
       ok = false;
     }
-    if (ok) board.classList.add("is-live");
+    if (ok) live();
     else if (tries < 120) requestAnimationFrame(() => drawn(tries + 1));
+  };
+  // In the page, the board sits flush in its frame, takes the keyboard, and
+  // scrolls only once you are using it: until then the wheel moves the page.
+  const live = () => {
+    const doc = frame.contentDocument;
+    const style = doc.createElement("style");
+    style.textContent =
+      ".dp > .ade { left: 0; }" +
+      ".ade-overview { overscroll-behavior: contain; }" +
+      "html:not(.is-using) .ade-overview { overflow-y: hidden; }";
+    doc.head.append(style);
+    const use = () => doc.documentElement.classList.add("is-using");
+    // Not every browser hands the wheel from a frame to the page, so the
+    // board passes it on itself until it is in use.
+    doc.addEventListener(
+      "wheel",
+      (e) => {
+        if (doc.documentElement.classList.contains("is-using") || e.ctrlKey) return;
+        e.preventDefault();
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+        scrollBy({ left: e.deltaX * unit, top: e.deltaY * unit, behavior: "instant" });
+      },
+      { passive: false },
+    );
+    doc.addEventListener("pointerdown", use);
+    doc.addEventListener("focusin", use);
+    doc.addEventListener("keydown", use);
+    const done = () => doc.documentElement.classList.remove("is-using");
+    frame.addEventListener("mouseleave", () => doc.hasFocus() || done());
+    addEventListener("pointerdown", done);
+    frame.removeAttribute("tabindex");
+    board.classList.add("is-live");
   };
   const near = new IntersectionObserver(
     ([entry]) => {
@@ -54,15 +86,6 @@ if (board && matchMedia("(min-width: 861px)").matches) {
   );
   near.observe(board);
 }
-// A window on the hero's wall opens its scene in the tour below.
-document.querySelector(".hero-wall")?.addEventListener("click", (e) => {
-  const tile = e.target.closest("[data-wall]");
-  if (!tile || !tour) return;
-  e.preventDefault();
-  document.getElementById(`tab-${tile.dataset.wall}`)?.click();
-  const top = tour.getBoundingClientRect().top + scrollY - 72;
-  scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
-});
 const why = document.querySelector(".why");
 if (why) mountWhy(why);
 
