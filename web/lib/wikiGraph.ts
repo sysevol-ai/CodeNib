@@ -63,6 +63,8 @@ export function buildWikiGraph(
   map: WikiAreaMap | null,
   /** Groups that are not an area of their own ("Other"): grey, and they take no colour. */
   neutral: ReadonlySet<string> = new Set(),
+  /** The hues areas take in turn; a page with its own accent may leave one out. */
+  palette: readonly string[] = AREA_COLORS,
 ): WikiGraph {
   const symbols = new Map((map?.available ? map.areas : []).map((area) => [area.id, area.symbols]));
   const files = new Map((map?.available ? map.areas : []).map((area) => [area.id, area.files]));
@@ -75,7 +77,7 @@ export function buildWikiGraph(
   // so a repository with eight areas or fewer keeps the colours it had.
   const tops = pages.filter((page) => page.id !== "overview" && !neutral.has(page.id)).map((page) => page.id);
   const onPath = new Set((map?.colour_first ?? []).filter((id) => tops.includes(id)));
-  const hued = new Set([...tops.filter((id) => onPath.has(id)), ...tops.filter((id) => !onPath.has(id))].slice(0, AREA_COLORS.length));
+  const hued = new Set([...tops.filter((id) => onPath.has(id)), ...tops.filter((id) => !onPath.has(id))].slice(0, palette.length));
   let colorSlot = 0;
 
   const addChildren = (parent: WikiPageRef, areaId: string, color: string) => {
@@ -101,7 +103,7 @@ export function buildWikiGraph(
       colors.set(page.id, NEUTRAL_COLOR);
       continue;
     }
-    const color = hued.has(page.id) ? (AREA_COLORS[colorSlot++] ?? NEUTRAL_COLOR) : NEUTRAL_COLOR;
+    const color = hued.has(page.id) ? (palette[colorSlot++] ?? NEUTRAL_COLOR) : NEUTRAL_COLOR;
     colors.set(page.id, color);
     const share = Math.sqrt((symbols.get(page.id) ?? mostSymbols / 3) / mostSymbols);
     nodes.push({

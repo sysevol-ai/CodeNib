@@ -21,8 +21,8 @@ type Phase = { kind: "route"; at: number } | { kind: "hold" } | { kind: "areas";
  * A repository's Wiki as a picture, for the home pages. It first replays the
  * Overview's main path, one recorded call at a time across the areas, then
  * walks through the areas on its own, lighting up what each one references,
- * until the reader points at it. Readers who ask for reduced motion get a
- * still map with the whole path drawn.
+ * until the reader points at it or holds it still. Readers who ask for
+ * reduced motion get a still map with the whole path drawn.
  */
 export default function HeroGraph({
   repoName,
@@ -34,6 +34,8 @@ export default function HeroGraph({
   retryAreaLabels = false,
   unit = "areas",
   neutral,
+  held = false,
+  palette,
 }: {
   repoName: string;
   pages: WikiPageRef[];
@@ -49,8 +51,12 @@ export default function HeroGraph({
   unit?: "areas" | "parts";
   /** Groups drawn grey because they are not an area of their own. */
   neutral?: ReadonlySet<string>;
+  /** Held still by the reader's own control, as pointing at it does. */
+  held?: boolean;
+  /** Area hues, when the page around the map gives one of them a meaning. */
+  palette?: readonly string[];
 }) {
-  const graph = useMemo(() => buildWikiGraph(pages, map, neutral), [pages, map, neutral]);
+  const graph = useMemo(() => buildWikiGraph(pages, map, neutral, palette), [pages, map, neutral, palette]);
   // The largest areas first; they have the most to show.
   const tour = useMemo(
     () =>
@@ -80,7 +86,7 @@ export default function HeroGraph({
   }, [graph, hasRoute, reduced]);
 
   useEffect(() => {
-    if (paused || reduced) return undefined;
+    if (paused || held || reduced) return undefined;
     if (phase.kind === "areas" && !hasRoute && tour.length < 2) return undefined;
     // A step that crossed areas spends its first moments travelling; it holds
     // longer so its name is up as long as a step that stayed put.
@@ -99,7 +105,7 @@ export default function HeroGraph({
       });
     }, wait);
     return () => window.clearTimeout(timer);
-  }, [phase, paused, reduced, hasRoute, stops, tour.length]);
+  }, [phase, paused, held, reduced, hasRoute, stops, tour.length]);
 
   const activeId = phase.kind === "areas" ? (tour[phase.step % Math.max(tour.length, 1)] ?? "") : "";
   const title = graph.nodes.find((node) => node.id === activeId)?.title;
