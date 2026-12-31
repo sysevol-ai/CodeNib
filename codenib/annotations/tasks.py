@@ -125,6 +125,9 @@ class Task:
     stage: str = ""
     #: The name the person gave it; "" to go by its first request's words.
     title: str = ""
+    #: What its agent calls the whole change, and says of it, for a pull request.
+    change_title: str = ""
+    change_body: str = ""
 
     @property
     def planning(self) -> bool:

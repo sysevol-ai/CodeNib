@@ -107,8 +107,15 @@ and edit nothing.
 - Check a change as you would in a terminal, as far as it calls for it: run \
 the tests that cover it, and fix what you broke.
 - Commit only when they ask for a commit; otherwise CodeNib commits your \
-change for review. Never touch .codenib/, except to write to another thread \
-as you are told to.
+change for review, in your words: when you changed files, end by writing \
+`.codenib/commit.md`, the commit message for what this turn changed, and \
+`.codenib/pull_request.md`, the pull request for the whole change so far: its \
+title on the first line, an empty line, then its description, which follows \
+the repository's pull request template where it has one and ticks only what \
+is true. Say what the change does, not what you were asked, in the language \
+and form of the repository's own commits (`git log`). CodeNib takes both files \
+away, so write them whole each time. Never touch the rest of .codenib/, except to write to another \
+thread as you are told to.
 - The person follows your plan in your to-do list: when a change has several \
 parts and you have a to-do tool (TaskCreate, TodoWrite), list one item per \
 part before your first edit and mark each in progress and done as you go.
@@ -118,6 +125,18 @@ or check. Name code as path:line.
 
 Standing notes come from the people who maintain this code: follow them, and \
 if the request conflicts with one, say so."""
+
+#: The same, for an agent that has ``SYSTEM_PROMPT``.
+COMMIT_NOTE = """
+
+If you change files, end by writing two more, the only ones you may write in \
+.codenib/ for this: `.codenib/commit.md`, the commit message for what this turn \
+changed, and `.codenib/pull_request.md`, the pull request for the whole change \
+so far: its title on the first line, an empty line, then its description, which \
+follows the repository's pull request template where it has one and ticks only \
+what is true. Say what the change does, not what you were asked, in the language \
+and form of the repository's own commits (`git log`). CodeNib takes both files \
+away, so write them whole each time."""
 
 _PAGE_TOOL = """
 
