@@ -4013,20 +4013,46 @@ def _open_pull_request(
     return found[-1] if found else ""
 
 
+def _goes_into(repo: Path, task: Task, state: Optional[Path]) -> Tuple[Place, str]:
+    """Where the change was asked for, and the branch of ``origin`` its pull
+    request goes into; "" for GitHub's default one."""
+
+    try:
+        place = resolve(repo, _asked_at(_inputs(repo, task, state)))
+    except PlaceError:
+        place = resolve(repo)  # its worktree or branch is gone since
+    upstream = _git(
+        place.folder or repo,
+        "rev-parse",
+        "--abbrev-ref",
+        "--symbolic-full-name",
+        f"{place.branch}@{{upstream}}",
+        check=False,
+    ).strip()
+    if place.branch.startswith("origin/"):
+        upstream = place.branch
+    return place, upstream.split("/", 1)[1] if upstream.startswith("origin/") else ""
+
+
 def pull_request_words(
     repo: Path, task_id: str, state: Optional[Path] = None
 ) -> Dict[str, str]:
     """What a change's pull request would say, to read before it is pushed.
     ``opened`` is the one it has already: a push updates that one's commits and
-    leaves its words alone."""
+    leaves its words alone. ``on`` is the GitHub repository it is opened on and
+    ``into`` the branch, each "" when not known here."""
 
     task = TaskStore(repo, state).get(task_id)
     _ready_to_finish(repo, task, state)
     opened = _PULL_URL.search(task.pull_request or "")
+    remote = _git(repo, "remote", "get-url", "origin", check=False).strip()
+    on = _GITHUB.search(remote)
     return {
         "title": _pull_title(repo, task, task.base, branch_name(task.id)),
         "body": task.change_body,
         "opened": opened.group(0) if opened else "",
+        "on": "/".join(on.groups()) if on else "",
+        "into": _goes_into(repo, task, state)[1],
     }
 
 
@@ -4052,21 +4078,7 @@ def _pull_request(
         where = worktree if worktree is not None and worktree.is_dir() else repo
         if where is not repo:
             _commit_all(where)
-        try:
-            place = resolve(repo, _asked_at(_inputs(repo, task, state)))
-        except PlaceError:
-            place = resolve(repo)  # its worktree or branch is gone since
-        upstream = _git(
-            place.folder or repo,
-            "rev-parse",
-            "--abbrev-ref",
-            "--symbolic-full-name",
-            f"{place.branch}@{{upstream}}",
-            check=False,
-        ).strip()
-        if place.branch.startswith("origin/"):
-            upstream = place.branch
-        base = upstream.split("/", 1)[1] if upstream.startswith("origin/") else ""
+        place, base = _goes_into(repo, task, state)
         head = _git(repo, "rev-parse", f"refs/heads/{branch}").strip()
         ours = _git(place.folder or repo, "rev-parse", place.commit or "HEAD").strip()
         # Edits not committed are theirs to publish, not this change's.

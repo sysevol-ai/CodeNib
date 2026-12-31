@@ -921,6 +921,20 @@ print(json.dumps([
     {"name": "14t8d3-back", "run": "document.querySelector('[role=dialog] [type=submit]').focus()", "type": "x", "press": "Escape", "settle": 500,
      "expect": "!document.querySelector('[role=dialog]') && !document.querySelector('[data-sonner-toast]')"
                " && /Merge/.test(document.querySelector('.toolbar').textContent)"},
+    # A change without a description has one written while the window stands open.
+    {"name": "14t8d4-none", "run": "window.__api = window.__TAURI__.core.invoke; window.__TAURI__.core.invoke = async (cmd, args, o) => { const path = (args || {}).path || ''; if (/pull-request.draft$/.test(path)) await new Promise((r) => setTimeout(r, 2500)); const got = await window.__api(cmd, args, o); return /pull-request$/.test(path) ? { ...got, title: 'Borrowed', body: '' } : got; }", "settle": 50},
+    {"name": "14t8d4a-opens", "click": ".toolbar >> text=Pull request", "wait": ".pull-writing.is-inside", "settle": 200,
+     "expect": "((d) => d.querySelector('input').value === 'Borrowed' && !d.querySelector('textarea').disabled && !d.querySelector('[type=submit]').disabled)(document.querySelector('[role=dialog]'))"},
+    {"name": "14t8d5-written", "settle": 3500,
+     "expect": "((d) => /^Add [A-Z]+$/.test(d.querySelector('input').value) && d.querySelector('textarea').value.startsWith('## Summary') && !d.querySelector('.pull-writing'))(document.querySelector('[role=dialog]'))"},
+    {"name": "14t8d6-back", "press": "Escape", "settle": 500, "expect": "!document.querySelector('[role=dialog]')"},
+    # What the person types meanwhile stays, until they take the other.
+    {"name": "14t8d7-mine", "click": ".toolbar >> text=Pull request", "wait": ".pull-writing.is-inside", "settle": 100},
+    {"name": "14t8d8-kept", "click": "[role=dialog] textarea", "type": "Mine", "settle": 3500,
+     "expect": "((d) => d.querySelector('textarea').value === 'Mine' && /A description is ready/.test(d.textContent) && d.scrollWidth <= d.clientWidth)(document.querySelector('[role=dialog]'))"},
+    {"name": "14t8d9-taken", "click": "[role=dialog] >> text=Use it", "settle": 300,
+     "expect": "((d) => /^Add [A-Z]+$/.test(d.querySelector('input').value) && d.querySelector('textarea').value.startsWith('## Summary') && !d.querySelector('.pull-writing'))(document.querySelector('[role=dialog]'))"},
+    {"name": "14t8d10-back", "run": "window.__TAURI__.core.invoke = window.__api", "press": "Escape", "settle": 500, "expect": "!document.querySelector('[role=dialog]')"},
     {"name": "14t8e-comment", "click": ".diff-row.is-add .diff-n-pick", "wait": ".rv-note textarea", "settle": 100},
     {"name": "14t8f-type", "click": ".rv-note textarea", "type": "Is this ten percent?", "settle": 100},
     # Kept, it is among the repository's notes: opened anew, the window has it.

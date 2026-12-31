@@ -25,6 +25,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 - *Pull request* on a change in the Mac app first shows the title and the
   description, to read and correct. The branch is pushed once you confirm. For a
   change that has its pull request already, it says which one the push updates.
+  When the agent left no description, one is written while the window is open,
+  in the repository's own template; what you type meanwhile stays.
 - Make a kernel faster in a thread (C, C++, CUDA or Metal). CodeNib measures why
   it is slow, on which lines, and how little it could take; what it still takes
   with a part of it left out, as an experiment of the agent's; then each version
