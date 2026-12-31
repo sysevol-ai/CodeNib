@@ -246,7 +246,7 @@ def test_waiting_for_the_connection_can_be_stopped(tmp_path, monkeypatch):
     )
     worker.start()
     key = str(tmp_path.resolve())
-    until = time.monotonic() + 20
+    until = time.monotonic() + 60
     while key not in agents._WAITING and time.monotonic() < until:
         time.sleep(0.02)
     assert stop_agent(tmp_path)

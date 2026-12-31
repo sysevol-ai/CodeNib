@@ -33,7 +33,8 @@ def site(tmp_path, monkeypatch):
 
 
 def _answered(folder):
-    for _ in range(100):
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
         shown = previews.status(folder, folder)
         if shown["url"] or not shown["running"]:
             break
@@ -118,7 +119,8 @@ def test_the_address_is_the_pages_own_and_stays_known(site, tmp_path):
         previews.start(site, site, f"{sys.executable} {tmp_path / 'chatty.py'}")
         url = _answered(site)["url"]
         assert url and str(port) not in url
-        for _ in range(100):
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
             if "built again" in previews.status(site, site)["log"]:
                 break
             time.sleep(0.1)

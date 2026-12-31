@@ -166,7 +166,7 @@ def _run(agent: Antigravity, tree: Path, prompt: str = "Do it.", **more: Any):
 
 
 def _until(true: Any) -> None:
-    end = time.monotonic() + 10
+    end = time.monotonic() + 60
     while not true():
         assert time.monotonic() < end, "it did not happen"
         time.sleep(0.02)

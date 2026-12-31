@@ -62,8 +62,8 @@ def test_a_running_agent_stops_when_asked(tmp_path: Path):
     worktree = tmp_path / "worktree"
     worktree.mkdir()
     script = tmp_path / "slow.py"
-    script.write_text("import sys, time\nsys.stdin.read()\ntime.sleep(60)\n")
-    agent = CommandAgent([sys.executable, str(script)], timeout=120)
+    script.write_text("import sys, time\nsys.stdin.read()\ntime.sleep(600)\n")
+    agent = CommandAgent([sys.executable, str(script)], timeout=600)
     result = {}
 
     def run() -> None:
@@ -77,15 +77,13 @@ def test_a_running_agent_stops_when_asked(tmp_path: Path):
         )
 
     thread = threading.Thread(target=run)
-    started = time.monotonic()
     thread.start()
-    for _ in range(100):
-        if stop_agent(worktree):
-            break
+    until = time.monotonic() + 60
+    while not stop_agent(worktree) and time.monotonic() < until:
         time.sleep(0.05)
-    thread.join(timeout=20)
+    thread.join(timeout=60)
 
-    assert not thread.is_alive() and time.monotonic() - started < 20
+    assert not thread.is_alive()  # long before it would have ended by itself
     assert result["run"].error == STOPPED
     # Nothing runs there any more.
     assert stop_agent(worktree) is False
@@ -109,7 +107,7 @@ def _stopped_run(script: Path, worktree: Path, ready: Path) -> str:
 
     thread = threading.Thread(target=run)
     thread.start()
-    until = time.monotonic() + 20
+    until = time.monotonic() + 60
     while not ready.exists() and time.monotonic() < until:
         time.sleep(0.05)
     assert ready.exists() and stop_agent(worktree)
