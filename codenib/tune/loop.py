@@ -286,20 +286,29 @@ class Tune:
         if len(probes) >= MOST_VERSIONS:
             raise TuneError(f"{MOST_VERSIONS} experiments were made: start again")
         of = str(trials.get("now") or "0")
+        made = self.folder / f"v{of}"
+        changed: List[Dict[str, str]] = []
+
+        def back() -> None:
+            for one in changed:
+                was = made / "tree" / one["path"]
+                leave(root, one["path"], was.read_bytes() if was.is_file() else None)
+
         folder = self.folder / "probe"
         shutil.rmtree(folder, ignore_errors=True)
         try:
             build.snapshot(asked, root, folder / "tree")
-            changed = diffs(self.folder / f"v{of}" / "tree", folder / "tree")
+            changed = diffs(made / "tree", folder / "tree")
             if not changed:
                 return f"This is {_called(of)}: leave something out of it first"
             library = build.build(asked, root, folder / "tree", folder / "build")
         except build.BuildError as exc:
             shutil.rmtree(folder, ignore_errors=True)
+            if build.STOPPED.get()():  # nobody is there to go on with it
+                back()
             return _not_built(exc, self.folder)
         title = _short(title, 200) or "An experiment"
         self._save({**trials, "probes": [*probes, {"title": title, "of": of}]})
-        made = self.folder / f"v{of}"
         again = f"The worktree holds {_called(of)} again."
         try:
             share, ms = judge.side_by_side(
@@ -312,9 +321,7 @@ class Tune:
             raise TuneError(f"It did not run: {exc}. {again}") from exc
         finally:
             self._save({**self.trials, "probes": probes})
-            for one in changed:
-                was = made / "tree" / one["path"]
-                leave(root, one["path"], was.read_bytes() if was.is_file() else None)
+            back()
         return (
             f"{ms:.4g} ms: that is {share:.0%} of the time of {_called(of)}, so no "
             "better way to do what was left out saves more than the rest. It is no "

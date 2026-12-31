@@ -606,6 +606,30 @@ def test_an_experiment_that_does_not_end_puts_the_kernel_back(
     assert tune.trials["probes"] == []
 
 
+@needs_compiler
+@pytest.mark.parametrize("stopped", [True, False])
+def test_an_experiment_stopped_as_it_is_built_is_taken_back(
+    project, tune, monkeypatch, stopped
+):
+    kernel = project / "src" / "scale.c"
+    tune.start(project, LAUNCH)
+    other = KERNEL.replace("k < TIMES", "k < 1")
+    kernel.write_text(other)
+
+    def fails(*_):
+        raise build.BuildError("no")
+
+    def run():
+        build.STOPPED.set(lambda: stopped)
+        tune.probe(project, "One addition of 48")
+
+    monkeypatch.setattr(build, "build", fails)
+    contextvars.copy_context().run(run)
+    # One that does not compile is the agent's to put right.
+    assert kernel.read_text() == (KERNEL if stopped else other)
+    assert not tune.trials.get("probes")
+
+
 def test_infinity_is_near_to_nothing_but_itself(project, tmp_path):
     asked, inf = launch.read(LAUNCH, project), np.inf
 
