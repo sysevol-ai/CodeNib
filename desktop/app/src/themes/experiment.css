@@ -400,6 +400,32 @@
 .ade-version-verdict {
   color: var(--muted-ink);
 }
+.ade-strip {
+  display: block;
+  width: 100%;
+  height: 24px;
+  margin-block: 2px;
+}
+.ade-strip line {
+  stroke: var(--line-strong);
+}
+.ade-strip rect {
+  fill: var(--faint);
+}
+.ade-strip [data-verdict="faster"] {
+  fill: var(--ok);
+}
+.ade-strip [data-verdict="slower"] {
+  fill: var(--danger);
+}
+.ade-strip [data-verdict="unclear"] {
+  fill: var(--hover);
+  stroke: var(--faint);
+  vector-effect: non-scaling-stroke;
+}
+.ade-strip:has([data-at="true"]) rect:not([data-at="true"]) {
+  opacity: 0.55;
+}
 .ade .ade-versions [data-status="faster"] b {
   color: var(--ok);
 }

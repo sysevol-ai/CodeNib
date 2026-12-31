@@ -876,6 +876,31 @@ past the step, how far the runs lie apart); beside a sweep the path's numbers
 are a size smaller and say who reported them. Screenshots for a person are
 taken at twice the sharpness (`SCALE=2`).
 
-Left: the page's title and count still speak of the reported path and not of
+Round 3 (2026-12-31, 90: 14, 13, 13, 14, 13, 9, 4, 10), on two screens. The
+person asked for the best instrument for an agent at work: useful, striking,
+of one piece with the rest.
+
+- **In a thread**, the sheet of a kernel's versions has a chart: a column for
+  each version, a dot for each timed turn, the best so far as a line that steps
+  down, the least the chip could take, and the share waiting for memory below.
+  It fills while the agent works. Three readings above it are of the version
+  being timed or pointed at.
+- **On the System ADE board**, each version has a small bar for every size, a
+  size pointed at is marked in all charts, and the changed code has its colours
+  (it was the one place that drew code without the app's highlighter).
+- **"Inconclusive" said two things.** Of 17 sizes of a kernel compared with
+  itself 16 were measured to be the same and one was not settled, and all 17
+  read "inconclusive". They are *even* and *unclear* now.
+- **What went wrong on the way.** A floor a thousand times below the versions
+  flattened the chart, so one more than twelve times below is named at the foot
+  and not drawn to scale. The list of versions was kept by its names, and stood
+  still while a run was measured; it is kept by the measurements now.
+- **Not shown.** The board was looked at with recorded H100 numbers and a run
+  played back, never with an agent on a GPU. The thread was driven by a
+  stand-in agent; what it tried was compiled and timed for real, on a CPU.
+
+Left: the size sweep names its lines only in a list and loses its reading when
+the pointer leaves; the older view of kernel pairs still says "inconclusive";
+the page's title and count still speak of the reported path and not of
 what was measured; the light scheme was not looked at; nothing was seen in
 WebKit or on the Mac, and WebKit is not installed where this was checked.

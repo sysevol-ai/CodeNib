@@ -2,6 +2,7 @@
 // highlighted at once, so a string or comment that spans lines keeps its
 // colour, then split into lines for the numbered rows.
 
+import type { LanguageFn } from "highlight.js";
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
 import c from "highlight.js/lib/languages/c";
@@ -27,10 +28,26 @@ import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 
+/** C++ and the words a chip's own dialect adds to it. */
+const dialect =
+  (...words: string[]): LanguageFn =>
+  (api) => {
+    const grammar = cpp(api);
+    (grammar.keywords as { keyword: string[] }).keyword.push(...words);
+    return grammar;
+  };
+// Words such as `kernel` and `device` are names in C++, so it is not given them.
+const cuda = dialect("__global__", "__device__", "__host__", "__shared__", "__constant__", "__managed__", "__restrict__", "__forceinline__", "__noinline__");
+const metal = dialect("kernel", "vertex", "fragment", "device", "constant", "threadgroup", "thread", "threadgroup_imageblock", "texture2d", "sampler");
+const opencl = dialect("__kernel", "__global", "__local", "__constant", "__private", "kernel", "global", "local", "constant", "private");
+
 const languages = {
   bash,
   c,
   cpp,
+  cuda,
+  metal,
+  opencl,
   csharp,
   css,
   diff,
@@ -57,11 +74,10 @@ for (const [name, grammar] of Object.entries(languages)) hljs.registerLanguage(n
 const aliases: Record<string, keyof typeof languages> = {
   "c#": "csharp",
   cc: "cpp",
-  cu: "cpp",
-  cuh: "cpp",
-  metal: "cpp",
+  cu: "cuda",
+  cuh: "cuda",
   hip: "cpp",
-  cl: "cpp",
+  cl: "opencl",
   cs: "csharp",
   cxx: "cpp",
   docker: "dockerfile",

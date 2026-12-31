@@ -312,7 +312,7 @@ const TYPEWRITER = "codenib.typewriter";
 async function languageFor(file: string): Promise<LanguageSupport | null> {
   const ext = file.split(".").pop()?.toLowerCase() ?? "";
   // C, C++ and kernels (CUDA, Metal, OpenCL): the same files as in a diff.
-  if (["c", "cpp"].includes(grammarFor(file))) return (await import("@codemirror/lang-cpp")).cpp();
+  if (["c", "cpp", "cuda", "metal", "opencl"].includes(grammarFor(file))) return (await import("@codemirror/lang-cpp")).cpp();
   switch (ext) {
     case "py":
     case "pyi":

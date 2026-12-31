@@ -48,6 +48,8 @@ ONE_SIZE = (
     "a version is slower there. Unless the project calls the kernel with this size "
     "only, start again with half and twice the size in also."
 )
+#: What turns took: the code before, and then the version.
+Pairs = Sequence[Tuple[float, float]]
 #: Bytes of one question: a launch, and the script that makes its data.
 MOST_ASKED = 1 << 20
 
@@ -278,14 +280,17 @@ class Tune:
     def _measure(
         self, asked: launch.Launch, root: Path, version: str, library: Path
     ) -> judge.Verdict:
-        def turn(done: int, of: int, saved: float) -> None:
-            self._set(version, asked.chip, turns=[done, of], saved=saved)
+        def turn(pairs: Pairs, saved: float) -> None:
+            so_far = {"turns": [len(pairs), judge.ALL], "pairs": _each(pairs)}
+            self._set(version, asked.chip, saved=saved, **so_far)
 
         before = self.folder / "v0" / "build" / "kernel.so"
         best = str(self.trials.get("best") or "")
         rival = self.folder / f"v{best}" / "build" / "kernel.so" if best else None
         verdict = judge.judge(asked, root, before, library, turn, rival)
         result = _result(verdict)
+        if verdict.state != "wrong":
+            result["pairs"] = _each(verdict.pairs)
         trials = self.trials
         if verdict.over:
             result["over"] = {"id": best, **_result(verdict.over)}
@@ -406,10 +411,11 @@ class Tune:
         library = build.build(asked, root, folder / "tree", folder / "build")
         before = self.folder / "v0" / "build" / "kernel.so"
 
-        def turn(done: int, of: int, saved: float) -> None:
-            self._set(version, asked.chip, again={"turns": [done, of]})
+        def turn(pairs: Pairs, saved: float) -> None:
+            so_far = {"turns": [len(pairs), judge.ALL]}
+            self._set(version, asked.chip, again=so_far)
 
-        turn(0, judge.ALL, 0.0)
+        turn([], 0.0)
         verdict = judge.judge(asked, root, before, library, turn)
         self._set(version, asked.chip, again=_result(verdict))
         if verdict.state == "faster":  # sizes there was no time for before
@@ -430,6 +436,7 @@ class Tune:
                 if result.get("state") == "measuring":
                     result.update(state="none", note="Stopped")
                     result.pop("saved", None)
+                    result.pop("pairs", None)
                 result.pop("timing", None)
         folder = self.folder / "now"
         shutil.rmtree(folder, ignore_errors=True)
@@ -525,6 +532,12 @@ def _seen(sight: lens.Sight, tree: Path) -> Dict[str, Any]:
     if sight.waiting is not None:
         out["split"] = [round(v, 6) for v in lens.split(sight)]
     return out
+
+
+def _each(pairs: Pairs) -> List[List[float]]:
+    """What each turn took, the code before and then the version, in ms."""
+
+    return [[float(f"{ms:.4g}") for ms in pair] for pair in pairs]
 
 
 def _result(verdict: judge.Verdict) -> Dict[str, Any]:

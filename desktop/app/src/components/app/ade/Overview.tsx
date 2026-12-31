@@ -1,16 +1,30 @@
 import { memo, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { ExperimentFigure } from "./ExperimentLayout";
-import { kb, mb, occupancy, short, us, workLabel, type Selection } from "./model";
+import { fmt, kb, mb, occupancy, short, us, workLabel, type Selection } from "./model";
 
-export function Sweep({ s, pick }: { s: Selection; pick: (idx: number) => void }) {
+/** Round ratios to read the plot by, as many as stand apart from 1× and from each other. */
+const ROUND = [0.25, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 1.05, 1.1, 1.2, 1.5, 2, 2.5, 3, 4, 6, 8];
+function ticksOf(low: number, high: number, y: (v: number) => number) {
+  const kept = [1];
+  for (const r of [...ROUND].sort((a, b) => Math.abs(Math.log2(b)) - Math.abs(Math.log2(a)))) {
+    const v = Math.log2(r);
+    if (v >= low && v <= high && kept.every((k) => Math.abs(y(Math.log2(k)) - y(v)) >= 30)) kept.push(r);
+  }
+  return kept;
+}
+
+const TALL = 176,
+  HEAD = 32;
+export function Sweep({ s, pick, over, onOver }: { s: Selection; pick: (idx: number) => void; over?: number; onOver?: (idx?: number) => void }) {
   const { e, points, i, c, b, ref, field, timingRef } = s;
   const barList = useRef<HTMLDivElement>(null);
-  const values = points.map((p) => Math.log2(p.ratio));
-  const high = Math.max(0, ...values),
-    low = Math.min(0, ...values);
-  const scale = 96 / (high - low || 1),
-    zero = high === low ? 82 : 36 + scale * high;
-  const far = high >= -low ? high : low;
+  const log = Math.log2,
+    margin = log(1 + e.margin);
+  // The medians and the margin set the scale; one run far off does not flatten the rest.
+  const values = points.map((p) => log(p.ratio));
+  const high = Math.max(margin * 1.6, ...values.map((v) => v * 1.08)),
+    low = Math.min(-margin * 1.6, ...values.map((v) => v * 1.08));
+  const y = (v: number) => HEAD + ((high - Math.max(low, Math.min(high, v))) / (high - low)) * (TALL - HEAD - 8);
   const ranges: { start: number; span: number; fit: boolean }[] = [];
   if (e.chip.l2)
     for (const p of points) {
@@ -29,18 +43,30 @@ export function Sweep({ s, pick }: { s: Selection; pick: (idx: number) => void }
   }
   const columns = { gridTemplateColumns: "repeat(" + points.length + ", minmax(0,1fr))" };
   const stride = 2;
+  const kinds = (["faster", "slower", "even", "unclear"] as const).filter((k) => s.tally[k]);
   return (
     <ExperimentFigure
       title="By size"
       subtitle={
-        <span data-ref={timingRef()}>
-          {short(c.label)} over {short(b.label)} · higher is faster · open dots are inconclusive
-        </span>
+        <>
+          <span data-ref={timingRef()}>
+            {short(b.label)} time ÷ {short(c.label)} time · the bar is how far the runs reach
+          </span>
+          <span className="ade-tally" data-ref={ref("margin", "Even: all runs of both stay within " + fmt(e.margin * 100) + "%. Unclear: the runs lie too far apart to say.")}>
+            {kinds.map((k) => (
+              <span key={k}>
+                <i data-verdict={k} />
+                <b>{s.tally[k]}</b> {k}
+                {k === "even" && ", within " + fmt(e.margin * 100) + "%"}
+              </span>
+            ))}
+          </span>
+        </>
       }
     >
-      <div className="ade-sweep" onKeyDown={keys}>
+      <div className="ade-sweep" style={{ height: TALL + 36 }} onKeyDown={keys} onPointerLeave={() => onOver?.()}>
         {ranges.length > 0 && (
-          <div className="ade-brackets" style={columns}>
+          <div className="ade-brackets" style={{ ...columns, height: TALL }}>
             {ranges.map((r) => (
               <div
                 key={r.start}
@@ -53,51 +79,50 @@ export function Sweep({ s, pick }: { s: Selection; pick: (idx: number) => void }
             ))}
           </div>
         )}
-        <span className="ade-parity" data-ref={timingRef()} style={{ top: zero }}>
-          1×
-        </span>
-        {Math.abs(far * scale) >= 16 && (
-          <span className="ade-parity ade-end" data-ref={timingRef()} style={{ top: zero - far * scale }}>
-            {(2 ** far).toFixed(2)}×
+        {ticksOf(low, high, y).map((r) => (
+          <span key={r} className="ade-tick" data-one={r === 1} data-ref={timingRef()} style={{ top: y(log(r)) }}>
+            {r}×
           </span>
-        )}
+        ))}
+        <div className="ade-even" style={{ top: y(margin), height: y(-margin) - y(margin) }} />
         <div ref={barList} className="ade-bars" role="group" aria-label="Size" style={columns}>
-          {points.map((p) => {
-            const y = zero - values[p.i] * scale;
-            return (
-              <button
-                key={p.n}
-                tabIndex={p.i === i ? 0 : -1}
-                aria-pressed={p.i === i}
-                aria-label={p.n + "² · " + p.ratio.toFixed(2) + "× · " + p.verdict}
-                onPointerMove={(ev) =>
-                  ev.currentTarget.parentElement?.style.setProperty("--cross", ev.clientY - ev.currentTarget.getBoundingClientRect().y + "px")
-                }
-                onClick={() => pick(p.i)}
-                onPointerEnter={(ev) => {
-                  if (ev.buttons === 1) pick(p.i);
-                }}
-                data-ref={timingRef(
-                  p.i,
-                  p.n +
-                    "² · " +
-                    p.ratio.toFixed(3) +
-                    "× · " +
-                    p.verdict +
-                    "\n" +
-                    us(s.samples[s.base][p.i][0]) +
-                    " ÷ " +
-                    us(s.samples[s.cand][p.i][0]) +
-                    " µs",
-                )}
-              >
-                <i style={{ top: zero }} />
-                <b data-open={p.verdict === "inconclusive"} style={{ top: Math.min(y, zero), height: Math.abs(y - zero) }} />
-                <em data-open={p.verdict === "inconclusive"} style={{ top: y }} />
-                <span data-ref={ref("sweep[" + p.i + "]")}>{p.i === i || (p.i % stride === 0 && Math.abs(i - p.i) > 1) ? p.n + "²" : ""}</span>
-              </button>
-            );
-          })}
+          {points.map((p) => (
+            <button
+              key={p.n}
+              tabIndex={p.i === i ? 0 : -1}
+              aria-pressed={p.i === i}
+              data-over={p.i === over}
+              data-verdict={p.verdict}
+              aria-label={p.n + "² · " + p.ratio.toFixed(2) + "× · " + p.verdict}
+              onClick={() => pick(p.i)}
+              onPointerEnter={(ev) => {
+                onOver?.(p.i);
+                if (ev.buttons === 1) pick(p.i);
+              }}
+              data-ref={timingRef(
+                p.i,
+                p.n +
+                  "² · " +
+                  p.ratio.toFixed(3) +
+                  "× · " +
+                  p.verdict +
+                  "\n" +
+                  us(s.samples[s.base][p.i][0]) +
+                  " → " +
+                  us(s.samples[s.cand][p.i][0]) +
+                  " µs · runs reach " +
+                  p.low.toFixed(2) +
+                  "–" +
+                  p.high.toFixed(2) +
+                  "×",
+              )}
+            >
+              <b style={{ top: Math.min(y(0), y(log(p.ratio))), height: Math.abs(y(0) - y(log(p.ratio))) }} />
+              <i style={{ top: y(log(p.high)), height: Math.max(2, y(log(p.low)) - y(log(p.high))) }} />
+              <em style={{ top: y(log(p.ratio)) }} />
+              <span data-ref={ref("sweep[" + p.i + "]")}>{p.i === i || (p.i % stride === 0 && Math.abs(i - p.i) > 1) ? p.n + "²" : ""}</span>
+            </button>
+          ))}
         </div>
       </div>
     </ExperimentFigure>
@@ -368,7 +393,7 @@ function Memory({ s, id, row }: { s: Selection; id: string; row: number }) {
   );
 }
 
-export function Device({ s }: { s: Selection }) {
+export const Device = memo(function Device({ s }: { s: Selection }) {
   const { chip } = s.e;
   const lanes = useLaneLabels();
   return (
@@ -419,4 +444,4 @@ export function Device({ s }: { s: Selection }) {
       </div>
     </ExperimentFigure>
   );
-}
+});

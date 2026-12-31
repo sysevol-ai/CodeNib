@@ -52,8 +52,9 @@ SIDE_BY_SIDE = 128 << 20
 #: turns is not run further there.
 GLANCE, GLANCE_WON = 3, 2
 
-#: Told of each turn: how many were taken, of how many, and the share saved.
-OnTurn = Callable[[int, int, float], None]
+#: Told of each turn: what every one so far took, the code before and then the
+#: version, and the share saved.
+OnTurn = Callable[[Sequence[Tuple[float, float]], float], None]
 
 
 class RunError(RuntimeError):
@@ -365,7 +366,7 @@ def judge(
         _, saved, how = _so_far(pairs)
         told = told or how
         if on_turn:
-            on_turn(len(pairs), ALL, saved)
+            on_turn(pairs, saved)
         if best:
             over.append((took[2], took[1]))
             told_over = told_over or _so_far(over)[2]

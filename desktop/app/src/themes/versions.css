@@ -37,6 +37,216 @@
   color: var(--muted-ink);
 }
 
+/* ---------- the way down ---------- */
+
+.vs-read {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 24px;
+  margin: 6px 0 14px;
+}
+
+.vs-read > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.vs-read dd {
+  margin: 0;
+  height: 36px;
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 300; /* design: a reading, as on the System ADE's board */
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.vs-read > div:first-child dd {
+  color: var(--nib);
+}
+
+.vs-read > div[data-state="wrong"] dd {
+  color: var(--danger);
+}
+
+.vs-read dt {
+  min-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-ink);
+}
+
+.vs-fall {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 148px;
+  --lane: 0px;
+  height: calc(var(--tall) + var(--lane) + 24px);
+  margin-bottom: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.vs-fall[data-waits="true"] {
+  --lane: 40px;
+}
+
+/* Moving its data once, and nothing computed: no version goes below. */
+.vs-floor {
+  position: absolute;
+  inset-inline: 0 148px;
+  border-top: 1px dashed var(--muted-ink);
+}
+
+.vs-cols {
+  display: grid;
+  grid-template-columns: repeat(var(--places), minmax(0, 1fr));
+}
+
+.vs-col {
+  position: relative;
+  min-width: 0;
+  text-align: center;
+  color: var(--faint);
+}
+
+.vs-col + .vs-col {
+  border-left: 1px solid var(--line);
+}
+
+.vs-col[data-on="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.vs-col > span {
+  position: absolute;
+  inset: auto 0 0;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vs-col > i {
+  position: absolute;
+}
+
+/* The best there was: a line that only goes down. */
+.vs-best {
+  inset-inline: 0;
+  border-top: 1px solid var(--line-strong);
+}
+
+.vs-drop {
+  left: 0;
+  border-left: 1px solid var(--ink-2);
+}
+
+.vs-col[data-led="true"] > .vs-best {
+  border-color: var(--ink-2);
+}
+
+.vs-turn {
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: var(--muted-ink);
+}
+
+.vs-turn[data-won="false"] {
+  background: var(--danger);
+}
+
+.vs-mid {
+  inset-inline: 6px;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--ink-2);
+  transition: top 180ms ease-out;
+}
+
+.vs-col[data-led="true"] > .vs-mid {
+  background: var(--ok);
+}
+
+.vs-col[data-verdict="slower"] > .vs-mid {
+  background: var(--danger);
+}
+
+/* A turn as it comes in. */
+.vs-col[data-state="measuring"] > .vs-turn {
+  background: var(--nib);
+  animation: vs-turn 180ms ease-out;
+}
+
+.vs-col[data-state="measuring"] > .vs-mid {
+  background: var(--nib);
+}
+
+@keyframes vs-turn {
+  from {
+    opacity: 0;
+    scale: 3;
+  }
+}
+
+/* The lane below: full where all of its time is waiting. */
+.vs-waits {
+  inset: auto 6px 24px;
+  height: calc(1px + var(--share) * 30px);
+  background: var(--line-strong);
+  transition: height 180ms ease-out;
+}
+
+.vs-col[data-on="true"] > .vs-waits {
+  background: var(--ink-2);
+}
+
+.vs-fall[data-waits="true"] > .vs-cols::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 calc(24px + var(--lane));
+  border-top: 1px solid var(--line);
+}
+
+.vs-not {
+  position: absolute;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  background: var(--sheet);
+  color: var(--danger);
+}
+
+.vs-names {
+  position: relative;
+  padding-left: 10px;
+}
+
+.vs-names > span {
+  position: absolute;
+  translate: 0 -50%;
+  line-height: 18px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-ink);
+}
+
+.vs-names > [data-name="waits"] {
+  bottom: 24px;
+  translate: none;
+}
+
+.vs-names > [data-name="best"] {
+  color: var(--ink);
+}
+
+/* ---------- the versions ---------- */
+
 .vs-rows {
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -48,7 +258,7 @@
   border-radius: 6px;
 }
 
-.vs-row:hover {
+.vs-row:is(:hover, [data-lit="true"]) {
   background: var(--hover);
 }
 
@@ -340,8 +550,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vs-bar {
+  .vs-bar,
+  .vs-mid,
+  .vs-waits {
     transition: none;
+  }
+
+  .vs-col > .vs-turn {
+    animation: none;
   }
 }
 

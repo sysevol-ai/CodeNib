@@ -263,7 +263,21 @@ agent has read or changed, and where it is now.
 
 In a project with C, C++, CUDA or Metal code, ask for a function to be made
 faster: *Make `cdist_euclidean` faster; we call it with 1,000 by 1,000 points,
-sometimes with 10,000.* The conversation then ends in a sheet that fills as the work goes on.
+sometimes with 10,000.* The conversation then ends in a sheet that fills as the
+agent works, with a chart on top: a column for each version, in the order the
+agent tried them, and a line that steps down when one takes the lead.
+
+- **Every turn is a dot.** CodeNib times a version in up to 18 turns against the
+  code before, and each turn appears as it is taken. Dots close together mean
+  that the time is steady; a red one is a turn that the version lost.
+- **The bottom of the chart** is the least the kernel could take. If that is too
+  far below to draw, an arrow says how low it is.
+- **The lane under it** shows how much of its time each version waits for
+  memory, so that you see when the next idea has to be another one.
+- **The three readings** above are of the version being timed. Point at a column
+  or a row to read another one.
+
+Below the chart, the same in words:
 
 - **Why it is slow.** Before anything is changed, CodeNib runs the kernel and
   shows how much of its time is computing and how much is waiting for memory,
@@ -525,11 +539,18 @@ recorded data you can explore without a GPU.
 ### System ADE and CUDA pairs
 
 **System ADE** shows the verdict, speedup by size and the GPU work for
-the chosen comparison. Select a program tab. **Kernel**, **Against** and
-**Timing** appear when a run has multiple choices. Click a bar, drag across
-bars, or use the arrow keys. Hover to inspect a measurement and its field
-in the exported experiment. **Runs** switches between saved measurements,
-shows timing ranges and exports the experiment JSON.
+the chosen comparison. Choose a version on the left; the bars under its name
+stand for the sizes, up where it is faster and down where it is slower.
+**Kernel**, **Against** and **Timing** appear when a run has multiple choices.
+Click a size, drag across them, or use the arrow keys. Point at a size and the
+other charts mark it too, with the measurement and its field in the exported
+experiment. **Runs** switches between saved measurements, shows timing ranges
+and exports the experiment JSON.
+
+Each size gets one of four answers. It is **faster** or **slower** when no run of
+one version reaches into the runs of the other and the difference is more than
+3%. **Even** means that all runs lie within 3% of each other: there is no difference.
+**Unclear** means that the runs spread too far to tell: measure again.
 
 The view uses the same launch, work, memory and timing fields for a
 schedule comparison and an edited CUDA pair. It marks logical traffic and

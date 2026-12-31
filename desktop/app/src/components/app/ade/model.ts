@@ -134,6 +134,23 @@ export function diff(a: Variant, b: Variant, i: number) {
   return changes.join(" · ");
 }
 
+/** "even": all the runs together leave no room for a difference past the margin.
+ * "unclear": the runs lie too far apart to say either way. */
+export type Verdict = "faster" | "slower" | "even" | "unclear";
+export const decisive = (v: Verdict) => v === "faster" || v === "slower";
+export function judge(a: Sample, z: Sample, margin: number) {
+  const ratio = a[0] / z[0],
+    low = a[1] / z[2],
+    high = a[2] / z[1],
+    top = 1 + margin;
+  const verdict: Verdict =
+    low > 1 && ratio > top ? "faster" : high < 1 && ratio < 1 / top ? "slower" : low >= 1 / top && high <= top ? "even" : "unclear";
+  return { ratio, low, high, verdict };
+}
+export type Tally = Record<Verdict, number>;
+/** Each verdict met, in words, the ones that decide first. */
+export const tallied = (t: Tally) => (Object.keys(t) as Verdict[]).filter((k) => t[k]).map((k) => t[k] + " " + k);
+
 export function compare(e: Experiment, targetIndex: number, base: string, timing: string, cand = e.candidate) {
   const target = targetsOf(e)[targetIndex],
     { variants, modes } = target,
@@ -144,16 +161,15 @@ export function compare(e: Experiment, targetIndex: number, base: string, timing
   const samples = mode.samples;
   const count = Math.min(...chain.map((k) => samples[k].length));
   const points = e.sweep.slice(0, count).map((n, i) => {
-    const a = samples[base][i],
-      z = samples[cand][i],
-      ratio = a[0] / z[0];
-    const verdict = z[2] < a[1] && ratio > 1 + e.margin ? "faster" : a[2] < z[1] && ratio < 1 / (1 + e.margin) ? "slower" : "inconclusive";
-    return { i, n, ratio, verdict, score: Math.abs(Math.log(ratio)) };
+    const told = judge(samples[base][i], samples[cand][i], e.margin);
+    return { i, n, ...told, score: Math.abs(Math.log(told.ratio)) };
   });
-  const decisive = points.filter((p) => p.verdict !== "inconclusive");
-  const best = decisive.reduce((max, p) => (p.score > max.score ? p : max), decisive[0])?.i ?? Math.floor(count / 2);
-  const wins = points.filter((p) => p.verdict === "faster").length,
-    losses = decisive.length - wins;
+  const decided = points.filter((p) => decisive(p.verdict));
+  const best = decided.reduce((max, p) => (p.score > max.score ? p : max), decided[0])?.i ?? Math.floor(count / 2);
+  const tally: Tally = { faster: 0, slower: 0, even: 0, unclear: 0 };
+  for (const p of points) tally[p.verdict]++;
+  const wins = tally.faster,
+    losses = tally.slower;
   const suffix = Object.keys(modes).length > 1 ? " in " + mode.label + " mode" : "";
   const same = !!b.sass && b.sass === c.sass;
   const label = short(c.label);
@@ -171,19 +187,21 @@ export function compare(e: Experiment, targetIndex: number, base: string, timing
               ? "Yes at " + wins + " of " + sizes(count) + suffix + "."
               : !wins && losses
                 ? "No. " + label + " never wins" + suffix + "."
-                : !wins
-                  ? "Inconclusive at " + (count === 1 ? "the one size" : "all " + count + " sizes") + suffix + "."
-                  : "Mixed" + suffix + ". Faster at " + sizes(wins) + ", slower at " + losses + ".";
+                : !wins && tally.even === count
+                  ? "No difference" + (count === 1 ? " at the one size" : " at all " + count + " sizes") + suffix + "."
+                  : !wins
+                    ? "No difference that can be told" + suffix + "."
+                    : "Mixed" + suffix + ". Faster at " + sizes(wins) + ", slower at " + losses + ".";
   const prefix = e.targets ? "targets[" + targetIndex + "]." : "";
   const ref = (path: string, formula = "") => [formula, e.source + " → experiment.json · $." + path].filter(Boolean).join("\n");
   const field = (path: string, formula = "") => ref(prefix + path, formula);
   const timingRef = (i?: number, formula = "Base median ÷ candidate median. Disjoint ranges and the relative margin decide each size.") =>
     field("modes." + timing + ".samples" + (i == null ? ".*" : ".*[" + i + "]"), formula);
-  return { e, target, base, cand, b, c, variants, mode, chain, samples, points, count, best, wins, losses, answer, same, ref, field, timingRef };
+  return { e, target, base, cand, b, c, variants, mode, chain, samples, points, count, best, tally, wins, losses, answer, same, ref, field, timingRef };
 }
 export type Comparison = ReturnType<typeof compare>;
 export function selected(s: Comparison, i: number) {
-  const { chain, variants, points, samples, base, cand, same, target, count, wins, losses } = s;
+  const { chain, variants, points, samples, base, cand, same, target, tally, count, wins, losses } = s;
   const value = (k: string) => samples[k][i][0];
   const steps = chain.slice(1).map((k, j) => {
     const prev = chain[j],
@@ -198,7 +216,9 @@ export function selected(s: Comparison, i: number) {
     };
   });
   const largest = steps.reduce((a, b) => (Math.abs(a.change) >= Math.abs(b.change) ? a : b));
-  const context = !wins && losses ? "Slower at " + losses + ", " + (count - losses) + " inconclusive. " : "";
+  // The answer names the wins or the mix; what it leaves out is said here.
+  const words = tallied(wins && losses ? { ...tally, faster: 0, slower: 0 } : tally).join(", ");
+  const context = wins === count || !words ? "" : words[0].toUpperCase() + words.slice(1) + ". ";
   const reason =
     target.failed ||
     (!s.e.complete

@@ -139,7 +139,9 @@ PY
 # The service, on any free ports; its log carries the API port and the key.
 # A stand-in answers as Claude Code does, so tasks run without an account.
 mkdir -p "$WORK/bin"
-cp "$HERE/stub-agent.py" "$WORK/bin/claude"
+# It must be one that runs: the search for `claude` goes on past a file that
+# does not, to the real one and the person's account.
+install -m 755 "$HERE/stub-agent.py" "$WORK/bin/claude"
 LOG="$WORK/wiki.log"
 # There is no GPU to sweep here: a stand-in says a sweep measured earlier,
 # point by point, as the Metal program would.
@@ -1604,6 +1606,10 @@ print(json.dumps([
     {"name": "18c-tried", "wait": '.vs-row[data-verdict="faster"] .status-mark', "timeout": 90000},
     {"name": "18d-rests", "wait": 'textarea[placeholder^="Write here"]', "timeout": 60000, "settle": 600,
      "expect": "((rows) => rows.length === 3 && rows[1].dataset.state === 'wrong' && !rows[1].querySelector('.vs-keep, .vs-bar') && rows[2].getAttribute('aria-current') === 'true' && /^−\\d+%$/.test(rows[2].querySelector('.vs-saved').textContent) && /No loss could be told from chance at n 200,000\\..*Its answer is right on new data at 3 sets of sizes/.test(document.querySelector('.vs-why').textContent) && !document.querySelector('.vs-there'))([...document.querySelectorAll('.vs-row')])"},
+    # The chart over it: every turn is a dot, the wrong one is crossed out, the
+    # best steps down, and a row pointed at is read above and marked there.
+    {"name": "18d1-chart", "hover": ".vs-row:nth-child(2)", "wait": '.vs-col:nth-child(2)[data-on="true"]', "timeout": 5000, "settle": 200,
+     "expect": "((cols, read) => cols[2].dataset.led === 'true' && cols[2].querySelectorAll('.vs-turn').length >= 8 && !!cols[2].querySelector('.vs-drop') && !!cols[1].querySelector('.vs-not') && !cols[1].querySelector('.vs-turn') && read[0].textContent === 'Wrong' && document.querySelectorAll('.vs-names > span').length >= 3)([...document.querySelectorAll('.vs-col')], [...document.querySelectorAll('.vs-read dd')])"},
     {"name": "18e-before", "click": ".vs-row:first-child .vs-pick", "wait": ".vs-held li", "settle": 200},
     {"name": "18f-line", "click": ".vs-held li:first-child .icon-tool", "settle": 200, "type": "Unroll this one",
      "expect": "/fast.scale.c:\\d, \\d+% of the time/.test(document.body.textContent) && document.activeElement.value === 'Unroll this one'"},

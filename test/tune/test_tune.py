@@ -351,9 +351,16 @@ def test_versions_are_measured_kept_and_taken_back(project, tune, monkeypatch):
     assert "edit the kernel first" in tune.attempt(project, "Nothing")
 
     source.write_text(QUICK)
+    told, put = [], tune._set
+    monkeypatch.setattr(tune, "_set", lambda *a, **r: (told.append(r), put(*a, **r)))
     assert "Version 1 is faster" in tune.attempt(project, "Fewer additions", "Why not")
     first = tune.trials["versions"][0]
     assert first["on"]["cpu"]["verdict"] == "faster"
+    # The window hears of every turn as it is taken, and all of them stay.
+    turns = [r["pairs"] for r in told if "turns" in r]
+    assert [len(pairs) for pairs in turns] == list(range(1, len(turns) + 1))
+    assert turns[-1] == first["on"]["cpu"]["pairs"]
+    assert sum(b < a for a, b in turns[-1]) == first["on"]["cpu"]["won"][0]
     assert first["on"]["cpu"]["checked"] == 2 and "+" in first["diff"]
 
     assert tune.trials["best"] == "1" and "over" not in first["on"]["cpu"]
@@ -364,6 +371,7 @@ def test_versions_are_measured_kept_and_taken_back(project, tune, monkeypatch):
 
     source.write_text(QUICK.replace("0.75f", "0.76f"))
     assert "Version 3 is wrong" in tune.attempt(project, "Nearly right")
+    assert "pairs" not in tune.trials["versions"][2]["on"]["cpu"]
     source.write_text("void scale(int a) { nope }")
     assert "does not compile" in tune.attempt(project, "Broken")
     assert [v["id"] for v in tune.trials["versions"]] == ["1", "2", "3"]

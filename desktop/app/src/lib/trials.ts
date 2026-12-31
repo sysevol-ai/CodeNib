@@ -52,6 +52,9 @@ export interface Result extends Seen {
   range?: [number, number];
   /** Turns taken against the code before, while it is measured. */
   turns?: [number, number];
+  /** What each turn took, in ms: the code before, then the version. They ran
+   *  one after the other, so what slowed the machine down slowed both. */
+  pairs?: [number, number][];
   /** Of the turns taken, those it was quicker in. */
   won?: [number, number];
   /** At how many sets of sizes its answer was right. */
@@ -89,6 +92,41 @@ export interface Trials {
   now?: string;
   /** It is being measured as it is, for the first time. */
   looking?: boolean;
+}
+
+/** One version on the way down: what it took, by its turns, and the best there
+ *  was once it had been measured. */
+export interface Step {
+  id: string;
+  title: string;
+  state: Result["state"];
+  verdict?: Result["verdict"];
+  ms?: number;
+  turns: number[];
+  /** The share of its time that it waits for memory, where that is known. */
+  waits?: number;
+  best: number;
+  /** It took the lead: a real gain on the code before and on the best so far. */
+  led: boolean;
+}
+
+/** The versions in the order they were tried, in ms of the code before: a
+ *  turn's time is what it took of the code before in that very turn. */
+export function descent(trials: Trials, chip: Chip): Step[] {
+  const before = chip.before;
+  if (before === undefined) return [];
+  let best = before;
+  const waits = (seen?: Seen) => seen?.split && seen.split[1] / (seen.split[0] + seen.split[1] || 1);
+  return [
+    { id: BEFORE, title: "The code before", state: "timed", ms: before, turns: [], waits: waits(trials.before?.[chip.id]), best, led: false },
+    ...trials.versions.map((v): Step => {
+      const r: Result = v.on[chip.id] ?? { state: "none" };
+      const ms = r.saved === undefined || r.state === "wrong" ? undefined : before * (1 - r.saved);
+      const led = ms !== undefined && r.verdict === "faster" && (!r.over || r.over.verdict === "faster");
+      if (led) best = ms;
+      return { id: v.id, title: v.title, state: r.state, verdict: r.verdict, ms, turns: (r.pairs ?? []).map(([a, b]) => (b / a) * before), waits: waits(r), best, led };
+    }),
+  ];
 }
 
 /** The code before, where a version is asked for. */

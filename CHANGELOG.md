@@ -27,8 +27,16 @@ All notable user-facing changes are recorded here. CodeNib follows
   the agent tries, against the code before and with its answer checked. Point at
   a line to say what to try there, and keep the version you want, also while the
   agent is still at work. A faster version is timed at other sizes too, and says
-  where it is slower. See
+  where it is slower. A chart fills while the agent works: every turn that is
+  timed, the best time so far, the least the kernel could take, and how much of
+  the time waits for memory. See
   [Make a kernel faster](desktop/README.md#make-a-kernel-faster).
+- The System ADE tells *even* from *unclear*, which were one word before: the
+  first was measured to be the same, the second needs another run. Each
+  version on its left has a small bar for every size, a size pointed at in one
+  chart is marked in all of them, and the changed code has its colours. CUDA,
+  Metal and OpenCL words such as `__shared__` and `threadgroup` are coloured
+  everywhere in the app.
 - Threads in the Mac app can be renamed: right-click one in the sidebar, or
   *Go > Rename Task…*. An empty name goes back to the words it began with.
 - *Ask CodeNib* in the Mac app: say what you want done, in which project and by

@@ -22,6 +22,9 @@ checks did not run, so run them yourself.
 - `desktop/app/tools/window-check.sh` with the stub agent, in WebKit as well as
   Chromium: the app's window is WebKit, and a Chromium-only pass is not the
   app's engine.
+  The stub has to be executable (`install -m 755`): the search for `claude`
+  skips a file that is not, goes on along `PATH` and starts the real one, on the
+  account of whoever runs the check.
 
 A new check goes into `.github/workflows/desktop.yml` in the same change, or
 nothing runs it: `inbox-check` crashed unnoticed from #1271 on.
