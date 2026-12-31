@@ -294,7 +294,9 @@ reads one picture and writes another.
 
 To find what waits for memory, CodeNib runs the kernel a second time with all of
 its data squeezed into one small piece of memory, so that it is always close
-by. The kernel does the same work; the time that goes away was waiting.
+by. The kernel does the same work; the time that goes away was waiting. The rest
+is not all computing: a kernel that follows a list of indexes also loses time on
+reads that are close by but out of order, and the sheet does not tell that apart.
 
 The numbers hold for the machine the project is on, and for the sizes named
 above the sheet.

@@ -271,7 +271,8 @@ class Tune:
         if now.waiting is not None and was.get("split"):
             computing, waiting = lens.split(now)
             out.append(
-                f"Computing {was['split'][0]:.4g} -> {computing:.4g} ms, "
+                f"Computing and close reads {was['split'][0]:.4g} -> "
+                f"{computing:.4g} ms, "
                 f"waiting for memory {was['split'][1]:.4g} -> {waiting:.4g} ms."
             )
         if now.least:

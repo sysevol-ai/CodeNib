@@ -36,7 +36,7 @@ function Bar({ took, seen, x }: { took: number; seen?: Seen; x: (ms: number) => 
   const all = computing + waiting || 1;
   return (
     <span className="vs-bar" style={{ width: `${x(took)}%` }}>
-      <i style={{ flexGrow: computing / all }} title={seen?.split && `Computing, ${ms((took * computing) / all)}`} />
+      <i style={{ flexGrow: computing / all }} title={seen?.split && `Computing and reading what is close by, ${ms((took * computing) / all)}`} />
       {waiting / all > 0.005 && <i className="is-waiting" style={{ flexGrow: waiting / all }} title={`Waiting for memory, ${ms((took * waiting) / all)}`} />}
     </span>
   );
