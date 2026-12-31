@@ -1223,7 +1223,8 @@ def _tip_ref(task_id: str) -> str:
 
 
 #: What an agent writes in its worktree for CodeNib to commit with: the message
-#: for the turn's commit, and the title and description of its pull request.
+#: for what is not committed yet (a follow-up's commit takes the place of the one
+#: before, see ``_resume``), and the title and description of its pull request.
 COMMIT_FILE = Path(".codenib") / "commit.md"
 PULL_FILE = Path(".codenib") / "pull_request.md"
 _MAX_WORDS = 30_000
@@ -1284,12 +1285,13 @@ def _pull_title(repo: Path, task: Task, base: str, tip: str) -> str:
     """What the change's pull request is called."""
 
     commits = task.diff.get("commits") or []
-    return (
+    title = (
         task.title
         or task.change_title
         or (str(commits[0].get("subject") or "") if commits else "")
         or _names_files(_changed_names(repo, f"{base}...{tip}"))
     )
+    return title[:_MAX_TITLE]
 
 
 def _commit_staged(worktree: Path, message: str = "") -> bool:
@@ -3999,15 +4001,15 @@ def compare_url(
 
 
 def _open_pull_request(
-    where: Path, branch: str, base: str, title: str, body: str
+    where: Path, branch: str, base: str, title: str, body: Optional[str]
 ) -> str:
-    """``gh pr create``, filled from the commits without a ``body``; the pull
+    """``gh pr create``, filled from the commits when ``body`` is None; the pull
     request's address, or "" without one."""
 
     gh = shutil.which("gh")
     if not gh:
         return ""
-    said = ["--body", body] if body else ["--fill"]
+    said = ["--fill"] if body is None else ["--body", body]
     argv = [gh, "pr", "create", *said, "--title", title, "--head", branch]
     if base:
         argv += ["--base", base]
@@ -4033,7 +4035,30 @@ def _open_pull_request(
     return found[-1] if found else ""
 
 
-def _pull_request(repo: Path, task_id: str, state: Optional[Path]) -> Task:
+def pull_request_words(
+    repo: Path, task_id: str, state: Optional[Path] = None
+) -> Dict[str, str]:
+    """What a change's pull request would say, to read before it is pushed.
+    ``opened`` is the one it has already: a push updates that one's commits and
+    leaves its words alone."""
+
+    task = TaskStore(repo, state).get(task_id)
+    _ready_to_finish(repo, task, state)
+    opened = _PULL_URL.search(task.pull_request or "")
+    return {
+        "title": _pull_title(repo, task, task.base, branch_name(task.id)),
+        "body": task.change_body,
+        "opened": opened.group(0) if opened else "",
+    }
+
+
+def _pull_request(
+    repo: Path,
+    task_id: str,
+    state: Optional[Path],
+    title: Optional[str] = None,
+    body: Optional[str] = None,
+) -> Task:
     tasks = TaskStore(repo, state)
     with tasks.lock:
         task = tasks.get(task_id)
@@ -4072,15 +4097,16 @@ def _pull_request(repo: Path, task_id: str, state: Optional[Path]) -> Task:
         if tip != head:
             push = ("push", "--force", "origin", f"{tip}:refs/heads/{branch}")
             head = tip
-        title = _pull_title(repo, task, ours, head)
+        title = " ".join((title or "").split()) or _pull_title(repo, task, ours, head)
     # Pushing and opening the pull request talk to the network: not under the
     # lock, which every annotation write of this repository takes.
     pushed = _git_run(where, *push, timeout=_NETWORK_TIMEOUT_SECONDS)
     if pushed.returncode != 0:
         raise FinishConflict(f"Could not push {branch}: {_last_line(pushed)}")
-    body = task.change_body
+    if body is None:
+        body = task.change_body or None
     url = _open_pull_request(where, branch, base, title, body)
-    url = url or compare_url(remote, branch, base, title, body)
+    url = url or compare_url(remote, branch, base, title, body or "")
     with tasks.lock:
         task = tasks.get(task_id)
         _mark(repo, task, "applied", state)
@@ -4100,6 +4126,8 @@ def accept(
     state: Optional[Path] = None,
     shared: bool = False,
     mode: str = "apply",
+    title: Optional[str] = None,
+    body: Optional[str] = None,
 ) -> Task:
     """Finish a change by taking it; ``mode`` says how.
 
@@ -4117,6 +4145,8 @@ def accept(
     - ``pull_request``: commit, push the branch to ``origin`` and open a pull
       request with ``gh`` (else record GitHub's compare page). The worktree
       and the branch stay, so a follow-up can update the pull request.
+      ``title`` and ``body`` are the person's words for it, else its agent's
+      (see ``pull_request_words``).
     """
 
     if mode not in ACCEPT_MODES:
@@ -4139,7 +4169,7 @@ def accept(
         return _merge(repo, task_id, state)
     if mode == "parent":
         return _merge_into_parent(repo, task_id, state)
-    return _pull_request(repo, task_id, state)
+    return _pull_request(repo, task_id, state, title, body)
 
 
 def reject(

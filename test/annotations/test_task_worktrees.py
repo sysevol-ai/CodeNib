@@ -26,6 +26,7 @@ from codenib.annotations.runner import (
     dispatch,
     drop_worktree,
     follow_up,
+    pull_request_words,
     reject,
     run_task,
     task_patch,
@@ -286,6 +287,38 @@ def test_a_pull_request_pushes_the_branch_and_keeps_the_worktree(
     assert AnnotationStore(git_repo).get(change.id).status == "applied"
 
 
+def test_a_pull_request_says_what_the_person_confirmed(
+    git_repo: Path, fake_agent, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    git(git_repo, "remote", "add", "origin", str(remote))
+    monkeypatch.setenv("FAKE_AGENT_PULL_REQUEST", "fix: add\n\nIt subtracted.")
+    done, _ = _change(git_repo, fake_agent)
+
+    words = pull_request_words(git_repo, done.id)
+
+    assert words == {"title": "fix: add", "body": "It subtracted.", "opened": ""}
+    assert git(git_repo, "ls-remote", "origin") == ""  # nothing is pushed yet
+    said = []
+
+    def opens(where, branch, base, title, body):
+        said.append((title, body))
+        return "https://github.com/acme/calc/pull/7"
+
+    monkeypatch.setattr("codenib.annotations.runner._open_pull_request", opens)
+    # A description they emptied stays empty.
+    accept(git_repo, done.id, mode="pull_request", title=" fix:\n sum ", body="")
+    assert said == [("fix: sum", "")]
+
+    # Pushed again after a follow-up, it is the pull request it was.
+    calc = Path(done.worktree) / "calc.py"
+    calc.write_text(calc.read_text() + "# more\n")
+    follow_up(git_repo, done.id, "more", agent=fake_agent)
+    again = pull_request_words(git_repo, done.id)
+    assert again["opened"] == "https://github.com/acme/calc/pull/7"
+
+
 def test_without_gh_the_pull_request_is_a_compare_page(
     git_repo: Path, fake_agent, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -532,7 +565,7 @@ def test_a_pull_request_without_a_description_is_filled_from_the_commits(
     monkeypatch.setenv("FAKE_GH_LOG", str(tmp_path / "gh.json"))
     monkeypatch.setattr("codenib.annotations.runner.shutil.which", lambda _: str(gh))
 
-    assert _open_pull_request(tmp_path, "x", "", "fix: it", "").endswith("/pull/7")
+    assert _open_pull_request(tmp_path, "x", "", "fix: it", None).endswith("/pull/7")
 
     argv = json.loads((tmp_path / "gh.json").read_text())["argv"]
     assert argv == ["pr", "create", "--fill", "--title", "fix: it", "--head", "x"]

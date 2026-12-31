@@ -90,6 +90,7 @@ from ..annotations.runner import (
     kept_patch,
     not_joined,
     own_worktree,
+    pull_request_words,
     reject,
     review,
     route_change,
@@ -1169,6 +1170,21 @@ async def get_task_diff(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/pull-request")
+async def get_task_pull_request(repo_id: str, task_id: str, request: Request) -> dict:
+    """The title and description a pull request of this change would have, and
+    the address of the one it has; nothing is pushed."""
+
+    space = await _space(request, repo_id)
+    try:
+        return await asyncio.to_thread(
+            pull_request_words, space.repo, task_id, space.state
+        )
+    except AnnotationError as exc:
+        status = 404 if str(exc).startswith("no task") else 409
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+
 def _own_hunks(space: Space, task_id: str) -> tuple[Path, List[Dict[str, Any]]]:
     """A change's worktree and what it edited there itself; no hunks when it
     has no worktree any more."""
@@ -2129,6 +2145,10 @@ class HunksIn(BaseModel):
     #: accept: ``apply`` (the default), ``merge``, ``pull_request`` or, for a
     #: fork, ``parent``.
     mode: Optional[Literal["apply", "merge", "pull_request", "parent"]] = None
+    #: accept with ``pull_request``: its title and description as the person
+    #: confirmed them; the agent's when left out.
+    title: Optional[str] = Field(default=None, max_length=256)
+    body: Optional[str] = Field(default=None, max_length=65_536)
     #: reject: keep the task's branch after its worktree is removed.
     keep_branch: bool = False
 
@@ -2145,7 +2165,8 @@ async def decide_task(
 
     ``accept`` takes ``mode``: ``apply`` (the default, so older clients keep
     applying hunks to the working tree), ``merge`` or ``pull_request``, which
-    take the whole change. ``reject`` takes ``keep_branch``.
+    take the whole change; ``pull_request`` also takes its ``title`` and
+    ``body``. ``reject`` takes ``keep_branch``.
     """
 
     space = await _space(request, repo_id)
@@ -2170,6 +2191,8 @@ async def decide_task(
             space.state,
             space.hosted,
             mode=(body.mode if body else None) or "apply",
+            title=body.title if body else None,
+            body=body.body if body else None,
         )
 
     try:

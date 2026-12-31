@@ -13,7 +13,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
-import { backend, message } from "@/lib/backend";
+import { message } from "@/lib/backend";
 import { numbered } from "@/lib/lineComments";
 import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle } from "@/lib/model";
 import { mergeTarget } from "@/lib/places";
@@ -29,6 +29,7 @@ import { CodeLine } from "./CodeLines";
 import { useDataPaths } from "./FarReads";
 import { useLineNotes } from "./LineNotes";
 import { Markdown } from "./markdown";
+import { PullRequest } from "./PullRequest";
 import { StatusMark } from "./StatusMark";
 import { DataPath, DataPathHead, Named, Versions } from "./Versions";
 
@@ -219,21 +220,21 @@ export function ReviewView({
   const worktree = checkouts[repo]?.find((c) => c.task && c.task === taskId.toUpperCase());
   const target = mergeTarget(repo, asked?.on.at, checkouts[repo]);
   const commits = task?.diff?.commits?.length ?? 0;
-  // The whole change at once: merged on its branch, or pushed for review.
-  const finish = useCallback(
-    async (mode: "merge" | "pull_request") => {
+  const [pulling, setPulling] = useState(false);
+  // The whole change at once, merged on its branch.
+  const merge = useCallback(
+    async () => {
       if (!base || busy) return;
       setBusy(true);
       try {
-        const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode });
-        if (mode === "pull_request" && r?.pull_request) void backend.openExternal(r.pull_request);
-        toast(mode === "merge" ? mergedNote(task, target) : "Pushed the branch");
+        await call(repo, "POST", `${base}/accept`, { mode: "merge" });
+        toast(mergedNote(task, target));
         await Promise.all([load(), refreshNotes(repo), refreshCheckouts(repo)]);
         // A Wiki opened on a design before its code indexes only the docs; once
         // a merge brings code, start it again so it can be searched.
         // One into another worktree brings the Wiki none.
         const code = (hunks ?? []).some((h) => !/\.(md|mdx|markdown|rst|txt)$/i.test(h.path));
-        if (mode === "merge" && code && !asked?.on.at && !d?.info?.capabilities?.symbol_navigation) {
+        if (code && !asked?.on.at && !d?.info?.capabilities?.symbol_navigation) {
           toast("Code arrived: indexing it");
           await restart(repo);
         }
@@ -297,7 +298,7 @@ export function ReviewView({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target.closest("input, textarea, [contenteditable]") || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (target.closest("input, textarea, [contenteditable], [role=dialog]") || e.metaKey || e.ctrlKey || e.altKey) return;
       if (by !== "file") return;
       if (e.key === "v" && unseen[0]) see(unseen[0], true);
       if (!next || !settled) return;
@@ -469,12 +470,12 @@ export function ReviewView({
           <div className="tv-actions">
             {whole && (
               // With comments to send, sending them is the main thing to do.
-              <Button variant={notes.drafts ? "outline" : "default"} size="sm" disabled={busy} title={`Everything goes into ${target ?? "the main checkout"}`} onClick={() => void finish("merge")}>
+              <Button variant={notes.drafts ? "outline" : "default"} size="sm" disabled={busy} title={`Everything goes into ${target ?? "the main checkout"}`} onClick={() => void merge()}>
                 {commits ? `Add to ${target ?? "main"}` : now ? `Merge version ${now}` : "Merge"}
               </Button>
             )}
             {whole && (
-              <Button variant="outline" size="sm" disabled={busy} title="Push the branch and open a pull request" onClick={() => void finish("pull_request")}>
+              <Button variant="outline" size="sm" disabled={busy} title="Push the branch and open a pull request" onClick={() => setPulling(true)}>
                 Pull request
               </Button>
             )}
@@ -612,6 +613,14 @@ export function ReviewView({
         );
       })}
       {notes.bar}
+      {pulling && (
+        <PullRequest
+          repo={repo}
+          task={taskId}
+          onClose={() => setPulling(false)}
+          onPushed={() => void Promise.all([load(), refreshNotes(repo), refreshCheckouts(repo)])}
+        />
+      )}
     </section>
   );
 }

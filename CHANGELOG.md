@@ -22,6 +22,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   to send to someone who was not there: where it stands, why, what fails, the
   change with each review comment under its line, and what was said. The file
   needs no account, runs no script and loads nothing.
+- *Pull request* on a change in the Mac app first shows the title and the
+  description, to read and correct. The branch is pushed once you confirm. For a
+  change that has its pull request already, it says which one the push updates.
 - Threads in the Mac app can be renamed: right-click one in the sidebar, or
   *Go > Rename Task…*. An empty name goes back to the words it began with.
 - *Ask CodeNib* in the Mac app: say what you want done, in which project and by
@@ -178,6 +181,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Changed
 
+- The agent writes the commit message of what it changed, and the
+  title and description of the change's pull request, after the project's own
+  commits and pull request template. They were the words of your request
+  before. A name you gave the thread is still the title. When the agent writes
+  nothing, the commit names the files that changed.
 - The Mac app says what an agent is doing while you wait: waiting for the
   model, thinking, reading a file, running a command, starting a subagent or
   writing, with the time and tokens spent, as Claude Code does in a terminal.

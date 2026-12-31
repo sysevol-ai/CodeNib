@@ -874,6 +874,14 @@ print(json.dumps([
      "expect": "/Merge/.test(document.querySelector('.toolbar').textContent) && !document.querySelector('.review-page .tv-actions')"},
     {"name": "14t8d1-same", "wait": ".review-title", "settle": 100,
      "expect": "Math.abs(document.querySelector('.review-title').getBoundingClientRect().left - window.__col) < 2"},
+    # Before a branch is pushed, what its pull request will say can be read and
+    # changed. A key pressed in that window decides nothing about the change.
+    {"name": "14t8d2-pull", "click": ".toolbar >> text=Pull request", "wait": "[role=dialog] input:not([disabled])", "settle": 300,
+     "expect": "((d) => /^Add [A-Z]+$/.test(d.querySelector('input').value) && d.querySelector('textarea').value.startsWith('## Summary')"
+               " && d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().bottom < innerHeight)(document.querySelector('[role=dialog]'))"},
+    {"name": "14t8d3-back", "run": "document.querySelector('[role=dialog] [type=submit]').focus()", "type": "x", "press": "Escape", "settle": 500,
+     "expect": "!document.querySelector('[role=dialog]') && !document.querySelector('[data-sonner-toast]')"
+               " && /Merge/.test(document.querySelector('.toolbar').textContent)"},
     {"name": "14t8e-comment", "click": ".diff-row.is-add .diff-n-pick", "wait": ".rv-note textarea", "settle": 100},
     {"name": "14t8f-type", "click": ".rv-note textarea", "type": "Is this ten percent?", "settle": 100},
     # Kept, it is among the repository's notes: opened anew, the window has it.
