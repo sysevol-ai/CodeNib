@@ -594,6 +594,76 @@ it was not opened again for this.
 - Not tried on a Mac, nor beside a measured run. A profiler's counters per line
   would go on the same marks.
 
+### A view of our own: the data path (2026-12-29)
+
+Prompted by a look at t3code 0.1.18 beside CodeNib, and by the choice to build a
+research prototype around one claim: for kernel work, the window should show
+where the chip holds the kernel up, at which lines, version beside version.
+
+- **Delta has nothing here, and neither has t3code.** Both manage agents for
+  any software. Neither knows what a kernel, a chip or a measurement is.
+- **Now.** A Data path screen reads measurements kept with the code
+  (`measurements/*.json`): each chip's path with how full each part was, the
+  fullest marked, the lines that load it, and each version against the one it
+  came from. A version in a task's worktree stands beside the others before it
+  is merged. A thread can be started from a part. The first page of a project
+  lists where each chip is held up. CodeNib does not measure; it reads.
+- **A number for the claim.** `codenib/eval/experiments/data_path` starts a
+  thread through the service's own routes, with and without what the screen
+  would write into it, and measures the kernel again in the agent's worktree.
+  Three small cases so far. Checked with a stand-in agent only: no model has
+  run it, so there is no result yet.
+- **Not built.** Reading a profiler's own output (Instruments, Nsight,
+  `perf`); a diagram of a real chip instead of a row of parts; anything on a
+  GPU server over SSH.
+
+Along with it, from the same look:
+
+- A failed command or failed tests are said in the thread's state line and at
+  the head of the review, in red, until a later command passes.
+- What uses the changed code is listed once in a thread, and on the review.
+- The line field is drawn larger when there are few files and says what its
+  strokes are.
+- A thread's title bar has Review, Merge and one *More* menu with words, in
+  place of five icons.
+- The first page lists the threads that wait for the person.
+- The bar under the box reads "Default model · Default effort".
+- A thread whose first line is long, or the same as another's, is named by the
+  agent in a few words (its smallest model; `CODENIB_THREAD_TITLES=0` to stop).
+- Crew is an experiment, off until turned on from the palette: in the one test
+  it solved fewer tasks than a single agent.
+
+**Decided for the prototype (2026-12-29):** no further work on signing,
+updates, SSH hosts, accounts, more kinds of agent, or matching t3code's
+breadth (phone, other code hosts, terminal) until the data path claim has a
+number. What exists stays as it is.
+
+### A lens: the size sweep (2026-12-29)
+
+The person's point: the code does not show where the hardware holds a kernel
+up, so the app needs lenses. The first one needs nothing from the chip's maker.
+
+- **What it does.** Runs a Metal kernel on the Mac's GPU over picture sizes
+  from 64 to 8192 a side, with a plain copy beside it, and reads the GPU's own
+  time for each. The screen draws a pixel's cost against the data worked on and
+  says where it steps up, how the kernel stands beside the copy on each side,
+  and whether a version is faster than its parent beyond the runs' own spread.
+- **Measured on an Apple M6** (24 GB, macOS 27.0), the example blur: cheapest
+  at 8 MB of data (0.088 ns a pixel); about 2.2 times as dear from 64 MB on.
+  Below the step the blur takes 1.7 times as long as a copy; past it, as long
+  as a copy. Reading each texel once instead of twice changed nothing at any
+  size. None of this can be read from the kernel's code.
+- **A trap found on the way.** The first sweep ran small pictures many times in
+  one go and large ones once. A single short run was timed at two to three times
+  the cost of the same picture run many times, so sizes were not comparable.
+  Every size is now timed over as many pixels.
+- **Not known.** Why the step is where it is: Apple does not publish the GPU's
+  cache sizes, and the sweep was run once, on one Mac. Only kernels of the form
+  read-one-picture, write-one-picture are swept. The Python wrapper and the
+  button were checked on Linux, where they refuse; the Swift program was run on
+  the Mac by hand.
+- **Delta and t3code** have nothing that runs a kernel.
+
 ### An agent's request in the box's place (2026-12-30)
 
 Prompted by reading how Lody (an open-source app for running agents) sets its

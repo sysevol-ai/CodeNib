@@ -59,6 +59,8 @@ web/*.tsbuildinfo
 !desktop/src-tauri/tauri.conf.json
 !desktop/src-tauri/capabilities/*.json
 !desktop/app/*.json
+!desktop/examples/transpose/measurements/h100-*.json
+!test/web/fixtures/datapath/*.json
 # Keep committed experiment-run evidence (relocated out of results/).
 !docs/experiments/agent_compile_runs/**/*.json
 !docs/experiments/jev_retrieval_cases.json

@@ -615,6 +615,8 @@ print(json.dumps([
                # The file it edited is listed, whether or not it is still at work.
                " && document.querySelector('.tv-files:not(.tv-contents)').textContent.includes('pricing.py')"
                " && document.querySelector('.tp-tool-exit').textContent === 'exit 1'"
+               # Said again where the thread's state is told, not only in passing.
+               " && /its last command failed/.test(document.querySelector('.tv-failed')?.textContent ?? '')"
                " && !!document.querySelector('.tp-tool[data-kind=edit] .diff-row.is-add .hljs-keyword')"
                " && !!document.querySelector('.tp-tool-command [class^=hljs-]')"},
     {"name": "14f-tools-close", "click": ".tp-tool[data-kind=run] .tp-tool-more", "settle": 200,
@@ -622,9 +624,12 @@ print(json.dumps([
     # On its right: what it changed, the code that uses it, the docs that speak
     # of it, and the tree with a mark on each file it has been at.
     # While the task still runs, the last of them is marked as where the agent is.
-    {"name": "14f0-around", "wait": ".tv-side:has(.tv-reach .tv-file) .tv-tree .rt-row[data-trail=edited]",
-     "timeout": 20000, "settle": 500,
-     "expect": "/checkout.py:\\d+/.test(document.querySelector('.tv-reach').textContent)"
+    # What uses the change is listed once: beside the conversation while the
+    # agent works, and at its end, with the line itself, once it rests.
+    {"name": "14f0-around", "wait": ".tv-side .tv-tree .rt-row[data-trail=edited]",
+     "timeout": 20000, "settle": 900,
+     "expect": "/checkout.py:\\d+/.test(document.querySelector('.tv-reach, .tp-impact')?.textContent ?? '')"
+               " && document.querySelectorAll('.tv-reach, .tp-impact:has(.tp-impact-row)').length === 1"
                " && !document.querySelector('.app-sidebar .rt-file')"},
     # What the change reaches ends its conversation: the very line that uses it,
     # a click away.
@@ -651,6 +656,10 @@ print(json.dumps([
                " && !!document.querySelector('.tv-events code.md-file[data-file=\"shop/pricing.py:3\"]')"},
     # A part of the change leads back to the step that wrote it.
     {"name": "14f1-review", "press": "Meta+Shift+r", "wait": ".hunk-why", "timeout": 20000, "settle": 300},
+    # What failed and what uses the change are said at the head of the review.
+    {"name": "14f1-0-head", "wait": ".review .tp-impact-row", "timeout": 20000, "settle": 300,
+     "expect": "/its last command failed.*pytest.*exit 1/.test(document.querySelector('.review-failed').textContent)"
+               " && /checkout.py:\\d+/.test(document.querySelector('.review .tp-impact-at').textContent)"},
     {"name": "14f1a-seen", "press": "v", "wait": ".rv-file.is-seen", "settle": 200},
     {"name": "14f1b-unseen", "click": ".rv-file.is-seen .rv-name", "wait": ".rv-file:not(.is-seen) .hunk-why", "settle": 200},
     # A comment stays on its line, and goes to the agent with the others.
@@ -1046,7 +1055,8 @@ print(json.dumps([
      "expect": "/SUMMER/.test(document.querySelector('.tp-letter .sb-link').textContent)"},
     {"name": "14t11a-answered", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 1500},
     # A fork can go to both kinds of agent; the other kind is handed the talk.
-    {"name": "14t11b-forks", "click": "[aria-label=Fork]", "wait": ".new-task .fork-takers", "settle": 200},
+    {"name": "14t11b-forks", "click": "[aria-label=\"More for this thread\"]", "settle": 250},
+    {"name": "14t11b1-fork", "click": "[role=menuitem] >> text=Fork into a new thread", "wait": ".new-task .fork-takers", "settle": 200},
     {"name": "14t11c-both", "click": ".fork-takers >> text=Codex", "settle": 200,
      "expect": "document.querySelectorAll('.fork-takers [aria-pressed=true]').length === 2 && /hands\\s+over/.test(document.querySelector('.new-task').textContent)"},
     {"name": "14t11d-not", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.new-task')"},
@@ -1189,7 +1199,12 @@ print(json.dumps([
     {"name": "14wd4-back", "press": "Escape", "settle": 200, "run": "window.__MENU__('go-back')", "expect": "!document.querySelector('.report-dialog')"},
     # Several agents on one goal: the split is shown with its reasons, starts
     # on a go, runs where the code allows it, and ends as one change.
-    {"name": "14x-crew", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".crew-pick", "settle": 500},
+    # A crew is an experiment: not offered until it is turned on from the palette.
+    {"name": "14x0-not-offered", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "settle": 500,
+     "expect": "!document.querySelector('.crew-pick')"},
+    {"name": "14x0a-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
+    {"name": "14x0b-palette", "type": "experiment crew", "wait": "[cmdk-item] >> text=Experiments: offer Crew", "settle": 200},
+    {"name": "14x-crew", "press": "Enter", "wait": ".crew-pick", "settle": 500},
     {"name": "14x1-goal", "click": ".crew-pick", "type": "Add a TENOFF code, show the saving at checkout, and print receipts", "settle": 200,
      "expect": "document.activeElement.matches('.start textarea')"},
     {"name": "14x2-planning", "press": "Enter", "wait": ".cw-tracks[data-stage=planning] .cw-now", "timeout": 20000, "settle": 900},
@@ -1583,6 +1598,9 @@ print(json.dumps([
      "expect": "/was quicker in 0 of \\d+ turns/.test(document.querySelector('.vs-why').textContent) && !document.querySelector('.vs .is-working')"},
 ]))
 PY
+# A fast, real-service pass for chart iterations. The default still
+# exercises the whole shell before the two data path scenarios.
+if [[ "${ADE_ONLY:-0}" != 1 ]]; then
 STEPS="$(cat "$WORK/steps.json")"
 REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"id\":\"github.com/example/shop\",\"clones\":[\"build-box:/srv/shop\"],\"port\":$API,\"session\":\"$KEY\"}]"
 (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS="$STEPS" \
@@ -1651,4 +1669,130 @@ for size in 1320x860 1000x650; do
   (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" VIEWPORT="$size" STEPS="$FIRST" \
     node tools/check.mjs "$OUT/first-$size" "[]" "http://127.0.0.1:$PORT") || exit 1
 done
+fi
+
+# The data path: a project of two kernels with measurements beside them, one
+# version of which only a worktree has. The screen lays the versions of each
+# chip beside each other, points at the lines the fullest part is loaded by,
+# and starts a thread from what was measured.
+KERNELS="$WORK/blur"
+cp -R "$APP_DIR/../examples/blur" "$KERNELS"
+cp -R "$APP_DIR/../../test/web/fixtures/datapath" "$KERNELS/measurements"
+git_ -C "$KERNELS" init -q -b main
+git_ -C "$KERNELS" add .
+git_ -C "$KERNELS" commit -qm init
+git_ -C "$KERNELS" worktree add -q -b rows-in-shared-memory "$WORK/blur-rows"
+python3 - "$WORK/blur-rows" <<'PY'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+one = json.loads((root / "measurements/blur-apple-m3-max.json").read_text())["measurements"][1]
+one["version"] = {"name": "rows in shared memory", "from": "one read", "aims": "L2", "aim": "Keep the three rows in threadgroup memory"}
+one["speed"]["value"] = 4.3
+one["environment"]["compiler"] = "metal 32023.620"
+for part, used in zip(one["path"], [0.61, 0.52, 0.66, 0.31, 0.77]):
+    part["used"] = used
+one["path"][4]["at"] = [{"file": "kernels/blur.metal", "line": 16, "end": 17, "why": "Nine multiply-adds for every pixel."}]
+(root / "measurements/blur-rows.json").write_text(json.dumps(one, indent=2))
+# A file of the folder that is the project's own, and one that is ours and wrong.
+(root.parent / "blur/measurements/notes.json").write_text('{"rows": [1, 2]}')
+(root.parent / "blur/measurements/wrong.json").write_text('{"schema": "codenib.datapath/1", "kernel": "blur 3x3", "chip": "Apple M3 Max", "path": [{"name": "L2", "used": 81}]}')
+PY
+KERNELS_LOG="$WORK/kernels.log"
+"${SERVE[@]}" "$KERNELS" --no-open --port 0 --api-port 0 --preset fast >"$KERNELS_LOG" 2>&1 &
+PIDS+=($!)
+disown
+for _ in $(seq 1 180); do
+  grep -aq 'CodeNib Wiki is ready' "$KERNELS_LOG" && break
+  kill -0 "${PIDS[${#PIDS[@]}-1]}" 2>/dev/null || { cat "$KERNELS_LOG"; echo "codenib wiki exited early" >&2; exit 1; }
+  sleep 1
+done
+KERNELS_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$KERNELS_LOG" | grep -o '[0-9]*$' | head -1)"
+KERNELS_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$KERNELS_LOG" | head -1 | cut -d= -f2)"
+[[ -n "$KERNELS_API" && -n "$KERNELS_KEY" ]] || { cat "$KERNELS_LOG"; echo "no API port or session key" >&2; exit 1; }
+python3 - "$KERNELS" > "$WORK/kernel-steps.json" <<'PY'
+import json, sys
+repo = sys.argv[1]
+print(json.dumps([
+    # Its first page says where each chip is held up, a click from the screen.
+    {"name": "18-start", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start-row-tight", "timeout": 40000, "settle": 500,
+     "expect": "[...document.querySelectorAll('.start-row')].map((r) => r.textContent).join('|').match(/Apple M3 Max.*Compute 77%.*NVIDIA H100.*L2 88%/)"},
+    {"name": "18a-path", "click": ".start-row >> nth=0", "wait": ".dp-path", "timeout": 20000, "settle": 800,
+     # Both chips, the worktree's version beside the others, and the newest of
+     # the first chip drawn large with its fullest part chosen.
+     "expect": "document.querySelectorAll('.dp-chip').length === 2 && document.querySelectorAll('.dp-chip >> nth=0'.split(' >>')[0])[0].querySelectorAll('.dp-row').length === 3"
+               " && /on rows-in-shared-memory/.test(document.querySelector('.dp-row.is-on').textContent)"
+               " && /Compute\\s*77%/.test(document.querySelector('.dp-about h3').textContent)"
+               " && /measured with another compiler/.test(document.querySelector('.dp-row.is-on').textContent)"
+               " && /wrong\\.json is not shown.*0 to 1/.test(document.querySelector('.dp-problems').textContent)"
+               " && !/notes\\.json/.test(document.querySelector('.dp').textContent)"},
+    # Another version, at the part it was held up by: the lines that load it.
+    {"name": "18b-baseline", "click": ".dp-chip >> nth=0 >> .dp-row >> nth=0 >> .dp-cell.is-tight", "wait": ".dp-line.is-at", "settle": 500,
+     "expect": "/Unified memory\\s*94%/.test(document.querySelector('.dp-about h3').textContent)"
+               " && document.querySelectorAll('.dp-line.is-at').length === 2"
+               " && /src\\.read\\(p\\)\\.a/.test(document.querySelector('.dp-code').textContent)"
+               " && /read twice/.test(document.querySelector('.dp-why').textContent)"},
+    # The same change did little on the other chip, which is held up elsewhere.
+    {"name": "18c-other-chip", "click": ".dp-chip >> nth=1 >> .dp-part-in.is-tight", "wait": ".dp-about h3:has-text('L2')", "settle": 500,
+     "expect": "/blur\\.cu:13/.test(document.querySelector('.dp-place-at').textContent) && /baseline on NVIDIA H100/.test(document.querySelector('.dp-about').textContent)"},
+    # A thread starts from what was measured, for the person to finish.
+    {"name": "18d-thread", "click": ".dp-ask", "wait": ".start textarea", "settle": 500,
+     "expect": "/On NVIDIA H100, blur 3x3 is held up at L2: it is 88%/.test(document.querySelector('.start textarea').value)"
+               " && /\"from\": \"baseline\"/.test(document.querySelector('.start textarea').value)"},
+    # A project with nothing measured says what the screen is for.
+    # Over sizes: synthetic sweeps for the Mac reader.
+    # The version that reads each texel once is no faster, and is said so.
+    {"name": "18d1-sweep", "local": {"kind": "datapath", "repo": repo}, "reload": True, "wait": ".sw-line", "timeout": 20000, "settle": 400},
+    {"name": "18d2-shown", "run": "document.querySelector('.sw').scrollIntoView()", "settle": 400,
+     "expect": "/From 8 MB to 64 MB of data, a pixel comes to cost 2\\.\\d× as much/.test(document.querySelector('.sw-says').textContent)"
+               " && /moving the data sets the speed/.test(document.querySelector('.sw-says').textContent)"
+               " && /Against baseline: no faster at any size/.test(document.querySelector('.sw-version.is-on').textContent)"
+               " && document.querySelectorAll('.sw-other, .sw-copy').length === 2"},
+    {"name": "18d3-point", "hover": ".sw-chart svg", "wait": ".sw-tip", "settle": 300,
+     "expect": "/plain copy: 0\\.\\d+ ns/.test(document.querySelector('.sw-tip').textContent)"},
+    {"name": "18d4-other", "click": ".sw-version >> nth=0", "wait": ".sw-version.is-on >> text=baseline", "settle": 300,
+     "expect": "/Where it started/.test(document.querySelector('.sw-version.is-on').textContent)"},
+    # Off a Mac the sweep says why it cannot run, and nothing is kept.
+    {"name": "18d5-run", "click": "text=Sweep a kernel", "wait": ".sw-run select", "settle": 200,
+     "expect": "[...document.querySelectorAll('.sw-run option')].map((o) => o.textContent).join() === 'kernels/blur-one-read.metal,kernels/blur.metal'"},
+    {"name": "18d6-refused", "click": "text=Run on this Mac", "wait": "[data-sonner-toast] >> text=on a Mac only", "timeout": 20000, "settle": 300, "allowErrors": True},
+    {"name": "18e-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
+    {"name": "18e1-palette", "type": "data path", "wait": "[cmdk-item] >> text=Data path", "settle": 200},
+    {"name": "18f-back", "press": "Enter", "wait": ".dp-path", "settle": 400},
+]))
+PY
+KERNEL_REPOS="[{\"path\":\"$KERNELS\",\"name\":\"blur\",\"remote\":\"example/blur\",\"port\":$KERNELS_API,\"session\":\"$KERNELS_KEY\"}]"
+(cd "$APP_DIR" && STEPS="$(cat "$WORK/kernel-steps.json")" \
+  node tools/check.mjs "$OUT" "$KERNEL_REPOS" "http://127.0.0.1:$PORT") || exit 1
+# Replay the checked-in H100 evidence through the same reader, without
+# installing CUDA or running any project kernels in the window check.
+cp "$APP_DIR/../examples/transpose/measurements/"h100-*.json "$KERNELS/measurements/"
+cp "$APP_DIR/../examples/transpose/kernels/"*.cu "$KERNELS/kernels/"
+cp -R "$APP_DIR/../examples/transpose/pipeline" "$KERNELS/"
+python3 - "$KERNELS" > "$WORK/cuda-steps.json" <<'PY'
+import json, sys
+repo = sys.argv[1]
+print(json.dumps([
+    {"name": "18f1-pipeline", "local": {"kind":"datapath", "repo": repo}, "reload": True, "wait": ".ade-lane",
+     "expect":"document.querySelector('.ade-summary').textContent.includes('0.83×') && document.querySelectorAll('.ade-tabs button').length === 4"},
+    {"name": "18f1a-runs", "click": ".ade-footer button:text-is('Runs')", "wait": ".ade-record"},
+    {"name": "18f1b-earlier", "click": ".ade-record >> nth=1",
+     "expect":"document.querySelector('.ade-footer').textContent.includes('07:23 UTC')"},
+    {"name": "18f2-capped", "click": "[aria-label=Against] button >> nth=2", "expect":"document.querySelector('.ade-question').textContent.includes('Capped')"},
+    {"name": "18f3-pair", "click": ".ade-tabs button >> nth=1", "wait":"[aria-label=Kernel]"},
+    {"name": "18f4-second", "click": "[aria-label=Kernel] button >> nth=1", "expect":"document.querySelector('.ade-device').textContent.includes('transpose_scaled')"},
+    {"name": "18f5-overview", "click": ".ade-tabs button >> nth=0", "wait":"[aria-label=Against]"},
+    {"name": "18g-regression", "click": ".ade-footer button:text-is('Kernel pairs')", "wait": ".ka-matrix-row", "timeout": 20000,
+     "expect": "document.querySelectorAll('.ka-matrix-row').length === 3 && document.querySelector('.ka-history strong').textContent === 'regression' && document.querySelectorAll('.ka-strip [data-verdict=slower]').length === 7"},
+    {"name": "18h-padded", "click": ".ka-matrix-row >> nth=1 >> .ka-strip button >> nth=4",
+     "expect": "document.querySelector('.ka-history strong').textContent === 'gain' && document.querySelector('.ka-metrics strong').textContent === '2.96×' && document.querySelector('.ka-link').textContent.includes('padded.cu:8')"},
+    {"name":"18i-workload", "click": ".ka-system summary", "wait": ".ka-system input"},
+    {"name":"18j-budget", "run": "document.querySelectorAll('.ka-system input')[2].select()", "type":"100", "settle":200,
+     "expect":"document.querySelector('.ka-system summary').textContent.includes('133 → 111 µs')"},
+    {"name":"18k-draft", "click":".ka-history .dp-ask", "wait":".start textarea",
+     "expect":"document.querySelector('.start textarea').value.includes('100 µs of fixed work') && document.querySelector('.start textarea').value.includes('transpose_scaled')"},
+]))
+PY
+(cd "$APP_DIR" && STEPS="$(cat "$WORK/cuda-steps.json")" \
+  node tools/check.mjs "$OUT" "$KERNEL_REPOS" "http://127.0.0.1:$PORT") || exit 1
 FINISHED=yes

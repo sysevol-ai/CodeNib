@@ -127,13 +127,15 @@ export function withModel(s: Pick<Settings, "agent" | "effort">, id: string, lis
   return effortsOf(s.agent, id, listed).includes(s.effort) ? { model: id } : { model: id, effort: "" };
 }
 
-function Pick({ name, title, icon, label, onOpen, children }: { name: string; title: string; icon: ReactNode; label: string; onOpen?: () => void; children: ReactNode }) {
+/** `shown`: the words on the button when the choice alone would not say what
+ *  it is a choice of, as "Default" does not. */
+function Pick({ name, title, icon, label, shown, onOpen, children }: { name: string; title: string; icon: ReactNode; label: string; shown?: string; onOpen?: () => void; children: ReactNode }) {
   return (
     <DropdownMenu onOpenChange={(open) => open && onOpen?.()}>
       <DropdownMenuTrigger asChild>
         <button type="button" className="wb-pick mp-pick" aria-label={`${name}: ${label}`} title={title}>
           {icon}
-          <span className="wb-label">{label}</span>
+          <span className="wb-label">{shown ?? label}</span>
           <ChevronDown className="wb-chev" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
@@ -201,6 +203,7 @@ export function SettingPicks({ repo, settings, plain = false }: { repo: string; 
           title="The model it runs on"
           icon={icon(<Sparkle />)}
           label={modelName(agent, model, listed)}
+          shown={model ? undefined : "Default model"}
           onOpen={() => setLooks((n) => n + 1)}
         >
           {models
@@ -227,6 +230,7 @@ export function SettingPicks({ repo, settings, plain = false }: { repo: string; 
           title="How hard it thinks: more is slower and costs more"
           icon={icon(<Brain />)}
           label={effort ? effortLabel(effort) : "Effort"}
+          shown={effort ? `${effortLabel(effort)} effort` : "Default effort"}
         >
           {efforts.map((e) => (
             <Choice key={e} on={e === effort} label={effortLabel(e)} onPick={() => e !== effort && set({ effort: e })} />

@@ -1,0 +1,102 @@
+{
+  "measurements": [
+    {
+      "schema": "codenib.datapath/1",
+      "kernel": "blur 3x3",
+      "chip": "Apple M3 Max",
+      "version": {
+        "name": "baseline"
+      },
+      "path": [
+        {
+          "name": "Unified memory",
+          "used": 0.94,
+          "at": [
+            {
+              "file": "kernels/blur.metal",
+              "line": 14,
+              "end": 15,
+              "why": "One input is read twice."
+            }
+          ]
+        },
+        {
+          "name": "L2",
+          "used": 0.8,
+          "at": [
+            "kernels/blur.cu:13"
+          ]
+        },
+        {
+          "name": "L1",
+          "used": 0.6
+        },
+        {
+          "name": "Registers",
+          "used": 0.5
+        },
+        {
+          "name": "Compute",
+          "used": 0.3
+        }
+      ],
+      "tool": "Synthetic test fixture",
+      "environment": {
+        "compiler": "fixture"
+      },
+      "speed": {
+        "value": 6,
+        "unit": "ms"
+      }
+    },
+    {
+      "schema": "codenib.datapath/1",
+      "kernel": "blur 3x3",
+      "chip": "Apple M3 Max",
+      "version": {
+        "name": "one read"
+      },
+      "path": [
+        {
+          "name": "Unified memory",
+          "used": 0.58,
+          "at": [
+            {
+              "file": "kernels/blur.metal",
+              "line": 14,
+              "end": 15,
+              "why": "One input is read twice."
+            }
+          ]
+        },
+        {
+          "name": "L2",
+          "used": 0.81,
+          "at": [
+            "kernels/blur.cu:13"
+          ]
+        },
+        {
+          "name": "L1",
+          "used": 0.65
+        },
+        {
+          "name": "Registers",
+          "used": 0.32
+        },
+        {
+          "name": "Compute",
+          "used": 0.7
+        }
+      ],
+      "tool": "Synthetic test fixture",
+      "environment": {
+        "compiler": "fixture"
+      },
+      "speed": {
+        "value": 6,
+        "unit": "ms"
+      }
+    }
+  ]
+}

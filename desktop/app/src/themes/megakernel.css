@@ -1,0 +1,50 @@
+/* The timing and launch views use the same reading order, fixed columns
+   and single-pixel rules. Lines on the schedule mark launch boundaries. */
+.ka > header {
+  padding-bottom: 14px;
+  gap: 18px;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.ka > header h1 {
+  flex: none;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+}
+
+.ka-device,
+.ka-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ka-device {
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  margin-left: auto;
+}
+
+.ka-tabs {
+  gap: 16px;
+  height: 30px;
+}
+
+.ka-tabs button {
+  color: var(--muted-ink);
+  height: 100%;
+  position: relative;
+}
+
+.ka-tabs button[aria-pressed=true],
+.ka-tabs button:hover {
+  color: var(--ink);
+}
+
+.ka-tabs button[aria-pressed=true]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -15px;
+  height: 1px;
+  background: var(--nib);
+}

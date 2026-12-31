@@ -1,0 +1,297 @@
+import { Play } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { message } from "@/lib/backend";
+import { bytesOf, nsOf, sweepAgainst, sweepSays, type Sweep, type SweptKernel } from "@/lib/measuredPath";
+import { repoPath, useStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
+
+const TALL = 260;
+const PAD = { left: 52, right: 16, top: 26, bottom: 34 };
+
+/** A round number at or above the largest time, and four steps up to it. */
+function scale(most: number): number[] {
+  const unit = Math.pow(10, Math.floor(Math.log10(most)));
+  const step = [0.1, 0.2, 0.25, 0.5, 1, 2].map((m) => m * unit).find((s) => s * 4 >= most) ?? unit * 2.5;
+  return [0, 1, 2, 3, 4].map((n) => n * step);
+}
+
+/**
+ * One kernel on one chip, over sizes: what an element costs as the data grows.
+ * The version chosen is drawn in the app's colour with the reach of its runs
+ * behind it, the others in grey, and a plain copy dashed. The sizes over which
+ * an element comes to cost more are marked, because that is what the sweep is
+ * run to find.
+ */
+function Chart({ versions, chosen }: { versions: Sweep[]; chosen: Sweep }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(640);
+  const [over, setOver] = useState<number | null>(null);
+  const clip = useId();
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => setWide(Math.max(320, el.clientWidth));
+    const sizes = new ResizeObserver(fit);
+    sizes.observe(el);
+    fit();
+    return () => sizes.disconnect();
+  }, []);
+
+  const drawn = useMemo(() => {
+    const all = versions.flatMap((v) => v.points);
+    const low = Math.log2(Math.min(...all.map((p) => p.bytes)));
+    const high = Math.log2(Math.max(...all.map((p) => p.bytes)));
+    // The scale is for the sizes past the start: there the lines lie close, and
+    // the few smallest sizes, dear for another reason, may leave the top.
+    const from = Math.max(...versions.map((v) => v.found.start?.bytes ?? 0));
+    const ticks = scale(Math.max(...all.filter((p) => p.bytes >= from).flatMap((p) => [p.ns.worst, p.copy_ns?.best ?? 0])));
+    const x = (bytes: number) => PAD.left + ((Math.log2(bytes) - low) / Math.max(1e-9, high - low)) * (wide - PAD.left - PAD.right);
+    const y = (ns: number) => TALL - PAD.bottom - (ns / ticks[4]) * (TALL - PAD.top - PAD.bottom);
+    const line = (points: [number, number][]) => points.map(([px, py], n) => `${n ? "L" : "M"}${px.toFixed(1)} ${py.toFixed(1)}`).join(" ");
+    // A label every eighth of the data's reach, at most: whole powers of two.
+    const every = Math.max(1, Math.ceil((high - low) / Math.max(2, Math.floor((wide - PAD.left - PAD.right) / 84))));
+    const sizes: number[] = [];
+    for (let power = Math.ceil(low); power <= high + 1e-9; power += every) sizes.push(2 ** power);
+    return { x, y, line, ticks, sizes };
+  }, [versions, wide]);
+
+  const { x, y, line, ticks, sizes } = drawn;
+  const step = chosen.found.step;
+  const at = over === null ? null : chosen.points[over];
+  const copied = chosen.points.filter((p) => p.copy_ns);
+  return (
+    <div
+      className="sw-chart"
+      ref={box}
+      onPointerMove={(e) => {
+        const left = e.clientX - e.currentTarget.getBoundingClientRect().left;
+        let near = 0;
+        chosen.points.forEach((p, n) => {
+          if (Math.abs(x(p.bytes) - left) < Math.abs(x(chosen.points[near].bytes) - left)) near = n;
+        });
+        setOver(near);
+      }}
+      onPointerLeave={() => setOver(null)}
+    >
+      <svg width={wide} height={TALL} role="img" aria-label={`${chosen.kernel} on ${chosen.chip}: the time for one ${chosen.element} against the data it works on`}>
+        {ticks.map((t) => (
+          <g key={t}>
+            <line className="sw-grid" x1={PAD.left} x2={wide - PAD.right} y1={y(t)} y2={y(t)} />
+            <text className="sw-tick" x={PAD.left - 8} y={y(t) + 4} textAnchor="end">
+              {t ? Number(t.toPrecision(3)) : "0"}
+            </text>
+          </g>
+        ))}
+        <text className="sw-tick" x={PAD.left - 44} y={14}>
+          ns for one {chosen.element}
+        </text>
+        {sizes.map((s) => (
+          <text key={s} className="sw-tick" x={x(s)} y={TALL - 12} textAnchor="middle">
+            {bytesOf(s)}
+          </text>
+        ))}
+        {step && (
+          <g>
+            <rect className="sw-step" x={x(step.from)} width={Math.max(1, x(step.to) - x(step.from))} y={PAD.top} height={TALL - PAD.top - PAD.bottom} />
+            <text className="sw-step-words" x={(x(step.from) + x(step.to)) / 2} y={PAD.top - 8} textAnchor="middle">
+              costs {step.times.toFixed(1)}× more past here
+            </text>
+          </g>
+        )}
+        <clipPath id={clip}>
+          <rect x={PAD.left} y={PAD.top - 2} width={wide - PAD.left - PAD.right + 6} height={TALL - PAD.top - PAD.bottom + 4} />
+        </clipPath>
+        <g clipPath={`url(#${clip})`}>
+        {copied.length > 1 && <path className="sw-copy" d={line(copied.map((p) => [x(p.bytes), y(p.copy_ns!.best)]))} />}
+        {versions
+          .filter((v) => v !== chosen)
+          .map((v) => (
+            <path key={v.name} className="sw-other" d={line(v.points.map((p) => [x(p.bytes), y(p.ns.best)]))} />
+          ))}
+        {/* How far the runs of each size lie apart, behind the best of them. */}
+        <path className="sw-reach" d={`${line(chosen.points.map((p) => [x(p.bytes), y(p.ns.worst)]))} ${line([...chosen.points].reverse().map((p) => [x(p.bytes), y(p.ns.best)])).replace("M", "L")} Z`} />
+        <path className="sw-line" d={line(chosen.points.map((p) => [x(p.bytes), y(p.ns.best)]))} />
+        </g>
+        {at && (
+          <g>
+            <line className="sw-cross" x1={x(at.bytes)} x2={x(at.bytes)} y1={PAD.top} y2={TALL - PAD.bottom} />
+            {at.ns.best <= ticks[4] && <circle className="sw-dot" cx={x(at.bytes)} cy={y(at.ns.best)} r={4} />}
+          </g>
+        )}
+      </svg>
+      {at && (
+        <div className="sw-tip" style={{ left: x(at.bytes) }} data-left={x(at.bytes) > wide / 2 || undefined}>
+          <strong>
+            {bytesOf(at.bytes)}
+            {at.side ? ` · ${at.side}×${at.side}` : ""}
+          </strong>
+          <span>
+            {chosen.name}: {nsOf(at.ns.best)} <span className="dp-quiet">to {nsOf(at.ns.worst)}</span>
+          </span>
+          {versions
+            .filter((v) => v !== chosen)
+            .map((v) => {
+              const same = v.points.find((p) => p.bytes === at.bytes);
+              return same ? (
+                <span key={v.name}>
+                  {v.name}: {nsOf(same.ns.best)}
+                </span>
+              ) : null;
+            })}
+          {at.copy_ns && <span>plain copy: {nsOf(at.copy_ns.best)}</span>}
+        </div>
+      )}
+      <p className="sw-legend">
+        <span className="sw-key sw-key-line" />
+        {chosen.name}
+        {versions
+          .filter((v) => v !== chosen)
+          .map((v) => (
+            <span key={v.name}>
+              <span className="sw-key sw-key-other" />
+              {v.name}
+            </span>
+          ))}
+        {copied.length > 1 && (
+          <span>
+            <span className="sw-key sw-key-copy" />
+            plain copy
+          </span>
+        )}
+        <span className="dp-quiet">best of {chosen.runs ?? "the"} runs; the band reaches to the worst</span>
+      </p>
+    </div>
+  );
+}
+
+/** Run the size sweep on one of the project's kernels, on this machine. */
+function Run({ repo, known, onDone }: { repo: string; known: Sweep[]; onDone: () => void }) {
+  const { data, call } = useStore();
+  const base = repoPath(data[repo], "/datapaths");
+  const [kernels, setKernels] = useState<string[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [file, setFile] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!base) return;
+    void call<{ kernels: string[] }>(repo, "GET", `${base}/kernels`)
+      .then((r) => setKernels(r.kernels))
+      .catch(() => setKernels([]));
+  }, [call, repo, base]);
+  if (!kernels?.length || !base) return null;
+  const chosen = file || kernels[0];
+  // What it came from: the last version swept of a kernel in the same file's folder.
+  const before = known[known.length - 1]?.name ?? "";
+  const start = async () => {
+    setBusy(true);
+    try {
+      const version = name.trim() || (known.length ? `version ${known.length + 1}` : "baseline");
+      const kept = await call<{ file: string }>(repo, "POST", `${base}/sweep`, { file: chosen, name: version, from: known.length ? before : "" });
+      toast.success(`Swept: ${kept.file}`);
+      setOpen(false);
+      setName("");
+      onDone();
+    } catch (e) {
+      toast.error(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open)
+    return (
+      <button type="button" className="dp-add" onClick={() => setOpen(true)}>
+        <Play aria-hidden="true" />
+        Sweep a kernel
+      </button>
+    );
+  return (
+    <form
+      className="sw-run"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void start();
+      }}
+    >
+      <select aria-label="Kernel" value={chosen} onChange={(e) => setFile(e.target.value)} disabled={busy}>
+        {kernels.map((k) => (
+          <option key={k}>{k}</option>
+        ))}
+      </select>
+      <input aria-label="What to call this version" placeholder={known.length ? "Name this version" : "baseline"} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
+      <button type="submit" className="dp-ask" disabled={busy}>
+        {busy ? "Sweeping, about a minute…" : "Run on this Mac"}
+      </button>
+    </form>
+  );
+}
+
+/**
+ * The size sweep of each kernel: the one lens that needs nothing from the
+ * chip's maker. What is drawn was measured on a machine; the sentences under
+ * it say what the times show and no more.
+ */
+export function SweepView({ repo, sweeps, onRan }: { repo: string; sweeps: SweptKernel[]; onRan: () => void }) {
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const every = sweeps.flatMap((k) => k.chips.flatMap((c) => c.versions));
+  return (
+    <section className="sw" aria-label="Size sweeps">
+      <header className="sw-head">
+        <div>
+          <h2>Over sizes</h2>
+          <p className="dp-quiet">The same kernel on little data and on much: where the chip starts to hold it up, measured rather than read from the code.</p>
+        </div>
+        <Run repo={repo} known={every} onDone={onRan} />
+      </header>
+      {sweeps.map((k) =>
+        k.chips.map((c) => {
+          const key = `${k.kernel}\0${c.chip}`;
+          const chosen = c.versions.find((v) => v.name === picked[key]) ?? c.versions[c.versions.length - 1];
+          const facts = Object.entries(chosen.environment);
+          return (
+            <article key={key} className="sw-one" data-sweep={k.kernel}>
+              <h3>
+                {k.kernel}
+                <span className="dp-quiet">
+                  on {c.chip}
+                  {chosen.file ? ` · ${chosen.file}` : ""}
+                </span>
+              </h3>
+              <Chart versions={c.versions} chosen={chosen} />
+              <ul className="sw-says">
+                {sweepSays(chosen).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              {c.versions.length > 1 && (
+                <ol className="sw-versions">
+                  {c.versions.map((v) => (
+                    <li key={v.name}>
+                      <button type="button" className={cn("sw-version", v === chosen && "is-on")} aria-pressed={v === chosen} onClick={() => setPicked((was) => ({ ...was, [key]: v.name }))}>
+                        <span className="sw-version-name">{v.name}</span>
+                        {v.branch && <span className="dp-quiet">on {v.branch}</span>}
+                        <span className={cn("sw-version-says", v.against.against && (v.against.small ?? v.against.all)?.same && (v.against.large ?? v.against.all)?.same && "is-same")}>
+                          {sweepAgainst(v) || "Where it started"}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              <p className="sw-facts dp-quiet">
+                {[chosen.measured && `Measured ${chosen.measured}`, ...facts.map(([k2, v]) => `${k2} ${v}`)].filter(Boolean).join(" · ")}
+                {chosen.source && (
+                  <>
+                    {" · "}
+                    <span className="mono">{chosen.source}</span>
+                  </>
+                )}
+              </p>
+            </article>
+          );
+        }),
+      )}
+    </section>
+  );
+}

@@ -10,8 +10,10 @@ from LSP edits.
 
 - **Node / edge types are centralized in [`codenib/types.py`](../types.py).**
   Vertices: `directory`, `file`, `symbol`, `class`, `function`, `method`,
-  `field`. Edges: `contain`, `reference`. Use the `NODE_TYPE_*` / `EDGE_TYPE_*`
-  constants and `is_symbol_node()` — never hard-code the string literals.
+  `field`. Edges: `contain`, `reference`, and, from some decoders, `import` and
+  `type-use`; a dependency walk takes all three (`DEPENDENCY_EDGE_TYPES`). Use
+  the `NODE_TYPE_*` / `EDGE_TYPE_*` constants and `is_symbol_node()` — never
+  hard-code the string literals.
 - **Persisted-graph schema is versioned.** `_SCHEMA_VERSION` in `code_graph.py`
   guards the pickle: `load_graph()` raises if an on-disk `schema_version`
   mismatches, so stale caches fail loudly instead of drifting. **Bump
@@ -57,8 +59,13 @@ from LSP edits.
   language whose build failed is built again first (`_still_failing`), as a
   fresh build would, and a success means a full rebuild. It
   takes the changed files from the source inventory (never from Git), and
-  must publish the graph and its position index (a merged graph has none) as
-  one generation with full receipts. The default stands on measurements: before
+  must publish the graph and its position index as one generation with full
+  receipts. A merged graph has a position index too (since #1273), and its
+  rebuilt part must use the project name the full build gave it
+  (`<repo>-<language>`), or every symbol it records is a new one. The
+  integration tests in `test/compiler/test_builder_patch_compile.py` compare a
+  patched graph with a fresh build; they run only after merge, so run them
+  (`-m integration`) before changing the patch. The default stands on measurements: before
   changing the patch, rerun `scripts/profiling/check_patch_exactness.py
   --patch builder` on a chain of real commits and check that both the graph
   and the position index come out equal (a commit the compiler rebuilds for,

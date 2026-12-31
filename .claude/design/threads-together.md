@@ -1,5 +1,7 @@
 # Threads that work together
 
+> **Status, 2026-12-31:** On main since #1271.
+
 Status: built 2026-12-23, on the desktop branch. Code, all in
 `codenib/annotations/`: `letters.py` (messages), `runner.py`
 (`settle_with_parent`, `settled`), `travel.py` (machines), `workspace.py` and

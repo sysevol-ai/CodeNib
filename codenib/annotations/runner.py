@@ -1891,6 +1891,10 @@ def run_task(
         subagents=[],
     )
     run_dir = tasks.run_dir(task.id)
+    if not shared:
+        from . import titles
+
+        titles.name_later(repo, task.id, state)
     edit = task.kind == "change"
     # A local change keeps its worktree, branch and agent session for review,
     # follow-ups and the person's own look; a hosted one only its diff.
