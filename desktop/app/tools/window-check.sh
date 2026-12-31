@@ -1719,7 +1719,12 @@ one["path"][4]["at"] = [{"file": "kernels/blur.metal", "line": 16, "end": 17, "w
 (root.parent / "blur/measurements/wrong.json").write_text('{"schema": "codenib.datapath/1", "kernel": "blur 3x3", "chip": "Apple M3 Max", "path": [{"name": "L2", "used": 81}]}')
 PY
 KERNELS_LOG="$WORK/kernels.log"
-"${SERVE[@]}" "$KERNELS" --no-open --port 0 --api-port 0 --preset fast >"$KERNELS_LOG" 2>&1 &
+# No sweep runs in a check. Off a Mac CodeNib refuses one by itself. On a Mac it
+# would take the GPU for a minute, so its `swift` is one that refuses.
+mkdir -p "$WORK/no-gpu"
+printf '#!/bin/sh\necho "this Mac has no Metal device" >&2\nexit 2\n' >"$WORK/no-gpu/swift"
+chmod +x "$WORK/no-gpu/swift"
+"${SERVE[@]/#PATH=/PATH=$WORK/no-gpu:}" "$KERNELS" --no-open --port 0 --api-port 0 --preset fast >"$KERNELS_LOG" 2>&1 &
 PIDS+=($!)
 disown
 for _ in $(seq 1 180); do
@@ -1772,10 +1777,11 @@ print(json.dumps([
      "expect": "/plain copy: 0\\.\\d+ ns/.test(document.querySelector('.sw-tip').textContent)"},
     {"name": "18d4-other", "click": ".sw-version >> nth=0", "wait": ".sw-version.is-on >> text=baseline", "settle": 300,
      "expect": "/Where it started/.test(document.querySelector('.sw-version.is-on').textContent)"},
-    # Off a Mac the sweep says why it cannot run, and nothing is kept.
+    # A sweep that cannot run says why, and nothing is kept.
     {"name": "18d5-run", "click": "text=Sweep a kernel", "wait": ".sw-run select", "settle": 200,
      "expect": "[...document.querySelectorAll('.sw-run option')].map((o) => o.textContent).join() === 'kernels/blur-one-read.metal,kernels/blur.metal'"},
-    {"name": "18d6-refused", "click": "text=Run on this Mac", "wait": "[data-sonner-toast] >> text=on a Mac only", "timeout": 20000, "settle": 300, "allowErrors": True},
+    {"name": "18d6-refused", "click": "text=Run on this Mac", "wait": "[data-sonner-toast] >> text=/on a Mac only|this Mac has no Metal device/", "timeout": 20000, "settle": 300, "allowErrors": True,
+     "expect": "document.querySelectorAll('.sw-version').length === 2"},
     {"name": "18e-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
     {"name": "18e1-palette", "type": "data path", "wait": "[cmdk-item] >> text=Data path", "settle": 200},
     {"name": "18f-back", "press": "Enter", "wait": ".dp-path", "settle": 400},
