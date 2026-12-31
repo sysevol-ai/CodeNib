@@ -1666,7 +1666,7 @@ print(json.dumps([
 ]))
 PY
 # A fast, real-service pass for chart iterations. The default still
-# exercises the whole shell before the two data path scenarios.
+# exercises the whole shell before the kernel scenarios.
 if [[ "${ADE_ONLY:-0}" != 1 ]]; then
 REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"id\":\"github.com/example/shop\",\"clones\":[\"build-box:/srv/shop\"],\"port\":$API,\"session\":\"$KEY\"}]"
 (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS_FILE="$WORK/steps.json" \

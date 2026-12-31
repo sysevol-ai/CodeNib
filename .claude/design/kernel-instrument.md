@@ -1,8 +1,9 @@
 # The kernel instrument
 
 > **Status, 2026-12-31:** three directions of the user's from one day, and the
-> first cut that follows them, on branch `claude/sharp-noether-mdxik0`. The
-> later stages and the removals under **Open** wait for the user's word.
+> first cut that follows them. The user chose to merge that cut before the
+> later stages. Those stages and the removals under **Open** wait for the
+> user's word.
 
 The instrument is how CodeNib shows kernel work: what was measured of a kernel,
 which version is faster and why. This note says where it lives in the window,
@@ -25,6 +26,10 @@ where its readings may come from, and which questions it has to answer.
 - **Start from the tuning engineer's day.** "我觉得我们还需要重点思考性能调优工程师
   的日常，计算图是怎么流动的？warp specilaztion怎么体现？是否到达sol了？各种
   寄存器压力瓶颈在哪？我们需要的不仅是profiler和ade的结合，更是一种超越".
+- **Cut now, then merge.** Told that this cut takes the size sweep out of the
+  window until a thread can run one, and that public pages said the screen was
+  in the app, the user answered: "我们codenib ADE现在应该立刻切离独立的system ade
+  界面，然后merge". The app is the ADE; the board is not a screen of it.
 
 Do not bring back a screen that draws measurement files, an import of them, or
 a list of them on a project's first page.
@@ -160,8 +165,10 @@ machine it runs on can.
    asked through the same channel by a thread that runs there.
 4. **Roles of warps**, on a kernel that has them.
 
-This cut alone takes the size sweep out of the window; it is not to merge
-before stage 2.
+This cut alone takes the size sweep out of the window. It was merged before
+stage 2 at the user's word (above). Until stage 2, a sweep is run from a
+terminal with `python -m codenib.lens.sweep`, and the window does not draw its
+file.
 
 ## Open
 
@@ -172,14 +179,17 @@ before stage 2.
 - Whether the parts that no thread can feed are deleted: the import of a
   measurement file, `told()` and its routes, and the recorded runs under
   `desktop/examples/`.
-- The public pages that say the screen is in the app. Each is untrue of a
-  build of this cut, so they are decided before it merges:
-  - `README.md`: the caption of its first figure ("The System ADE from the
-    app") and the point "Counted size by size" under *Make a kernel faster*.
-  - `desktop/README.md` § Data path, which opens the screen from ⌘K.
-  - `CHANGELOG.md`: the unreleased entry on the board's *even* and *unclear*.
-  - codenib.ai: the figure below its hero, `/system-ade/`, and the answer that
-    the System ADE "comes with the next release".
+- The public pages said the screen was in the app, and were changed with the
+  cut. The README's first caption and codenib.ai's call the board what it is:
+  recorded runs of one example, drawn on codenib.ai. The README and
+  codenib.ai give the rule a thread counts a gain by (`tune/judge.py`), and
+  name the board's own rule only beside the board. `desktop/README.md` has no
+  section on the screen, and the changelog's unreleased entry on it is gone:
+  the screen was in no release. Do not write on a public page that the board
+  is in the app.
+- codenib.ai and the README still lead with that board, under the name System
+  ADE. Whether their first figure is filmed again from a thread, and whether
+  the name stays for the board, is not decided.
 - #1321, merged on 2026-12-31, added to the removed screen (a bar for every
   size, *even* and *unclear*, colours in the changed code) and to the thread's
   chart. The first is in the parts that are mounted nowhere; only the second

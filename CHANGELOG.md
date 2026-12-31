@@ -35,12 +35,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   timed, the best time so far, the least the kernel could take, and how much of
   the time waits for memory. See
   [Make a kernel faster](desktop/README.md#make-a-kernel-faster).
-- The System ADE tells *even* from *unclear*, which were one word before: the
-  first was measured to be the same, the second needs another run. Each
-  version on its left has a small bar for every size, a size pointed at in one
-  chart is marked in all of them, and the changed code has its colours. CUDA,
-  Metal and OpenCL words such as `__shared__` and `threadgroup` are coloured
-  everywhere in the app.
+- CUDA, Metal and OpenCL words such as `__shared__` and `threadgroup` are
+  coloured everywhere in the Mac app.
 - Threads in the Mac app can be renamed: right-click one in the sidebar, or
   *Go > Rename Task…*. An empty name goes back to the words it began with.
 - Claude Code can run a workflow in a thread of the Mac app: a script of its own
