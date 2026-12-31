@@ -258,6 +258,10 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- The Wiki no longer answers "Internal Server Error" while CodeNib updates the
+  index of a project whose files changed right after it was opened. It asks the
+  window to try again until the new index is there. An index whose files do not
+  match its manifest, with no update running, still fails.
 - Bold words that end in Chinese, Japanese or Korean punctuation, such as
   `**完成。**接着`, show as bold in the Mac app and the web Wiki. The asterisks
   showed instead.

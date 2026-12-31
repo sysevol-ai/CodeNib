@@ -444,6 +444,13 @@ ones for the README.
   (`codenib/_module_command.py`), so a project's `random.py` or `json.py`
   cannot stand in for the standard library (#1271). Git is never started in
   the home folder or above it (#1277).
+- An index update rewrites the BM25 files in place first and saves the manifest
+  last, seconds or minutes later, and holds `compiler_cache_lock` throughout. A
+  reader whose manifest does not match the files must ask under that lock
+  whether a later index explains it (`_index_was_replaced` in
+  `codenib/web/repo_registry.py`) before it reports damage. Refreshing alone
+  does not tell: until the update ends it reads the earlier manifest again.
+  Never skip the fingerprint check to get past the mismatch.
 - ContextBench source-overlap diagnostics must use the pinned official
   `Gold.line_spans_init()` normalization (available as `gold_line_spans` in
   evaluator reports), not raw annotation path strings. Container-prefixed
