@@ -64,7 +64,8 @@ The person watches each step in the app, and picks the version to keep.
    Checks the answer on new data, then takes turns with the code before and
    with the best version so far. It says what the change saves, whether it
    beats the best, whether it is slower at another size, and what it moved.
-   Let that choose the next idea. The person may keep a version as soon as it was measured, which ends your turn.
+   Let that choose the next idea. The person may keep a version as soon as it
+   was measured, which ends your turn.
    {me} use N   puts version N back in the worktree; 0 is the code before.
 
 4. A first gain is seldom the last: look at the lines that lead now, and go on

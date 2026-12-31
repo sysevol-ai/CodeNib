@@ -457,7 +457,7 @@ def test_a_faster_version_that_is_slower_at_another_size_is_said_to_be(project, 
     said = tune.attempt(project, "Fewer additions")
     assert "Version 1 is faster" in said
     assert "At n 50,000 it is slower than the code before" in said
-    assert "not slower at n 100,000" in said
+    assert "No loss could be told from chance at n 100,000" in said
     on = tune.trials["versions"][0]["on"]["cpu"]
     small, large = on["at"]
     assert (small["verdict"], large["verdict"]) == ("slower", "same")

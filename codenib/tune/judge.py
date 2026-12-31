@@ -12,8 +12,9 @@ version so far takes part in every turn, so that two good versions are told
 apart by runs side by side and not by their numbers.
 
 What is quick at one size may be slow at another, so a faster version also
-takes turns at some of the other sizes. That it is slower there takes the same
-proof as that it is faster here.
+takes turns at some of the other sizes, twelve at most. That it is slower there
+takes the same proof as that it is faster here, so a small loss can go unseen:
+no loss found is not the same as none.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ START_TIMEOUT = 120.0
 #: Bytes of data up to which other sizes are checked at the same time.
 SIDE_BY_SIDE = 128 << 20
 #: At another size, a version that was the quicker in two of the first three
-#: turns is not slower there.
+#: turns is not run further there.
 GLANCE, GLANCE_WON = 3, 2
 
 #: Told of each turn: how many were taken, of how many, and the share saved.
@@ -308,12 +309,12 @@ def _elsewhere(launch: Launch, root: Path, before: Path, after: Path) -> str:
 def at_size(
     launch: Launch, root: Path, before: Path, after: Path, sizes: Mapping[str, int]
 ) -> Verdict:
-    """Whether ``after`` is ``slower`` at these sizes, or ``same``: that it is
-    not. It says nothing of a gain there, which would take more turns."""
+    """Whether ``after`` is ``slower`` at these sizes, or ``same``: that no loss
+    was told from chance. Of a gain there it says nothing."""
 
     pairs: List[Tuple[float, float]] = []
     told = ""
-    while len(pairs) < ALL and not told:
+    while len(pairs) < ENOUGH and not told:
         try:
             took, bad = _turn(launch, root, [before, after], sizes)
         except Stopped:

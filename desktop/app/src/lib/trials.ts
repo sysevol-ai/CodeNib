@@ -34,7 +34,7 @@ export interface Chip {
 }
 
 /** A faster version at another size: `slower` than the code before, or `same`,
- *  which says only that it is not. */
+ *  where no loss was told from chance. */
 export interface There {
   at: string;
   verdict: "slower" | "same";
@@ -114,7 +114,7 @@ export function atOtherSizes(chip: Chip, r: Result): string[] {
   const left = chip.also.map((a) => a.at).filter((at) => !known.some((t) => t.at === at));
   return [
     ...slowerAt(r).map((t) => `At ${t.at} it takes ${percent(t.saved)} more time than the code before, and was quicker in ${t.won[0]} of ${t.won[1]} turns.`),
-    fine.length ? `It is not slower at ${fine.join(" or ")}.` : "",
+    fine.length ? `No loss could be told from chance at ${fine.join(" or ")}.` : "",
     r.timing ? `It is being timed at ${r.timing} now.` : left.length ? `It was not timed at ${left.join(" or ")}.` : "",
   ];
 }

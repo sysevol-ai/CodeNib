@@ -160,7 +160,7 @@ class Tune:
             "input": asked.input_words(),
             "also": [
                 {"at": asked.apart(sizes), "sizes": sizes}
-                for sizes, ms in zip(asked.also, took[1:])
+                for sizes, ms in zip(asked.also, took[1:], strict=True)
                 if sizes != asked.sizes and ms >= WORTH_TIMING * took[0]
             ][:OTHERS],
         }
@@ -312,7 +312,7 @@ class Tune:
         before = self.folder / "v0" / "build" / "kernel.so"
         found, done = [], {one["at"] for one in known}
         left = [o for o in trials["chips"][0].get("also") or () if o["at"] not in done]
-        for other, after in zip(left, [*left[1:], {"at": ""}]):
+        for i, other in enumerate(left):
             self._set(version, asked.chip, timing=other["at"])
             verdict = judge.at_size(asked, root, before, library, other["sizes"])
             found.append((other["at"], verdict))
@@ -327,7 +327,8 @@ class Tune:
                     "won": [verdict.won, verdict.turns],
                 }
             )
-            self._set(version, asked.chip, at=known, timing=after["at"])
+            after = left[i + 1]["at"] if left[i + 1 :] else ""
+            self._set(version, asked.chip, at=known, timing=after)
         return found
 
     def _moved(self, asked: launch.Launch, now: lens.Sight, folder: Path) -> str:
@@ -576,7 +577,8 @@ def _there_words(there: List[Tuple[str, judge.Verdict]]) -> List[str]:
         if v.state == "slower"
     ]
     fine = [at for at, v in there if v.state != "slower"]
-    return out + ([f"It is not slower at {' or '.join(fine)}."] if fine else [])
+    none = f"No loss could be told from chance at {' or '.join(fine)}."
+    return out + ([none] if fine else [])
 
 
 def diffs(before: Path, after: Path) -> List[Dict[str, str]]:
