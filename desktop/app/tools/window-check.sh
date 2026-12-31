@@ -1769,6 +1769,12 @@ print(json.dumps([
                " && /the middle of \\d+ sizes/.test(document.querySelector('.sw-readings').textContent)"
                " && /the speed of one read here/.test(document.querySelector('.sw-readings').textContent)"
                " && !!document.querySelector('.sw-picked')"},
+    # The keys read it too: an arrow moves the mark, with Shift it picks.
+    {"name": "18d6a-keys", "run": "document.querySelector('.sw-chart').focus(); window.__at = document.querySelector('.sw-tip strong')?.textContent", "press": "ArrowRight", "wait": ".sw-read-words", "settle": 150,
+     "expect": "document.querySelector('.sw-tip strong').textContent !== window.__at"},
+    {"name": "18d6b-keys-pick", "press": "Shift+ArrowRight", "settle": 100},
+    {"name": "18d6c-keys-more", "press": "Shift+ArrowRight", "settle": 200,
+     "expect": "document.querySelectorAll('.sw-table tbody tr').length === 3"},
     {"name": "18d7-whole", "click": "text=Whole sweep", "wait": ".sw-says", "settle": 200,
      "expect": "!document.querySelector('.sw-range') && !document.querySelector('.sw-picked')"},
     # A sweep is drawn as it is measured: each size as it comes, the rest ahead.

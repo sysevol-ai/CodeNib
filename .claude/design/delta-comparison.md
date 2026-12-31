@@ -824,3 +824,31 @@ stands. Reading an Instruments trace would need Xcode installed first.
 - **Checked** with a stand-in that says a recorded sweep point by point
   (`tools/stub-sweep.py`, through `CODENIB_SWEEP_PROGRAM`), in Chromium. The
   Metal program's own telling of points has not been run on a Mac yet.
+
+### Direction chosen: a precise instrument (2026-12-30)
+
+The person chose, of four looks, "精密仪器": near-black, hairlines, large mono
+readings, dense, short motion, nothing against `DESIGN.md`. Each round on the
+Data path screen is scored by me against one sheet and sent with a screenshot;
+the person has the last word.
+
+| Of 100 | Before | Round 1 |
+|---|---|---|
+| What was measured comes first (15) | 5 | 13 |
+| One thing leads the screen (15) | 8 | 12 |
+| Density and alignment (15) | 9 | 11 |
+| Reads like an instrument: axes, units, readouts (15) | 9 | 12 |
+| Hover, range, live, keys (15) | 10 | 13 |
+| Type and colour kept to the rules (10) | 8 | 8 |
+| Motion only on change (5) | 4 | 4 |
+| Says what is not known (10) | 8 | 9 |
+| **Sum** | **61** | **82** |
+
+Round 1: the measured sweep stands above the hand-written path; its readings
+are a row above the plot; the plot is taller, with a line at each size, a mark
+at each point measured and a crosshair read off both axes; arrows move the
+mark and Shift+arrow picks a range.
+
+Left: the versions under the plot are sentences and not a table; the path
+section still shows hand-written numbers as large as measured ones; nothing
+was seen in WebKit or on the Mac.
