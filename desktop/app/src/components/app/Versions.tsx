@@ -54,8 +54,8 @@ function said(trials: Trials, chip: Chip, id: string): string[] {
         : share > 0.5
           ? `It waits for memory ${percent(share)} of the time.`
           : share > 0.05
-            ? `It computes most of the time, and waits for memory ${percent(share)} of it.`
-            : "It computes all of the time: its data is there when it needs it.",
+            ? `It waits for memory ${percent(share)} of the time, and computes or reads what is close by for the rest.`
+            : "It does not wait for memory: with its data close by it takes as long.",
       chip.limit ? `Moving its data alone takes ${ms(chip.limit.ms)}.` : "",
     ];
   }
@@ -122,6 +122,7 @@ export function Versions({
   const most = Math.max(before ?? 1, ...trials.versions.map((v) => took(v.on[chip.id]) ?? 0));
   const x = (n: number) => Math.min(100, (n / most) * 100);
   const seen: Seen | undefined = id === BEFORE ? trials.before?.[chip.id] : trials.versions.find((v) => v.id === id)?.on[chip.id];
+  const probes = (trials.probes ?? []).filter((p) => p.of === id);
   const keep = (version: string) => {
     if (!onKeep || keeping) return;
     setKeeping(version);
@@ -211,6 +212,25 @@ export function Versions({
           </button>
         )}
       </p>
+      {!!probes.length && (
+        <ol className="vs-held" aria-label="Experiments">
+          {probes.map((p, i) => (
+            <li key={i}>
+              <span className="vs-line is-probe" title={`${p.title}: an experiment, whose answer need not be right`}>
+                {p.share === undefined ? <StatusMark status="working" /> : <span className="vs-share">{percent(p.share)}</span>}
+                <span className="vs-part">
+                  <i style={{ flexGrow: Math.min(1, p.share ?? 0) }} />
+                  <i className="is-rest" style={{ flexGrow: 1 - Math.min(1, p.share ?? 0) }} />
+                </span>
+                <span className="vs-probe">
+                  {p.title}
+                  {p.ms !== undefined && <span className="vs-n">{ms(p.ms)}</span>}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
       {!!seen?.lines?.length && (
         <ol className="vs-held" aria-label="The lines the time goes to">
           {seen.lines.slice(0, 5).map((h, _, all) => (

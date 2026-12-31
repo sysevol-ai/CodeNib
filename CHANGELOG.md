@@ -23,7 +23,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   change with each review comment under its line, and what was said. The file
   needs no account, runs no script and loads nothing.
 - Make a kernel faster in a thread (C, C++, CUDA or Metal). CodeNib measures why
-  it is slow, on which lines, and how little it could take; then each version
+  it is slow, on which lines, and how little it could take; what it still takes
+  with a part of it left out, as an experiment of the agent's; then each version
   the agent tries, against the code before and with its answer checked. Point at
   a line to say what to try there, and keep the version you want, also while the
   agent is still at work. A faster version is timed at other sizes too, and says

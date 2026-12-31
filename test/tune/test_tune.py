@@ -536,6 +536,50 @@ def test_a_version_whose_measuring_is_stopped_is_not_called_wrong(
     assert (on["state"], on["note"]) == ("none", "Stopped") and "saved" not in on
 
 
+@needs_compiler
+def test_an_experiment_is_timed_whatever_it_answers_and_leaves_no_trace(project, tune):
+    kernel = project / "src" / "scale.c"
+    tune.start(project, LAUNCH)
+    assert "leave something out" in tune.probe(project, "Nothing left out")
+    kernel.write_text(KERNEL.replace("k < TIMES", "k < 1"))
+    said = tune.probe(project, "One addition of 48")
+    assert "of the time of the code before" in said
+    assert kernel.read_text() == KERNEL
+    [found] = tune.trials["probes"]
+    assert (found["title"], found["of"]) == ("One addition of 48", "0")
+    assert found["share"] < 0.6 and found["ms"] < tune.trials["chips"][0]["before"]
+    # It is no version, and it answered wrong without a word.
+    assert tune.trials["versions"] == [] and tune.trials["now"] == "0"
+
+    kernel.write_text(QUICK)
+    tune.attempt(project, "Fewer additions")
+    kernel.write_text(QUICK.replace("k < TIMES", "k < 1"))
+    assert "of the time of version 1" in tune.probe(project, "One again")
+    assert kernel.read_text() == QUICK
+    assert [p["of"] for p in tune.trials["probes"]] == ["0", "1"]
+
+
+@needs_compiler
+@pytest.mark.parametrize("ends", ["crash", "stopped"])
+def test_an_experiment_that_does_not_end_puts_the_kernel_back(
+    project, tune, monkeypatch, ends
+):
+    kernel = project / "src" / "scale.c"
+    tune.start(project, LAUNCH)
+    left = "k < 1" if ends == "stopped" else "k < (*(volatile int *)0)"
+    kernel.write_text(KERNEL.replace("k < TIMES", left))
+
+    def run():
+        if ends == "stopped":
+            build.STOPPED.set(lambda: bool(tune.trials.get("probes")))
+        tune.probe(project, "It does not end well")
+
+    with pytest.raises(loop.TuneError, match="It did not run"):
+        contextvars.copy_context().run(run)
+    assert kernel.read_text() == KERNEL
+    assert tune.trials["probes"] == []
+
+
 def test_infinity_is_near_to_nothing_but_itself(project, tmp_path):
     asked, inf = launch.read(LAUNCH, project), np.inf
 
@@ -819,7 +863,7 @@ def test_a_file_of_other_numbers_is_converted_or_refused(tmp_path):
 @needs_compiler
 def test_a_kernel_that_calls_nothing_has_its_lines(project, tune):
     said = tune.start(project, LAUNCH)
-    (line, *_) = tune.trials["before"]["cpu"]["lines"]
+    line, *_ = tune.trials["before"]["cpu"]["lines"]
     assert line["path"] == "src/scale.c" and line["share"] > 0.3, said
 
 
