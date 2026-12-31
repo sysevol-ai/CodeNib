@@ -5,3 +5,37 @@ app, and run `python3 desktop/app/tools/design-check.py` before you commit.
 [`README.md`](README.md) says how the app is built and checked. What Delta does
 and where the app stands beside it is in
 [`.claude/design/delta-comparison.md`](../.claude/design/delta-comparison.md).
+
+## Before pushing
+
+The Desktop workflow runs these on macOS only, for any change under
+`desktop/`, `codenib/` or `web/`. Its macOS jobs are often cancelled after
+15 minutes with "The job was not acquired by Runner of type hosted": then the
+checks did not run, so run them yourself.
+
+- `npm run build` in `desktop/app` (`tsc -b`, then the Vite build)
+- `python3 desktop/app/tools/design-check.py`
+- `node --experimental-strip-types desktop/app/tools/<name>-check.mts` for
+  each of `comments`, `reads`, `inbox` and `markdown`. A `.mts` check imports
+  `.ts` files with their extension and must not import the store.
+- `cargo test --locked` in `desktop/src-tauri`.
+- `desktop/app/tools/window-check.sh` with the stub agent, in WebKit as well as
+  Chromium: the app's window is WebKit, and a Chromium-only pass is not the
+  app's engine.
+
+A new check goes into `.github/workflows/desktop.yml` in the same change, or
+nothing runs it: `inbox-check` crashed unnoticed from #1271 on.
+
+## macOS
+
+- `/var` is `/private/var`: compare resolved paths (#1205, #1283).
+- `cp -n` exits 1 when it skips a file that is there (#1280).
+- A login shell's profile puts the system folders first in `PATH` (#1292).
+- An ad hoc signed app that loads its own libraries needs
+  `disable-library-validation` (#1208).
+
+## Numbers two PRs both take
+
+`API_LEVEL` in `codenib/_api.py`, the CHANGELOG's latest entry and the end of
+`delta-comparison.md` are taken by whichever PR merges first. After rebasing
+on main, take the next number again and re-read where your entry goes.

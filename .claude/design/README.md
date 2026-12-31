@@ -1,0 +1,22 @@
+# Design notes
+
+What each note is for now. A note marked history explains why something was
+built or dropped; do not follow it as a plan. When a change ships, replaces or
+abandons what a note describes, update its status line in the same change.
+
+| Note | Status | About |
+|------|--------|-------|
+| [delta-comparison.md](delta-comparison.md) | current | The desktop app beside Zed's Delta: the comparison table and what is still to do |
+| [crew-orchestration.md](crew-orchestration.md) | current | Several agents on one goal (behind the `crew` experiment) |
+| [threads-together.md](threads-together.md) | current | Threads that message each other and move between machines |
+| [wiki-threads-overlay.md](wiki-threads-overlay.md) | current | GitHub threads on the code a Wiki page explains |
+| [deltadb-lessons.md](deltadb-lessons.md) | proposal | Turn fencing and other ideas from DeltaDB |
+| [desktop-repo-workbench.md](desktop-repo-workbench.md) | partly replaced | Checkouts, worktrees and SSH hosts in the Mac app |
+| [incremental-in-product-plan.md](incremental-in-product-plan.md) | shipped (#332) | Graph patching in the product |
+| [incremental-evidence-ui.md](incremental-evidence-ui.md) | shipped in part | Showing patch cost in the Wiki |
+| [graph-edge-labels-plan.md](graph-edge-labels-plan.md) | shipped, then left behind | Model-written labels on graph edges |
+| [graph-frontend-direction.md](graph-frontend-direction.md) | history | The Wiki's graph view, removed in #1038 |
+| [graph-viz-refactor-plan.md](graph-viz-refactor-plan.md) | abandoned | A Cytoscape refactor plan |
+| [agent-runtime.md](agent-runtime.md) | history | Pre-load versus skills: §0 is the verdict |
+| [preload-vs-skill-architecture.md](preload-vs-skill-architecture.md) | history | The architecture that experiment tested |
+| [preload-aware-harness.md](preload-aware-harness.md) | history | The adaptive pre-load runtime, now test-only |

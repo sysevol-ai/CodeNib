@@ -1,5 +1,7 @@
 # Graph-frontend direction & differentiation
 
+> **Status, 2026-12-31:** History. #1038 (2026-11-09) removed the graph view and Cytoscape from the Wiki, which now draws point maps instead. Kept for its reasoning, not as a plan.
+
 Design memo for the web demo's graph. Records the thesis and the concrete path.
 Operational run/loop instructions live in
 [`../guides/frontend-loop.md`](../guides/frontend-loop.md).

@@ -43,7 +43,7 @@ GitHub Actions has ten workflow files:
 
 | Event | Notes |
 |-------|-------|
-| `pull_request` to any branch (`"*"`) | `ci.yml` runs the hosted unit gate. Drafts defer it until ready for review unless labeled `full-ci`; concurrency cancels an older run for the same PR head ref. |
+| `pull_request` to a branch matching `"*"` | `ci.yml` runs the hosted unit gate. Drafts defer it until ready for review unless labeled `full-ci`; concurrency cancels an older run for the same PR head ref. `"*"` does not match `/`, so a PR stacked on a branch such as `feat/x` gets no CI until it is retargeted to `main`. |
 | `push` to `main` / `master` | `ci-full.yml` runs the trusted full workflow, subject to `paths-ignore` and serial-path classification. |
 | `schedule` — `cron: "0 7 * * *"` | 07:00 UTC daily. Forces a **full serial-chain run** so the `graph.pkl` cache and C++ parity never silently rot on light-only weeks. |
 | `workflow_dispatch` | Runs `ci-full.yml` with `skip_tests`, a `test_tier` choice (`light` / `full`, default `full`), and an optional `cold_parser_cache` bootstrap check. |
