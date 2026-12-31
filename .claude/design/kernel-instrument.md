@@ -88,6 +88,43 @@ an agent runs the profiler and pastes numbers. Four things go past that:
   verdict, so a refuted idea is not tried again, and the way down a kernel can
   be read afterwards.
 
+## The lens as its own layer (asked 2026-12-31, not decided)
+
+Shown the questions above, the user asked whether all of it has to be built in
+the app, or whether to build an agent-friendly lens (a profiler) that agents
+reach through a vision model or MCP, with the app as its prototype: "我们ADE作为
+原型，然后整体开一个agent friendly lens (profiler)?"
+
+Recommended in reply, and waiting for their word:
+
+- **One engine, one record, three faces.** What measures and what is kept
+  belong to the lens (`tune` today). An agent reaches it by a command and by
+  MCP tools with the same few verbs; a person reads the same record as panels
+  in a thread. The app holds no measuring logic of its own. The screen this
+  note removes was built the other way round, panels first and files under
+  them, and had no producer.
+- **Not a profiler.** Nsight, Instruments and perf collect counters and stay
+  ahead on every new chip. The lens runs experiments and keeps their verdicts;
+  a vendor's profiler and the compiler are sensors under an answer.
+- **No vision model in the path of a reading.** The lens has the numbers. A
+  picture of them read back by a model loses digits and where they came from.
+  Pictures are for the person.
+- **Few verbs carry the questions.** `start` gives the limits (data alone
+  today; compute alone to add) and the lines. `try` gives the paired verdict
+  and the sizes. `probe`, taught to leave out or run alone a named part, gives
+  the flow of a graph by stage and what a role of warps is worth. Registers and
+  shared memory come from the compiler's own report, and how many blocks fit
+  is arithmetic on the chip's limits: neither needs a profiler run.
+- **Pulled by one real kernel.** One kernel the team tunes on its H100, one
+  whole day of work through the lens, and only what that day needed gets
+  built. The four questions are the test: can the thread answer them from its
+  own record?
+
+Against it: a lens outside the app keeps "the agent cannot write a number" only
+if its own process holds the record; the CUDA parts cannot be checked without
+an NVIDIA machine; and timing a role of warps alone changes the kernel, so that
+reading will take several tries.
+
 ## Stages
 
 1. **Done in this cut.** The first page lists no measurement files, ⌘K has no
