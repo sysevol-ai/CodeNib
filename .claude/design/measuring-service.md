@@ -151,3 +151,6 @@ whose answer it did not check must not call it `timed`.
 - `desktop/app/tools/trials-check.mts` and steps `19-*` of `window-check.sh`,
   with `stub-measuring.py`: a service written by hand, with no MCP package,
   whose search goes on each time it is read, and one that has only begun.
+- The reader was run on `mcp` 2.0.0, 2.3.0 and 2.4.1, the range
+  `pyproject.toml` allows: the unit gate and the app's bundle install the
+  newest of it, not the one `uv.lock` pins.
