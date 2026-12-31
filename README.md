@@ -10,11 +10,11 @@ SPDX-License-Identifier: Apache-2.0
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/codenib_logo_dark.svg">
     <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/codenib_logo.svg" alt="CodeNib" width="440">
   </picture>
-  <h1>Agents write the code. You decide.</h1>
+  <h1>Make kernels faster. Prove it.</h1>
   <p>
-    CodeNib is a Mac app for the work you give Claude Code and Codex.<br>
-    Each task runs in its own git worktree and waits for your review.<br>
-    Later, select any line an agent wrote to see the request behind it.
+    CodeNib is a Mac app for systems code with Claude Code or Codex.<br>
+    The agent tries ideas; CodeNib runs every version itself, shows where the time goes,<br>
+    and counts a gain only when it holds. You keep the version you want.
   </p>
   <p>
     <a href="https://github.com/sysevol-ai/CodeNib/releases?q=%22CodeNib+for+macOS%22"><strong>Download for Mac</strong></a>
@@ -37,6 +37,65 @@ SPDX-License-Identifier: Apache-2.0
 </div>
 
 <p align="center">
+  <a href="https://codenib.ai/system-ade/">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/system-ade.png">
+      <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/system-ade.webp" alt="CodeNib's System ADE on an NVIDIA H100 PCIe, answering three questions in turn. Does padded.cu beat tiled.cu? Yes, at all 17 sizes, 2.96 times faster at 1536 squared. Does Persistent beat Fused? No, it never wins in Graph mode. Does swizzled.cu beat padded.cu? No, it never wins. A dot per size shows the speedup; open dots are too close to call." width="830">
+    </picture>
+  </a>
+</p>
+<p align="center"><sub>
+  The System ADE from the app, on the recorded runs of the
+  <a href="https://github.com/sysevol-ai/CodeNib/tree/main/desktop/examples/transpose">transpose example</a> on an NVIDIA H100
+  PCIe. <a href="https://codenib.ai/system-ade/">Open it</a> to pick a version,
+  a size or a counter.
+</sub></p>
+
+## Make a kernel faster
+
+In a project with C, C++, CUDA or Metal code, ask for a function to be made
+faster. The conversation ends in a sheet that fills as the agent works, and
+CodeNib, not the agent, does the measuring.
+
+- **Why it is slow.** Before anything changes, CodeNib runs the kernel and
+  shows how much of its time waits for memory, the lines that take it, and the
+  least it could take: moving its data once, with nothing computed.
+- **Every version on one scale.** The agent tries one idea at a time. A version
+  whose answer is off is marked wrong and not timed. A saving in green was a
+  real step past the best version so far; one in grey was not.
+- **A fair race.** The old and the new code take turns on data neither has
+  seen, and a gain counts only when it shows in nearly every turn. What counts
+  as the right answer is fixed before the first version.
+- **You keep the version.** **Keep** makes a version the change, after one more
+  measurement, even while the agent still works. **Go back** returns to the
+  code before.
+- **What else it touches.** A function in a shared header can be built into
+  several kernels. A finished change lists them, and the lines that read the
+  same far memory more than once, so you know what to measure before you merge.
+
+| Kernel | Needs |
+| --- | --- |
+| C, C++ | A compiler |
+| CUDA | `nvcc` and an NVIDIA GPU, an idle one chosen; from a Mac, on a machine you reach over SSH |
+| Metal | This Mac; macOS 26 or later for the time spent waiting for memory |
+
+### Compare versions across sizes
+
+**System ADE · Data path**, from ⌘K, puts two versions of a kernel, or two
+schedules of a pipeline, side by side over a sweep of sizes: a verdict, the
+speedup at each size, the part of the chip that held the kernel back, and the
+code that changed. A size counts only when every run of one version beats every
+run of the other and their medians are more than 3% apart. The
+[H100 example](https://github.com/sysevol-ai/CodeNib/tree/main/desktop/examples/transpose) opens without a GPU.
+[Find the kernels a change is built into](https://github.com/sysevol-ai/CodeNib/blob/main/docs/guides/kernels.md)
+
+## Every task in its own worktree
+
+Any task works this way, kernels or not. Give it to the agent you already use:
+CodeNib runs it on a branch of its own, lets you answer the agent when it asks,
+and keeps the change apart from your checkout until you have reviewed it.
+
+<p align="center">
   <a href="https://codenib.ai">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/app-replay.png">
@@ -50,12 +109,6 @@ SPDX-License-Identifier: Apache-2.0
   asks to make, and a change waiting for review.
 </sub></p>
 
-## The Mac app
-
-Give a task to the agent you already use. CodeNib runs it on a branch of its
-own, lets you answer the agent when it asks, and keeps the change apart from
-your checkout until you have reviewed it.
-
 - **One task, one worktree.** Each task is a conversation with Claude Code or
   Codex in a git worktree of its own, so several run at once and your checkout
   stays as it was.
@@ -64,9 +117,6 @@ your checkout until you have reviewed it.
 - **Every line keeps its reason.** In a file, press <kbd>⌘Y</kbd> on a line to
   see the request it was written for, where it is used, and the docs that
   describe it. A file's *History* lists the sessions and commits behind it.
-- **Split a goal.** For a goal whose parts do not depend on each other, *Crew*
-  runs the parts side by side, each in its own worktree, and ends with one
-  change to review.
 - **Your agents, your machines.** Hand a resting thread to the other agent and
   it goes on in the same files. Run a task on your Mac or on a host over SSH,
   where it keeps working while your Mac sleeps.
@@ -82,7 +132,7 @@ curl -fsSL https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/desktop/scr
 Or download the disk image from the newest
 [CodeNib for macOS release](https://github.com/sysevol-ai/CodeNib/releases?q=%22CodeNib+for+macOS%22).
 [The app's guide](https://github.com/sysevol-ai/CodeNib/blob/main/desktop/README.md)
-covers projects, hosts, tasks, Crew and the review.
+covers projects, hosts, tasks, kernels and the review.
 
 ## A Wiki for any repository
 
