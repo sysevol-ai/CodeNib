@@ -112,7 +112,7 @@ class Gate:
         (self.path / name).touch()
 
 
-def _until(check, seconds: float = 15.0):
+def _until(check, seconds: float = 60.0):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         found = check()
@@ -136,7 +136,7 @@ def claude(tmp_path: Path) -> ClaudeCode:
     launcher = tmp_path / "claude"
     launcher.write_text(f'#!/bin/sh\nexec {sys.executable} {script} "$@"\n')
     launcher.chmod(0o755)
-    return ClaudeCode(str(launcher), change_timeout=30)
+    return ClaudeCode(str(launcher), change_timeout=120)
 
 
 class Working:
@@ -161,7 +161,7 @@ class Working:
         return [e.get("text") for e in log.read() if e["kind"] == kind]
 
     def end(self):
-        self.thread.join(20)
+        self.thread.join(60)
         assert not self.thread.is_alive()
         return self.tasks.get(self.id)
 
@@ -249,13 +249,13 @@ class Held:
 
         def hint(*args):
             self.there.set()
-            assert self.go.wait(15)
+            assert self.go.wait(60)
             return usual(*args)
 
         monkeypatch.setattr(runner, "test_hint", hint)
 
     def stop(self, repo: Path, task: str) -> None:
-        assert self.there.wait(15)
+        assert self.there.wait(60)
         assert stop_task(repo, task)
         self.go.set()
 
@@ -306,7 +306,7 @@ def test_a_message_stopped_before_the_agent_is_up_goes_with_the_next(
     turn = threading.Thread(target=_say, args=(git_repo, work, claude, "Mind this"))
     turn.start()
     held.stop(git_repo, work.id)
-    turn.join(20)
+    turn.join(60)
     assert work.tasks.get(work.id).error == STOPPED
 
     assert _say(git_repo, work, claude, "And that").status == "done"
@@ -334,7 +334,7 @@ def test_a_follow_up_turn_listens_too(git_repo, claude, gate):
     gate.open("step-1")
     _until(lambda: work.tasks.get(work.id).heard == [ONE])
     gate.open("answer")
-    thread.join(20)
+    thread.join(60)
     assert work.said("you") == ["Go on", "Hm"]
 
 

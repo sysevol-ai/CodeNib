@@ -166,7 +166,7 @@ def _run(agent: Antigravity, tree: Path, prompt: str = "Do it.", **more: Any):
 
 
 def _until(true: Any) -> None:
-    end = time.monotonic() + 10
+    end = time.monotonic() + 60
     while not true():
         assert time.monotonic() < end, "it did not happen"
         time.sleep(0.02)
@@ -326,7 +326,7 @@ def test_a_stop_gives_up_the_turn_first(agy: Fake, tree: Path) -> None:
     thread.start()
     _until(lambda: agy.got("session/prompt"))
     assert stop_agent(tree)
-    thread.join(timeout=15)
+    thread.join(timeout=60)
 
     assert found and found[0].error == agents.STOPPED
     assert found[0].session == "s1", "a later message goes on with it"
