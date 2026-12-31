@@ -98,6 +98,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     launcher.write_text(f'#!/bin/sh\nexec {sys.executable} {script} "$@"\n')
     launcher.chmod(0o755)
     monkeypatch.setenv("CODENIB_CLAUDE_EXECUTABLE", str(launcher))
+    monkeypatch.setenv("CODENIB_CODEX_EXECUTABLE", "false")  # never the real one
     pages = [
         {
             "id": "math",
