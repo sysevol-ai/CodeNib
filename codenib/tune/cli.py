@@ -54,8 +54,15 @@ The person watches each step in the app, and picks the version to keep.
 
 2. {me} start FILE.json
    Measures the kernel as it is and says why it is slow: how much of the time
-   is computing, how much waiting for memory, on which lines, and the least
-   it could take. What counts as right is fixed from here on.
+   is waiting for memory, on which lines, and the least it could take. What
+   counts as right is fixed from here on.
+   {me} probe "Only its reads, nothing computed"
+   Times what is in the worktree now as an experiment, which may answer wrong,
+   and puts the kernel back. Do this before the first idea, unless waiting for
+   memory explains most of the time: leave the arithmetic out and keep the
+   reads (add up what is read, so that none is dropped). What is left is what
+   no better arithmetic can save. It is no least time: if most is left, the
+   ideas to try are other ways to read.
 
 3. Edit the kernel, one idea at a time and the plainest first: a verdict takes
    seconds, and says more than thinking it through. Then
@@ -147,6 +154,8 @@ def main(argv: list) -> int:
         return ask({"do": "start", "launch": launch, "inputs": script})
     if what == "try" and len(argv) in (2, 3):
         return ask({"do": "try", "title": argv[1], "why": argv[2] if argv[2:] else ""})
+    if what == "probe" and len(argv) == 2:
+        return ask({"do": "probe", "title": argv[1]})
     if what == "use" and len(argv) == 2:
         return ask({"do": "use", "version": argv[1]})
     if what == "list" and len(argv) == 1:

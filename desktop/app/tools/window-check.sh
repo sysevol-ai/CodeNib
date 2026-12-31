@@ -1599,7 +1599,9 @@ print(json.dumps([
     {"name": "18c-tried", "wait": '.vs-row[data-verdict="faster"] .status-mark', "timeout": 90000},
     {"name": "18d-rests", "wait": 'textarea[placeholder^="Write here"]', "timeout": 60000, "settle": 600,
      "expect": "((rows) => rows.length === 3 && rows[1].dataset.state === 'wrong' && !rows[1].querySelector('.vs-keep, .vs-bar') && rows[2].getAttribute('aria-current') === 'true' && /^−\\d+%$/.test(rows[2].querySelector('.vs-saved').textContent) && /No loss could be told from chance at n 200,000\\..*Its answer is right on new data at 3 sets of sizes/.test(document.querySelector('.vs-why').textContent) && !document.querySelector('.vs-there'))([...document.querySelectorAll('.vs-row')])"},
-    {"name": "18e-before", "click": ".vs-row:first-child .vs-pick", "wait": ".vs-held li", "settle": 200},
+    # An experiment stands with what it was made on, and is no version.
+    {"name": "18e-before", "click": ".vs-row:first-child .vs-pick", "wait": ".vs-held li", "settle": 200,
+     "expect": "((all) => all.length === 1 && /^\\d+(\\.\\d)?%One addition of the 48, to see what they take[\\d.]+ .s$/.test(all[0].textContent))([...document.querySelectorAll('.vs [aria-label=Experiments] li')])"},
     {"name": "18f-line", "click": ".vs-held li:first-child .icon-tool", "settle": 200, "type": "Unroll this one",
      "expect": "/fast.scale.c:\\d, \\d+% of the time/.test(document.body.textContent) && document.activeElement.value === 'Unroll this one'"},
     # Back to the code before, and to the fast one again, measured once more.

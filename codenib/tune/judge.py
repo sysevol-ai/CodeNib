@@ -51,6 +51,9 @@ SIDE_BY_SIDE = 128 << 20
 #: At another size, a version that was the quicker in two of the first three
 #: turns is not run further there.
 GLANCE, GLANCE_WON = 3, 2
+#: An experiment shows where the time goes and is kept by nobody, so a few
+#: turns do.
+PROBE_TURNS = 5
 
 #: Told of each turn: how many were taken, of how many, and the share saved.
 OnTurn = Callable[[int, int, float], None]
@@ -219,20 +222,27 @@ def unwritten(launch: Launch, answers: Path) -> str:
 
 
 def _turn(
-    launch: Launch, root: Path, libraries: Sequence[Path], sizes: Mapping[str, int]
+    launch: Launch,
+    root: Path,
+    libraries: Sequence[Path],
+    sizes: Mapping[str, int],
+    answers: bool = True,
 ) -> Tuple[List[float], str]:
     """All on the same new data: how long each took, and how the second is
-    wrong by the first."""
+    wrong by the first, where the answers are asked for."""
 
     seed = secrets.randbits(48)
     with tempfile.TemporaryDirectory(prefix="codenib-turn-") as folder:
         took = [0.0] * len(libraries)
         for i in random.sample(range(len(libraries)), len(libraries)):
-            more = {"out": f"{folder}/{i}.npz", "both": i == 0} if i < 2 else {}
+            kept = answers and i < 2
+            more = {"out": f"{folder}/{i}.npz", "both": i == 0} if kept else {}
             asked = order(
                 launch, root, libraries[i], sizes=dict(sizes), seed=seed, **more
             )
             took[i] = statistics.median(start(asked)["ms"])
+        if not answers:
+            return took, ""
         return took, differs(launch, Path(folder) / "0.npz", Path(folder) / "1.npz")
 
 
@@ -304,6 +314,20 @@ def _elsewhere(launch: Launch, root: Path, before: Path, after: Path) -> str:
     with ThreadPoolExecutor(4 if small else 1) as pool:
         runs = [pool.submit(copy_context().run, one, s) for s in launch.also]
         return next((bad for bad in (r.result() for r in runs) if bad), "")
+
+
+def side_by_side(
+    launch: Launch, root: Path, before: Path, after: Path
+) -> Tuple[float, float]:
+    """The share of the time of ``before`` that ``after`` takes, and its time
+    in ms, whatever it answers."""
+
+    pairs = [
+        _turn(launch, root, [before, after], launch.sizes, answers=False)[0]
+        for _ in range(PROBE_TURNS)
+    ]
+    share = statistics.median(b / a for a, b in pairs)
+    return share, statistics.median(b for _, b in pairs)
 
 
 def at_size(

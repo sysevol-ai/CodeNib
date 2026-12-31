@@ -801,6 +801,42 @@ window, and quicker than a terminal with a profiler. Delta has nothing for it.
   lost. A version may now lose three turns of eighteen. In a simulation with
   bursts of noise that finds a gain of 6% in 93 of 100 rounds instead of 74, and
   calls no gain a gain no more often than before (under 1 in 150).
+- **A harder kernel, and the terminal won (2026-12-31).** The force on 65,536
+  atoms from their neighbour lists, on an M6: 5.6 million reads out of order, and
+  16 sines and cosines for each. The same model and sentence, two runs each, one
+  at a time. In the window the agent's work was ended with a real click on *Keep*,
+  by a rule set before: on the best version, once a later one did not beat it. In
+  the terminal the agent went on until it was done. One program judged all four,
+  twice, and every answer was right.
+
+  | | In the window | In a terminal |
+  | --- | --- | --- |
+  | Until a version was in | 3 min 22 s, 3 min 47 s | 4 min 31 s, 12 min 51 s |
+  | Lost connections in that | none seen | 4, 6 |
+  | Really saved | 4%, 7% | 6%, 18% |
+
+  The window was quicker to a version and further from the best one. Part of that
+  is the rule: it stops at the first idea that brings nothing.
+- **Why it lost: the sheet pointed the wrong way.** It said 0% waiting for memory,
+  and the agent wrote "almost all of it is computing" and tuned the sines. Both
+  agents in the terminal timed the kernel without its arithmetic: over 90% of the
+  time was left. The one that found 18% read four neighbours at a time. Moving the
+  data close by does not make reads out of order cheap, so nothing went away in
+  our run and the sheet called that computing. And our `try` refused the
+  experiment that tells the two apart, because its answer is wrong. Now `probe`
+  times such a kernel beside the code before and puts the code back, the guide
+  asks for it before the first idea, and the sheet says "does not wait for
+  memory", not "computes all of the time".
+- **With `probe` the reason was right and the result was not (2026-12-31).** One
+  more run in the window, nothing clicked, to the agent's own end after 5 min
+  3 s. It ran the experiment first, said that 89% of the time is reading, and
+  tried another way to read, which brought nothing. It kept better arithmetic
+  and saved 5%. Then it took the time of the reads alone, 0.76 ms, for the least
+  the kernel could take, and stopped. It is not: the terminal's version reads
+  four neighbours at a time and takes 0.71 ms, where the plain reads alone took
+  0.82 ms beside it. Our words had said what is left "no better arithmetic can
+  save" and not that it is no floor. They do now. Not tried again since, so an
+  agent in the window has not found the 18%.
 - **Not shown.** That the window is the quicker way on a GPU. Nothing here was
-  timed against Nsight: on the server at hand its command-line tool
-  stops at a lock file that another user left. On a Mac the lines stay unknown.
+  timed against Nsight: on the server at hand another person's work holds the
+  only GPU. On a Mac the lines stay unknown.
