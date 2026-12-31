@@ -125,6 +125,21 @@ if its own process holds the record; the CUDA parts cannot be checked without
 an NVIDIA machine; and timing a role of warps alone changes the kernel, so that
 reading will take several tries.
 
+**Changed the same day.** The recommendation above assumed that no measuring
+service exists outside this repository. The team runs one for kernels on
+NVIDIA machines, so for CUDA it no longer stands: CodeNib is not to grow a
+second engine beside it. Recommended instead, and also waiting for their word:
+
+- CodeNib keeps the person's window, the repository side (the code graph,
+  review, the kept version as a branch) and the chips of the person's own
+  machine, which `tune` measures.
+- Readings for a kernel on an NVIDIA machine come from that service. `tune`
+  and the service fill one record, and the window is built on the record, not
+  on either engine.
+- The rule "only what a thread of the app measured" would then read "only what
+  a measuring service holds the evidence for, shown under the search that
+  produced it". A reading still never appears on its own.
+
 ## Stages
 
 1. **Done in this cut.** The first page lists no measurement files, ⌘K has no
