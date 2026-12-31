@@ -78,8 +78,13 @@ def test_the_helper_ends_with_the_app(tmp_path: Path) -> None:
             os.kill(pid, 0)
         except ProcessLookupError:
             return
-        state = Path(f"/proc/{pid}/stat")
-        if state.exists() and state.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+        try:
+            state = Path(f"/proc/{pid}/stat").read_text()
+        except ProcessLookupError:  # it ended since the look above
+            return
+        except FileNotFoundError:  # so it did, or this system has no /proc
+            state = ""
+        if state and state.rsplit(")", 1)[1].split()[0] == "Z":
             return
         time.sleep(0.05)
     pytest.fail("the helper still runs")
