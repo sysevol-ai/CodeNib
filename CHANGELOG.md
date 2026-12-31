@@ -273,6 +273,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- A Swift or Lua file no longer costs a repository its symbol graph (Map and
+  Impact). The graph has neither language, and failed for the others too.
 - Agents that Codex starts in a thread are no longer stopped when Codex answers
   before they are done. The thread waits for them, and Codex then takes up what
   they did. Tokens they used are counted too.
