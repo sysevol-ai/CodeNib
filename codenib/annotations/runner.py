@@ -71,6 +71,7 @@ from .agents import (
     add_usage,
     answer_of,
     carry_cost,
+    is_stopping,
     may_start,
     new_session_id,
     said_in,
@@ -1646,6 +1647,8 @@ class _Emitter:
             # One the person sent already stands in their message.
             if kept is None or Path(str(event.get("path") or "")).name == kept.name:
                 return
+        if event.get("exit") and any(map(is_stopping, self.roots[:1])):
+            event = {**event, "exit": None}
         self._handed(event)  # first: the step is what a reader waits for
         self.events.append(
             str(event.get("kind")),

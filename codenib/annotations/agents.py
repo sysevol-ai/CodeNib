@@ -246,6 +246,15 @@ def stop_agent(cwd: Path | str) -> bool:
     return True
 
 
+def is_stopping(cwd: Path | str) -> bool:
+    """Whether the agent running in ``cwd`` was told to stop: a command that
+    ends now was cut off, and did not fail."""
+
+    with _LIVE_LOCK:
+        live = _LIVE_RUNS.get(str(Path(cwd).resolve()))
+    return live is not None and live[1].is_set()
+
+
 def stop_before_start(cwd: Path | str) -> bool:
     """Have the agent about to run in ``cwd`` end as stopped, without starting;
     False when one is there already, for ``stop_agent`` to stop. The caller
