@@ -13,6 +13,7 @@
 #   desktop/app/tools/window-check.sh <out-dir> [codenib command...]
 #
 # The command defaults to `codenib`; CI passes the app's own Python
+# The app has one colour scheme, dark: SCHEMES=light draws the same pages again.
 # (`.../python3.12 -m codenib`). ENGINES and SCHEMES pass to check.mjs;
 # PLAYWRIGHT_FROM names a package.json whose node_modules has Playwright.
 set -euo pipefail
@@ -493,6 +494,15 @@ print(json.dumps([
      "expect": "document.querySelectorAll('.to .tp-output').length === 2"
                " && document.querySelector('.to .tp-output:last-child').textContent.includes('1 failed, 3 passed')"
                " && /Show all 62 lines/.test(document.querySelector('.to-gap').textContent)"
+               # Each line has its number in the whole printout: the end kept starts at 51.
+               " && document.querySelectorAll('.to ol.tp-output.to-lines > li').length === 24"
+               " && document.querySelector('.to .tp-output:last-child').style.counterReset === 'n 50'"
+               # Its exit is what is known, so the printout is marked as one that failed.
+               " && document.querySelector('.to').dataset.failed === 'yes'"
+               # The way into each step stands on one vertical at the right edge.
+               " && ((xs) => xs.length > 2 && Math.max(...xs) - Math.min(...xs) < 1)([...document.querySelectorAll('.tp-tool-more, .tp-group-head > .tp-group-chev')].map((b) => { const r = b.getBoundingClientRect(); return (r.left + r.right) / 2; }))"
+               # A model left as it came is marked so, to stand back from one chosen.
+               " && document.querySelector('.tv-by [aria-label^=Model]').dataset.default === 'yes'"
                # The file it edited is listed, whether or not it is still at work.
                " && document.querySelector('.tv-files:not(.tv-contents)').textContent.includes('pricing.py')"
                " && document.querySelector('.tp-tool-exit').textContent === 'exit 1'"
@@ -504,7 +514,9 @@ print(json.dumps([
      "expect": "document.querySelectorAll('.to .tp-output').length === 1"
                " && document.querySelector('.to .tp-output').textContent.includes('test_case_30 PASSED')"},
     # Beside the thread, what it did, counted from the log.
-    {"name": "14f-counted", "expect": "document.querySelector('.readout[data-size=rail]').textContent === '1file changed+2−0lines added, removed1of 1command failed2+ 1 searchfiles read'"},
+    {"name": "14f-counted", "expect": "document.querySelector('.readout[data-size=rail]').textContent === '1file changed+2−0lines added, removed1of 1command failed2+ 1 searchfiles read'"
+               # One reading to a row, and the numbers end on one edge.
+               " && ((r) => r.length === 4 && r.every((d, i) => Math.abs(d.right - r[0].right) < 1 && (!i || d.top > r[i - 1].top)))([...document.querySelectorAll('.readout[data-size=rail] dd')].map((d) => d.getBoundingClientRect()))"},
     {"name": "14f-tools-close", "click": ".tp-tool[data-kind=run] .tp-tool-more", "settle": 200,
      "expect": "!document.querySelector('.tp-output')"},
     # On its right: what it changed, the code that uses it, the docs that speak
@@ -547,7 +559,17 @@ print(json.dumps([
      "expect": "/its last command failed.*pytest.*exit 1/.test(document.querySelector('.review-failed').textContent)"
                " && /checkout.py:\\d+/.test(document.querySelector('.review .tp-impact-at').textContent)"
                # The change, counted, stands under its title.
-               " && document.querySelector('.review .readout').textContent === '1file changed+2−0lines added, removed1of 1command failed1place uses what it changed'"},
+               " && document.querySelector('.review .readout').textContent === '1file changed+2−0lines added, removed1of 1command failed1place uses what it changed'"
+               # What failed comes straight after the count, and how the change was made comes last.
+               " && document.querySelector('.review .readout').nextElementSibling.matches('.review-failed')"
+               " && document.querySelector('.review-head > .review-summary + .review-how') && /made it in a separate worktree/.test(document.querySelector('.review-how').textContent)"
+               # Nothing was removed, so that zero is marked as one.
+               " && document.querySelector('.review .readout .readout-unit[data-zero]').textContent === '−0'"
+               # One action in words; the others are icons that keep their names.
+               " && /^Merge$/.test(document.querySelector('.toolbar .tv-actions').textContent.trim())"
+               " && document.querySelector('.toolbar .tv-actions .icon-tool[aria-label=\"Push and open a pull request\"]') && document.querySelector('.toolbar .tv-actions .icon-tool[aria-label=\"Open its worktree\"]')"
+               # The place stands before its line.
+               " && document.querySelector('.review .tp-impact-at').getBoundingClientRect().right <= document.querySelector('.review .tp-impact-code').getBoundingClientRect().left"},
     {"name": "14f1a-seen", "press": "v", "wait": ".rv-file.is-seen", "settle": 200},
     {"name": "14f1b-unseen", "click": ".rv-file.is-seen .rv-name", "wait": ".rv-file:not(.is-seen) .hunk-why", "settle": 200},
     # A comment stays on its line, and goes to the agent with the others.
@@ -568,7 +590,9 @@ print(json.dumps([
     # The same change by what the program does now: told by the agent once, with
     # what nobody asked for marked, and its code under each.
     {"name": "14f1l-does", "click": ".rv-by >> text=What it does", "wait": ".bh-one >> nth=1", "timeout": 30000, "settle": 1800,
-     "expect": "/1 of them you did not ask for/.test(document.querySelector('.bh-sum').textContent) && document.querySelectorAll('.bh-besides').length === 1 && !document.querySelector('.rv-file')"},
+     "expect": "/1 of them you did not ask for/.test(document.querySelector('.bh-sum').textContent) && document.querySelectorAll('.bh-besides').length === 1 && !document.querySelector('.rv-file')"
+               # The field's words stand beside it, not under it.
+               " && document.querySelector('.bh-scope .bh-legend').getBoundingClientRect().left >= document.querySelector('.bh-scope .bh-field').getBoundingClientRect().right"},
     {"name": "14f1m-code", "click": ".bh-head >> nth=1", "wait": ".bh-code .hunk-why", "settle": 300,
      "expect": "/small letters/.test(document.querySelector('.bh-try').textContent) && [...document.querySelectorAll('.bh-code button')].find((b) => /Leave this out/.test(b.textContent)).disabled"},
     {"name": "14f1n-files", "click": ".rv-by >> text=Files", "wait": ".rv-file .hunk-why", "settle": 200, "expect": "!document.querySelector('.bh')"},
@@ -859,7 +883,8 @@ print(json.dumps([
                # And nothing pushes the page sideways.
                " && ((q) => { const w = q.getBoundingClientRect().right; window.__now = [q.scrollWidth, q.clientWidth, q.scrollLeft, ...[...q.querySelectorAll('*')].filter((x) => x.getBoundingClientRect().right > w).slice(0, 3).map((x) => x.className)]; return q.scrollWidth <= q.clientWidth; })(document.querySelector('.tv-events'))"},
     {"name": "14t8l-pick", "type": "hai", "press": "Enter", "wait": ".tv-by >> text=Haiku", "timeout": 20000, "settle": 200,
-     "expect": "document.querySelector('.tv-box textarea').value === '' && !document.querySelector('.tv-by [aria-label^=Effort]')"},
+     "expect": "document.querySelector('.tv-box textarea').value === '' && !document.querySelector('.tv-by [aria-label^=Effort]')"
+               " && document.querySelector('.tv-by [aria-label^=Model]').dataset.default === undefined"},
     # In a mode that asks, the agent waits for a yes, with the lines it would change.
     {"name": "14t8m-manual", "type": "/mode man", "press": "Enter", "wait": ".tv-by >> text=Manual", "timeout": 20000, "settle": 200},
     {"name": "14t8n-asks", "type": "Please add EASTER too", "press": "Enter", "wait": ".tp-ask", "timeout": 60000, "settle": 500,
@@ -1047,7 +1072,7 @@ print(json.dumps([
     # A crew is an experiment: not offered until it is turned on from the palette.
     {"name": "14x0-not-offered", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "settle": 500,
      "expect": "!document.querySelector('.crew-pick')"},
-    {"name": "14x0-lately", "expect": "/^Last 7 days\\d+ threads? started: /.test(document.querySelector('.start-lately')?.textContent ?? '')"},
+    {"name": "14x0-lately", "expect": "/^Last 7 days\\d+threads? started\\d+/.test(document.querySelector('.start-lately')?.textContent ?? '') && document.querySelector('.start-lately .readout[data-size=\"large\"]')"},
     {"name": "14x0a-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
     {"name": "14x0b-palette", "type": "experiment crew", "wait": "[cmdk-item] >> text=Experiments: offer Crew", "settle": 200},
     {"name": "14x-crew", "press": "Enter", "wait": ".crew-pick", "settle": 500},
@@ -1186,7 +1211,7 @@ repo = sys.argv[1]
 print(json.dumps([
     # Its first page says where each chip is held up, a click from the screen.
     {"name": "18-start", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start-row-tight", "timeout": 40000, "settle": 500,
-     "expect": "[...document.querySelectorAll('.start-row')].map((r) => r.textContent).join('|').match(/Apple M3 Max.*Compute 77%.*NVIDIA H100.*L2 88%/)"},
+     "expect": "[...document.querySelectorAll('.start-row')].map((r) => r.textContent).join('|').match(/Apple M3 Max.*Compute 77%.*NVIDIA H100.*L2 88%/) && document.querySelectorAll('.start-row-end > .start-row-tight.mono').length === 2"},
     {"name": "18a-path", "click": ".start-row >> nth=0", "wait": ".dp-path", "timeout": 20000, "settle": 800,
      # Both chips, the worktree's version beside the others, and the newest of
      # the first chip drawn large with its fullest part chosen.
@@ -1211,15 +1236,20 @@ print(json.dumps([
                " && /\"from\": \"baseline\"/.test(document.querySelector('.start textarea').value)"},
     # A project with nothing measured says what the screen is for.
     # Over sizes: the two sweeps measured on a Mac, drawn with what they show.
-    # The version that reads each texel once is no faster, and is said so.
+    # The version that reads each texel once is within the runs of the baseline:
+    # its ratio is said, and that the runs cannot tell it apart.
     {"name": "18d1-sweep", "local": {"kind": "datapath", "repo": repo}, "reload": True, "wait": ".sw-line", "timeout": 20000, "settle": 400},
     {"name": "18d2-shown", "run": "document.querySelector('.sw').scrollIntoView()", "settle": 400,
      "expect": "/From 8 MB to 64 MB of data, a pixel comes to cost 2\\.\\d× as much/.test(document.querySelector('.sw-says').textContent)"
                " && /moving the data sets the speed/.test(document.querySelector('.sw-says').textContent)"
-               " && /^one read0\\.088 nsbaselineno fasterno faster6%$/.test(document.querySelector('.sw-version.is-on').textContent)"
+               " && /^one read0\\.088 nsbaseline1\\.00× within the runs1\\.02× within the runs6%$/.test(document.querySelector('.sw-version.is-on').textContent)"
+               " && document.querySelectorAll('.sw-version.is-on td.is-same').length === 2"
                " && document.querySelectorAll('.sw-other, .sw-copy').length === 2"
-               # The few numbers it comes down to stand above the sentences.
-               " && [...document.querySelectorAll('.sw-readings dd')].map((d) => d.textContent).join(' ') === '0.088ns 2.3× 1.0×'"},
+               # The few numbers it comes down to stand above the sentences, the
+               # last of them how far the runs lie apart.
+               " && [...document.querySelectorAll('.sw-readings dd')].map((d) => d.textContent).join(' ') === '0.088ns 2.3× 1.0× 6%'"
+               # What the sweep files hold is counted apart from what the files report.
+               " && /^\\d+ versions reported on 2 chips · \\d+ swept over sizes on \\S.*$/.test(document.querySelector('.dp-head .dp-quiet').textContent)"},
     {"name": "18d3-point", "hover": ".sw-chart svg", "wait": ".sw-tip", "settle": 300,
      "expect": "/plain copy: 0\\.\\d+ ns/.test(document.querySelector('.sw-tip').textContent)"},
     {"name": "18d4-other", "click": ".sw-version >> nth=0", "wait": ".sw-version.is-on >> text=baseline", "settle": 300,
@@ -1233,6 +1263,9 @@ print(json.dumps([
                " && !document.querySelector('.sw-says')"
                " && /the middle of \\d+ sizes/.test(document.querySelector('.sw-readings').textContent)"
                " && /the speed of one read here/.test(document.querySelector('.sw-readings').textContent)"
+               # The unit is said once, in the head of each column of times.
+               " && /^data.*, ns.*to worst, ns.*plain copy, ns$/.test(document.querySelector('.sw-table thead').textContent)"
+               " && !/ ns/.test(document.querySelector('.sw-table tbody').textContent)"
                " && !!document.querySelector('.sw-picked')"},
     # The keys read it too: an arrow moves the mark, with Shift it picks.
     {"name": "18d6a-keys", "run": "document.querySelector('.sw-chart').focus(); window.__at = document.querySelector('.sw-tip strong')?.textContent", "press": "ArrowRight", "wait": ".sw-read-words", "settle": 150,

@@ -1,8 +1,9 @@
 import { useMemo } from "react";
 import { percent, speedOf, partOf, type Kernel } from "@/lib/dataPath";
-import { ago, latelySays, recentThreads } from "@/lib/model";
+import { ago, latelyReadings, recentThreads } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { useDataPaths } from "./DataPathView";
+import { Readout } from "./Readout";
 import { StatusMark } from "./StatusMark";
 
 /** Threads listed under the box before the rest are left to the sidebar. */
@@ -27,15 +28,15 @@ export function StartBelow({ repo }: { repo: string }) {
   const threads = useMemo(() => (notes ? recentThreads(notes).filter((t) => t.need === "needs" || t.need === "failed") : []), [notes]);
   const { told } = useDataPaths(repo);
   const kernels = told?.kernels ?? [];
-  const lately = notes ? latelySays(notes, Date.now()) : "";
-  if (!threads.length && !kernels.length && !lately) return null;
+  const readings = notes ? latelyReadings(notes, Date.now()) : [];
+  if (!threads.length && !kernels.length && !readings.length) return null;
   return (
     <div className="start-tasks late-in">
-      {lately && (
-        <p className="start-lately">
-          <span className="start-lately-when">Last 7 days</span>
-          {lately}
-        </p>
+      {readings.length > 0 && (
+        <section className="start-lately" aria-label="Last 7 days">
+          <h2>Last 7 days</h2>
+          <Readout size="large" label="Threads in the last 7 days" readings={readings} />
+        </section>
       )}
       {threads.length > 0 && (
         <section aria-label="Waiting for you">
@@ -46,7 +47,7 @@ export function StartBelow({ repo }: { repo: string }) {
                 <button type="button" className="start-row" onClick={() => go({ kind: "task", repo, task: t.id })}>
                   <StatusMark status={t.need} />
                   <span className="start-row-title">{t.title.split("\n")[0]}</span>
-                  <span className="start-row-end">{t.need === "failed" ? "Failed" : ago(t.at)}</span>
+                  <span className="start-row-end">{ago(t.at)}</span>
                 </button>
               </li>
             ))}
@@ -66,10 +67,9 @@ export function StartBelow({ repo }: { repo: string }) {
                       {kernel.name} <span className="start-row-on">on {chip}</span>
                     </span>
                     <span className="start-row-end">
-                      <span className="start-row-tight">
-                        {part.name} {percent(part.used)}
-                      </span>
-                      {version.speed ? ` · ${speedOf(version.speed)}` : ""}
+                      <span className="start-row-part">{part.name} </span>
+                      <span className="start-row-tight mono">{percent(part.used)}</span>
+                      <span className="start-row-speed mono">{version.speed ? speedOf(version.speed) : ""}</span>
                     </span>
                   </button>
                 </li>

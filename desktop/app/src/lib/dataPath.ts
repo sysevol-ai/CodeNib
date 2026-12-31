@@ -139,6 +139,9 @@ export function bytesOf(bytes: number): string {
 /** A time for one element: "0.088 ns". */
 export const nsOf = (ns: number) => `${ns >= 100 ? ns.toFixed(0) : ns >= 10 ? ns.toFixed(1) : ns >= 1 ? ns.toFixed(2) : ns.toFixed(3)} ns`;
 
+/** The same without its unit, for a column whose head says it: "0.088". */
+export const nsPlain = (ns: number) => nsOf(ns).slice(0, -3);
+
 export const timesOf = (times: number) => `${times.toFixed(times >= 10 ? 0 : 1)}×`;
 
 /** What a sweep shows, in sentences: only what its times say. */
@@ -180,6 +183,8 @@ export function sweepReadings(sweep: Sweep): Reading[] {
   if (found.step) out.push({ value: found.step.times, digits: 1, unit: "×", what: `as much past ${bytesOf(found.step.to)}`, warn: true });
   const side = found.step ? found.large : found.small;
   if (side) out.push({ value: side.over_copy, digits: 1, unit: "×", what: found.step ? "a plain copy's time, past the step" : "a plain copy's time" });
+  // How far to trust the others: the service takes the middle of the sizes, not the widest.
+  out.push({ value: found.spread * 100, digits: 0, unit: "%", what: `from the best to the worst${sweep.runs ? ` of ${sweep.runs} runs` : " run"}, the middle of ${sweep.points.length} sizes` });
   return out;
 }
 
@@ -205,7 +210,7 @@ export function rangeReadings(sweep: Sweep, others: Sweep[], from: number, to: n
     const faster = middle(pairs);
     const noise = Math.max(sweep.found.spread, other.found.spread, 0.03);
     const same = Math.abs(faster - 1) <= noise;
-    out.push({ value: faster, digits: 2, unit: "×", what: same ? `the speed of ${other.name} here: no difference the runs can tell` : `the speed of ${other.name} here`, warn: !same && faster < 1 });
+    out.push({ value: faster, digits: 2, unit: "×", what: same ? `the speed of ${other.name} here, within the runs` : `the speed of ${other.name} here`, warn: !same && faster < 1 });
   }
   return out;
 }
@@ -227,11 +232,21 @@ export interface Sweeping {
 export const sideSays = (side: SweepSide | undefined) =>
   !side ? "" : side.same ? "no faster" : side.faster > 1 ? `${timesOf(side.faster)} faster` : `${timesOf(1 / side.faster)} slower`;
 
+/** The same side as a number and a word: the ratio always, and whether the
+ *  runs can tell it from none. */
+export function sideParts(side: SweepSide | undefined): { ratio: string; word: string; way: "same" | "faster" | "slower" } | null {
+  if (!side) return null;
+  const way = side.same ? "same" : side.faster > 1 ? "faster" : "slower";
+  // A slower version says how many times slower, never a ratio under one.
+  const times = way === "slower" ? 1 / side.faster : side.faster;
+  return { ratio: `${times.toFixed(2)}×`, word: way === "same" ? "within the runs" : way, way };
+}
+
 export function sweepAgainst(sweep: Sweep): string {
   const { against, small, large, all, noise } = sweep.against;
   if (!against) return "";
   const one = (side: SweepSide) => (side.same ? "no faster" : side.faster > 1 ? `${timesOf(side.faster)} faster` : `${timesOf(1 / side.faster)} slower`);
-  const spread = noise ? ` The runs of one size lie up to ${percent(noise)} apart.` : "";
+  const spread = noise ? ` The runs of one size lie about ${percent(noise)} apart.` : "";
   if (all) return `Against ${against}: ${one(all)}.${all.same ? spread : ""}`;
   if (small && large) {
     if (small.same && large.same) return `Against ${against}: no faster at any size, below the step or past it.${spread}`;

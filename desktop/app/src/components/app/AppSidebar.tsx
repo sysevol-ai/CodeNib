@@ -211,6 +211,8 @@ function RepoThreads({ repo }: { repo: RepoView }) {
   const tags = tagsIn(marks);
   const [tagging, setTagging] = useState<RecentThread | null>(null);
   const kept = all.filter((t) => t.id === current || !(ended(t) && marks.archived.includes(t.id)));
+  // Archived threads are not listed; how many is said under the list.
+  const away = all.length - kept.length;
   // A fork is a subthread: listed under the thread it came from, as long as
   // that one is listed; otherwise, or once pinned, on its own.
   const keptIds = new Set(kept.map((t) => t.id));
@@ -239,25 +241,28 @@ function RepoThreads({ repo }: { repo: RepoView }) {
   // waiting for the person or in view.
   const lively = (t: RecentThread): boolean =>
     !ended(t) || t.id === current || (subs.get(t.id) ?? []).some(lively);
-  type Row = { t: RecentThread; tree: boolean[]; under: number; sub?: Subagent; need?: Need };
+  /** `hidden` counts what hangs under a folded thread and is not listed. */
+  type Row = { t: RecentThread; tree: boolean[]; under: number; hidden: number; sub?: Subagent; need?: Need };
   const rows: Row[] = [];
   // `tree` says, for each thread above, whether its line runs on past the row.
   const add = (t: RecentThread, tree: boolean[]) => {
     const under = [...(subs.get(t.id) ?? [])].sort((a, b) => a.id.localeCompare(b.id));
     const task = taskOf(t.id);
     const helpers = listedSubagents(task, t.need, t.id === current, t.id === current ? inside : undefined);
-    rows.push({ t, tree, under: under.length + helpers.length });
+    const row: Row = { t, tree, under: under.length + helpers.length, hidden: 0 };
+    rows.push(row);
     if (tree.length >= 3) return;
     const isFolded = marks.folded.includes(t.id);
     const shown = isFolded ? under.filter(lively) : under;
     const works = (s: Subagent) => subagentNeed(s, task!) === "working" || s.call === inside;
     const seen = isFolded ? helpers.filter(works) : helpers;
+    row.hidden = under.length - shown.length + helpers.length - seen.length;
     const calls = new Set(seen.map((s) => s.call));
     const hang = (from: string | undefined, line: boolean[]) => {
       const here = seen.filter((s) => (s.within && calls.has(s.within) ? s.within : undefined) === from);
       here.forEach((s, i) => {
         const more = i < here.length - 1 || (!from && shown.length > 0);
-        rows.push({ t, tree: [...line, more], under: 0, sub: s, need: subagentNeed(s, task!) });
+        rows.push({ t, tree: [...line, more], under: 0, hidden: 0, sub: s, need: subagentNeed(s, task!) });
         if (line.length < 2) hang(s.call, [...line, more]);
       });
     };
@@ -322,7 +327,7 @@ function RepoThreads({ repo }: { repo: RepoView }) {
             )}
           </SidebarMenuSubItem>
         ))}
-      {rows.map(({ t, tree, under, sub, need }) => {
+      {rows.map(({ t, tree, under, hidden, sub, need }) => {
         const depth = tree.length;
         if (sub && need) {
           const isOpen = current === t.id && inside === sub.call;
@@ -421,7 +426,7 @@ function RepoThreads({ repo }: { repo: RepoView }) {
                 className="sb-fold"
                 aria-expanded={!isFolded}
                 aria-label={`${isFolded ? "Show" : "Fold away"} what is finished under this thread`}
-                title={`${under} under this thread`}
+                title={`${under} under this thread${hidden ? `, ${hidden} ended and folded away` : ""}`}
                 onClick={() => fold(t.id)}
               >
                 {under}
@@ -432,11 +437,15 @@ function RepoThreads({ repo }: { repo: RepoView }) {
         );
       })}
       {tagging && <NewTag repo={repo.path} thread={tagging} onClose={() => setTagging(null)} />}
-      {live && top.length > THREADS_SHOWN && (
-        <li className="sb-note">
-          <button type="button" className="sb-link" onClick={() => setEvery((x) => !x)} aria-expanded={every}>
-            {every ? "Show fewer" : `Show all ${top.length}`}
-          </button>
+      {live && (top.length > THREADS_SHOWN || away > 0) && (
+        <li className="sb-note sb-kept">
+          {top.length > THREADS_SHOWN && (
+            <button type="button" className="sb-link" onClick={() => setEvery((x) => !x)} aria-expanded={every}>
+              {every ? "Show fewer" : `Show all ${top.length}`}
+            </button>
+          )}
+          {/* Not a link: there is no list of archived threads to go to. */}
+          {away > 0 && <span>{away} archived</span>}
         </li>
       )}
     </>

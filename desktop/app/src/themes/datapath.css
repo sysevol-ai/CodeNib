@@ -105,17 +105,22 @@
 
 .dp-chip > h2 {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 12px;
+  row-gap: 2px;
   margin: 0 0 14px;
   color: var(--ink);
   font-size: 16px;
   font-weight: 600;
 }
 
+/* Each stays whole on its line; what does not fit goes to the next. */
 .dp-chip > h2 > span {
+  flex: none;
   font-size: 13px;
   font-weight: 400;
+  white-space: nowrap;
 }
 
 /* ---------- the path, drawn large ---------- */
@@ -127,9 +132,11 @@
   list-style: none;
 }
 
+/* From the top, so the numbers of a path stand on one line whatever is
+   written under them. */
 .dp-part {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   flex: 1 1 0;
   min-width: 0;
 }
@@ -140,6 +147,11 @@
   height: 14px;
   margin: 0 6px;
   color: var(--faint);
+}
+
+/* The arrow stays beside the number. */
+.dp-path .dp-then {
+  margin-top: 38px;
 }
 
 .dp-part:first-child .dp-part-in,
@@ -459,7 +471,7 @@ button.dp-cell:hover,
 .start-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   min-height: 28px;
   padding: 0 8px;
@@ -467,6 +479,11 @@ button.dp-cell:hover,
   color: var(--ink-2);
   font-size: 13px;
   text-align: left;
+}
+
+/* A row with no mark begins where the titles of the marked ones do. */
+.start-row:not(:has(.status-mark)) {
+  padding-left: 32px;
 }
 
 .start-row:hover {
@@ -492,13 +509,34 @@ button.dp-cell:hover,
   flex: none;
 }
 
-.start-row-tight {
+/* Where a kernel is held up: the part, how full and how fast, each in a
+   column of its own so the numbers of one row stand under those of the last. */
+.start-row-end:has(.start-row-tight) {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.start-row-part {
   color: var(--warn);
+}
+
+.start-row-tight {
+  min-width: 4ch;
+  text-align: right;
+  color: var(--warn);
+  font-variant-numeric: tabular-nums;
+}
+
+.start-row-speed {
+  min-width: 10ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .start-more {
   margin: 2px 0 0;
-  padding: 0 8px;
+  padding: 0 8px 0 32px;
   font-size: 13px;
 }
 
@@ -717,6 +755,15 @@ button.dp-cell:hover,
   white-space: nowrap;
 }
 
+/* The words meet the ends of the hairline, and the page's left edge. */
+.sw-versions :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.sw-versions :is(th, td):last-child {
+  padding-right: 0;
+}
+
 .sw-versions .is-n {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -745,8 +792,13 @@ button.dp-cell:hover,
   color: var(--nib);
 }
 
+/* Coloured only where the runs can tell a difference. */
 .sw-versions td.is-same {
-  color: var(--warn);
+  color: var(--muted-ink);
+}
+
+.sw-versions td.is-faster {
+  color: var(--ok);
 }
 
 .sw-versions td.is-slower {
@@ -820,18 +872,16 @@ button.dp-cell:hover,
   color: var(--ink-2);
 }
 
-/* What happened here lately, in one sentence above what waits. */
+/* What happened here lately, as readings above what waits. Its heading and
+   its numbers begin on the page's text edge. */
 .start-lately {
   margin: 0;
-  padding: 0 8px;
-  color: var(--ink-2);
-  font-size: 13px;
-  line-height: 20px;
+  padding: 0;
 }
 
-.start-lately-when {
-  margin-right: 10px;
-  color: var(--muted-ink);
+.start-lately .readout {
+  margin: 6px 0 0;
+  padding: 0 8px 0 32px;
 }
 
 /* A range of sizes picked on the chart, and what was measured in it. */
@@ -902,6 +952,21 @@ button.dp-cell:hover,
   white-space: nowrap;
 }
 
+/* Numbers to the right, their unit said once in the head; the size they
+   belong to stays on the left. */
+.sw-table th,
+.sw-table td {
+  text-align: right;
+}
+
+.sw-table :is(th, td):first-child {
+  text-align: left;
+}
+
+.sw-table :is(th, td):last-child {
+  padding-right: 0;
+}
+
 .sw-table td.is-own {
   color: var(--ink);
 }
@@ -923,16 +988,26 @@ button.dp-cell:hover,
 /* The instrument: readings in a row above the plot, parted by hairlines, and
    a plot read off both of its axes. */
 .sw-one > .sw-readings {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px 0;
   margin: 14px 0 4px;
 }
 
+/* Columns of one width: a reading stays where it is when another changes. */
 .sw-one > .sw-readings > div {
-  padding: 0 32px;
+  min-width: 0;
+  padding: 0 24px;
   border-left: 1px solid var(--line-soft);
 }
 
 .sw-one > .sw-readings > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+/* A second row begins on the page's edge too. */
+.sw-one > .sw-readings > div:nth-child(4n + 1) {
   padding-left: 0;
   border-left: 0;
 }
@@ -971,11 +1046,17 @@ button.dp-cell:hover,
   outline: none;
 }
 
-/* Beside a sweep measured here, the path's numbers are what a file reports:
+/* Beside a sweep, the path's numbers are what a file reports:
    a size smaller, with who reported them said. */
 .dp-section ~ .dp-body .dp-part-used {
   font-size: 22px;
   line-height: 28px;
+}
+
+/* Who reported it has a line of its own under the chip's name. */
+.dp-chip > h2 > .dp-by {
+  flex: 1 1 100%;
+  min-width: 0;
 }
 
 .dp-by {

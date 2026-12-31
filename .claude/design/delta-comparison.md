@@ -693,3 +693,34 @@ A line of readings there moved the line a person was reading when a pane
 opened beside the thread, and the window check caught it; counts belong in
 the rail, below "Changed". Not scored on the Data path sheet: that sheet is
 for the sweep. Seen in Chromium, dark, only.
+
+Round 4 was done as three passes by several agents: critics, one to a screen,
+each checked by a skeptic; implementers, one to a screen; then reviewers of the
+fresh screenshots and of the diff, each finding checked again. The critics
+scored the screens before it at 64 (thread), 66 (review), 84 (data path) and
+56 (start); those are their scores, not the person's.
+
+- **Thread.** A step's count, exit and seconds stand in columns of their own
+  and every arrow on one vertical. What a command printed has its line
+  numbers, and the last line stands brighter when the command failed. The
+  rail's readings are one to a row with the numbers on one right edge. A mode,
+  model or effort nobody chose is dimmer than one that was chosen. The nib
+  bar beside a sought step, which `DESIGN.md` forbids, is gone.
+- **Review.** The failure stands straight under the readings and the line
+  about the worktree last. One action in words in the title bar, the rest
+  icons with their names. A place that uses the change says where before what.
+  The line field has its words beside it when one file changed.
+- **Data path.** The head counts what the files report and what was swept
+  apart, and no longer says "measured here": a sweep file may come from
+  another machine. The versions table gives a ratio ("1.02× within the
+  runs") in place of "no faster", and amber is kept for what needs a look.
+  A fourth reading says how far the runs lie apart.
+- **Start.** The last seven days are readings; rows, headings and the box
+  share one left edge; the sidebar says how many ended threads are folded away.
+
+Learned: there is no light scheme. The tokens hold one theme, so the window
+check under `SCHEMES=light` draws the dark pages again; what was written above
+as "the light scheme was not looked at" should read "there is none". Whether
+to make one is the person's call. Not seen: WebKit, the Mac, a window of
+1000 by 650, a running thread's steps. The part line under the tightest part
+("Tightest · memory bandwidth") now wraps to three lines in a narrow part.

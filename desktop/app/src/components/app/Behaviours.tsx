@@ -106,13 +106,14 @@ export function Behaviours({
   return (
     <div className="bh">
       {told && told.field.files.length > 0 && (
-        <>
+        // One file leaves the field narrow, so its words stand beside it.
+        <div className="bh-scope" data-many={told.field.files.length > 1 ? "" : undefined}>
           <ChangeField field={told.field} lit={lit} />
           <p className="bh-legend">
             {told.field.files.length === 1 ? "The changed file" : `The ${told.field.files.length} changed files`}, each line a stroke.{" "}
             <span className="rp-legend-new">Bright</span> is what this change wrote; point at a behaviour below to see its lines alone.
           </p>
-        </>
+        </div>
       )}
       {failed ? (
         <p className="bh-state">

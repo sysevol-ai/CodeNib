@@ -128,12 +128,13 @@ export function withModel(s: Pick<Settings, "agent" | "effort">, id: string, lis
 }
 
 /** `shown`: the words on the button when the choice alone would not say what
- *  it is a choice of, as "Default" does not. */
-function Pick({ name, title, icon, label, shown, children }: { name: string; title: string; icon: ReactNode; label: string; shown?: string; children: ReactNode }) {
+ *  it is a choice of, as "Default" does not. `unset`: nothing was chosen, so
+ *  the button can stand back from one where something was. */
+function Pick({ name, title, icon, label, shown, unset, children }: { name: string; title: string; icon: ReactNode; label: string; shown?: string; unset?: boolean; children: ReactNode }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="wb-pick mp-pick" aria-label={`${name}: ${label}`} title={title}>
+        <button type="button" className="wb-pick mp-pick" aria-label={`${name}: ${label}`} title={title} data-default={unset ? "yes" : undefined}>
           {icon}
           <span className="wb-label">{shown ?? label}</span>
           <ChevronDown className="wb-chev" aria-hidden="true" />
@@ -186,6 +187,7 @@ export function SettingPicks({ repo, settings, plain = false }: { repo: string; 
       {modes && (
         <Pick
           name="Mode"
+          unset={!mode}
           title={`${now.label}: ${now.says}`}
           icon={icon(now.id === "bypassPermissions" ? <ShieldAlert /> : <ShieldCheck />)}
           label={now.label}
@@ -196,7 +198,7 @@ export function SettingPicks({ repo, settings, plain = false }: { repo: string; 
         </Pick>
       )}
       {models.length > 1 && (
-        <Pick name="Model" title="The model it runs on" icon={icon(<Sparkle />)} label={modelName(agent, model, listed)} shown={model ? undefined : "Default model"}>
+        <Pick name="Model" title="The model it runs on" icon={icon(<Sparkle />)} label={modelName(agent, model, listed)} shown={model ? undefined : "Default model"} unset={!model}>
           {models
             .filter((m) => !m.older || older || m.id === model)
             .map((m) => (
@@ -222,6 +224,7 @@ export function SettingPicks({ repo, settings, plain = false }: { repo: string; 
           icon={icon(<Brain />)}
           label={effort ? effortLabel(effort) : "Effort"}
           shown={effort ? `${effortLabel(effort)} effort` : "Default effort"}
+          unset={!effort}
         >
           {efforts.map((e) => (
             <Choice key={e} on={e === effort} label={effortLabel(e)} onPick={() => e !== effort && set({ effort: e })} />

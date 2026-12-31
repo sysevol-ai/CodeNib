@@ -55,7 +55,7 @@ function Path({ chip, version, chosen, onChoose }: { chip: Chip; version: Versio
               className={cn("dp-part-in", tight && "is-tight", part.id === chosen && "is-on")}
               aria-pressed={part.id === chosen}
               onClick={() => onChoose(part.id)}
-              title={part.at.length ? `Show the code that loads ${part.name}` : `The measurement names no lines for ${part.name}`}
+              title={`${part.name}: ${percent(part.used)}${part.of ? ` of ${part.of}` : ""}. ${part.at.length ? `Show the code that loads ${part.name}` : `The measurement names no lines for ${part.name}`}`}
             >
               <span className="dp-part-name">{part.name}</span>
               <span className="dp-part-used">{percent(part.used)}</span>
@@ -413,6 +413,10 @@ export function DataPathView({ repo }: { repo: string }) {
     </ul>
   );
 
+  // What a sweep file holds is counted apart from what a measurement file reports.
+  const swept = (told.sweeps ?? []).flatMap((k) => k.chips.flatMap((c) => c.versions));
+  const sweptChips = [...new Set((told.sweeps ?? []).flatMap((k) => k.chips.map((c) => c.chip)))];
+  const measured = `${swept.length} swept over sizes on ${sweptChips.length === 1 ? sweptChips[0] : `${sweptChips.length} chips`}`;
   const sweeps = told.sweeps?.length ? <SweepView repo={repo} sweeps={told.sweeps} onRan={reload} /> : null;
   if ((!kernel || !chip || !version || !part) && sweeps)
     return (
@@ -420,6 +424,9 @@ export function DataPathView({ repo }: { repo: string }) {
         <header className="dp-head">
           <div>
             <h1>Data path</h1>
+            <p className="dp-quiet">
+              {swept.length === 1 ? "1 version" : `${swept.length} versions`} swept over sizes on {sweptChips.length === 1 ? sweptChips[0] : `${sweptChips.length} chips`}
+            </p>
           </div>
           <Add repo={repo} onAdded={reload}>
             Add a measurement
@@ -456,7 +463,8 @@ export function DataPathView({ repo }: { repo: string }) {
         <div>
           <h1>{kernel.name}</h1>
           <p className="dp-quiet">
-            {count} {count === 1 ? "version" : "versions"} measured on {kernel.chips.length === 1 ? kernel.chips[0].chip : `${kernel.chips.length} chips`}
+            {count} {count === 1 ? "version" : "versions"} reported on {kernel.chips.length === 1 ? kernel.chips[0].chip : `${kernel.chips.length} chips`}
+            {sweeps ? ` · ${measured}` : ""}
           </p>
         </div>
         {told.kernels.length > 1 && (

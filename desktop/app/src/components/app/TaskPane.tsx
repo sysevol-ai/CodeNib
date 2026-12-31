@@ -611,7 +611,7 @@ function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live:
           {hunks.length > 0 ? (
             hunks.map((h, i) => <HunkDiff key={i} hunk={h} />)
           ) : (
-            <ToolOutput output={result?.output ?? ""} />
+            <ToolOutput output={result?.output ?? ""} failed={failed} />
           )}
         </div>
       )}

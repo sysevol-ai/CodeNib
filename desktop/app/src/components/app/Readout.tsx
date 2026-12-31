@@ -10,7 +10,12 @@ export function Readout({ readings, size = "large", label }: { readings: Reading
         <div key={r.what} data-tone={r.tone}>
           <dd className="mono">
             {r.value}
-            {r.unit && <span className="readout-unit">{r.unit}</span>}
+            {r.unit && (
+              // Nothing removed is no reading: the zero keeps its place and loses its red.
+              <span className="readout-unit" data-zero={r.unit === "\u22120" ? "" : undefined}>
+                {r.unit}
+              </span>
+            )}
           </dd>
           <dt>{r.what}</dt>
         </div>

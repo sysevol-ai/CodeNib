@@ -871,6 +871,34 @@
   font-size: 13px;
 }
 
+/* The field and what it shows, side by side; many files take the whole width. */
+.bh-scope {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 24px;
+  align-items: end;
+}
+
+.bh-scope[data-many] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.bh-scope .bh-legend {
+  margin: 0;
+  max-width: 52ch;
+}
+
+/* Where the page is narrow the words go back under the field. */
+@container main (max-width: 640px) {
+  .bh-scope {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bh-scope .bh-legend {
+    margin-top: 6px;
+  }
+}
+
 .rp-legend-new {
   color: var(--nib);
 }

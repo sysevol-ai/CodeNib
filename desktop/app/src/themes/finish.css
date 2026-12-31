@@ -415,21 +415,83 @@
 
 .tp-group-head,
 .tp-tool-head {
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* A step is a row of a ledger: what it was, then its count or exit, how long
+   it took and the way in, each in a column of its own down the thread. */
+.tp-tool-head {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) max-content 7ch 20px;
+  column-gap: 8px;
+  align-items: start;
+}
+
+.tp-tool-head > * {
+  grid-row: 1;
+}
+
+.tp-tool-head > .tp-icon {
+  grid-column: 1;
+}
+
+.tp-tool-head > :is(.tp-tool-command, .tp-tool-path) {
+  grid-column: 2;
+  justify-self: start;
+  max-width: 100%;
+}
+
+.tp-tool-head > :is(.tp-tool-count, .tp-tool-exit) {
+  grid-column: 3;
+  justify-self: end;
+  font-family: var(--code-font);
+  font-variant-numeric: tabular-nums;
+}
+
+/* An edit that was not made changed no lines. */
+.tp-tool-head:has(> .tp-tool-exit) > .tp-tool-count {
+  display: none;
+}
+
+.tp-tool-head > .tp-tool-took {
+  grid-column: 4;
+  justify-self: end;
+  font-family: var(--code-font);
+}
+
+.tp-tool-head > .tp-tool-more {
+  grid-column: 5;
+  justify-self: center;
+}
+
+/* Steps told in one line keep their words; the chevron stands under the
+   others, at the right edge. */
+.tp-group-head > .tp-group-chev {
+  margin: 0 3px 0 auto;
 }
 
 /* The step a part of the change led back to. */
-.tp-tool[data-sought="yes"] {
-  box-shadow: -10px 0 0 -8px var(--nib);
+.tp-tool[data-sought="yes"] > .tp-tool-head {
+  border-radius: 6px;
+  background: var(--hover);
+}
+
+.tp-tool[data-sought="yes"] .tp-tool-path {
+  color: var(--nib);
 }
 
 .tp-tool-took {
-  order: 1;
-  margin-left: auto;
   flex: none;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: var(--muted-ink);
+}
+
+/* On a subagent's line the time still stands at the far end. */
+.tp-handed > .tp-tool-took {
+  order: 1;
+  margin-left: auto;
 }
 
 /* What a tool printed or changed stands in a shallow well of its own; the
@@ -2154,6 +2216,27 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--faint);
 }
 
+/* An agent that cannot be changed is a plain name: the same dot holds it off
+   the first choice, as far from the name as from a choice before it. */
+.tv-by-agent + .model-picks > .mp-pick:first-child::before {
+  content: "·";
+  margin: 0 8px 0 2px;
+  color: var(--faint);
+}
+
+/* What was chosen stands a step brighter than what was left as it came. */
+.tv-by .mp-pick {
+  color: var(--ink-2);
+}
+
+.tv-by .mp-pick[data-default="yes"] {
+  color: var(--muted-ink);
+}
+
+.tv-by .mp-pick:hover {
+  color: var(--ink);
+}
+
 .mp-menu {
   max-width: 340px;
 }
@@ -3574,6 +3657,12 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--ink-2);
 }
 
+/* How every change is made, said last and quietly. */
+.review-how {
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+
 /* On the review, the same list starts at the page's own left edge. */
 .review .tp-impact {
   margin: 18px 0 4px;
@@ -3583,9 +3672,54 @@ input:is([type="radio"], [type="checkbox"]) {
   margin-left: 0;
 }
 
+/* On the wide page the place stands before its line, as a search prints it. */
+.review .tp-impact-row > svg {
+  order: 0;
+}
+
+.review .tp-impact-at {
+  order: 1;
+  flex: none;
+  min-width: 22ch;
+  margin-left: 0;
+  white-space: nowrap;
+}
+
+.review .tp-impact-code {
+  order: 2;
+}
+
 /* What a command printed, read for its shape. */
 .to {
   position: relative;
+}
+
+/* Each line with its number in the printout, so the end kept says where in
+   the whole it starts. The numbers are not part of what is copied. */
+.to-lines {
+  margin: 0;
+  list-style: none;
+}
+
+.to-lines li {
+  display: grid;
+  grid-template-columns: var(--to-n, 3ch) minmax(0, 1fr);
+  column-gap: 12px;
+  counter-increment: n;
+}
+
+.to-lines li::before {
+  content: counter(n);
+  text-align: right;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+/* A command that failed says why last: only its exit is known, so only that
+   line is lifted. */
+.to[data-failed="yes"] .to-lines:last-child li:last-child {
+  color: var(--ink);
 }
 
 .to-gap {
@@ -3612,6 +3746,16 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .to-gap-n {
   color: var(--muted-ink);
+}
+
+/* Its words begin where the printed lines do, past their numbers. */
+.to-gap {
+  padding-left: calc(9px + var(--to-n, 3ch) + 12px);
+}
+
+.to-gap,
+.to-gap-n {
+  font-variant-numeric: tabular-nums;
 }
 
 .to-raw {
@@ -3730,11 +3874,13 @@ input:is([type="radio"], [type="checkbox"]) {
   font-variant-numeric: tabular-nums;
 }
 
+/* Its own line height, so a smaller unit does not push the label down. */
 .readout-unit {
   margin-left: 6px;
   color: var(--muted-ink);
   font-size: 14px;
   font-weight: 400;
+  line-height: 1;
 }
 
 .readout dt {
@@ -3762,18 +3908,48 @@ input:is([type="radio"], [type="checkbox"]) {
   font-weight: 500;
 }
 
-/* In the rail beside a thread: the same readings, two to a row. */
+/* Red means removed, and nothing was. */
+.readout [data-tone="add"] .readout-unit[data-zero] {
+  color: var(--muted-ink);
+}
+
+/* In the rail beside a thread: the same readings, one to a row, with the
+   numbers in one column at the right as the list of changes has them. */
 .readout[data-size="rail"] {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
   margin: 0;
 }
 
 .readout[data-size="rail"] > div {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
   min-width: 0;
-  padding: 0;
+  padding: 3px 0;
   border: 0;
+}
+
+.readout[data-size="rail"] > div + div {
+  border-top: 1px solid var(--line-soft);
+}
+
+/* The label gives way, never the number. */
+.readout[data-size="rail"] dt {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 22px;
+}
+
+.readout[data-size="rail"] dd {
+  flex: none;
+  text-align: right;
 }
 
 .readout[data-size="rail"] dd,

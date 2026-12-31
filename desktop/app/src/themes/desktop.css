@@ -53,6 +53,13 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* Under a project's threads: the rest of them, and how many are archived. */
+.sb-kept {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .sb-writing .sb-link {
   margin: 0 0 0 6px;
   font-weight: 400;

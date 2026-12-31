@@ -2,7 +2,7 @@ import { Play } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { message } from "@/lib/backend";
-import { bytesOf, nsOf, rangeReadings, sideSays, sweepAgainst, sweepReadings, sweepSays, type Reading, type Sweep, type Sweeping, type SweepPoint, type SweptKernel } from "@/lib/dataPath";
+import { bytesOf, nsOf, nsPlain, rangeReadings, sideParts, sweepAgainst, sweepReadings, sweepSays, type Reading, type Sweep, type Sweeping, type SweepPoint, type SweptKernel } from "@/lib/dataPath";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -404,12 +404,12 @@ function Picked({ chosen, others, points, onClear }: { chosen: Sweep; others: Sw
           <tr>
             <th>data</th>
             <th>picture</th>
-            <th>{chosen.name}</th>
-            <th>to worst</th>
+            <th>{chosen.name}, ns</th>
+            <th>to worst, ns</th>
             {others.map((o) => (
-              <th key={o.name}>{o.name}</th>
+              <th key={o.name}>{o.name}, ns</th>
             ))}
-            <th>plain copy</th>
+            <th>plain copy, ns</th>
           </tr>
         </thead>
         <tbody>
@@ -417,13 +417,13 @@ function Picked({ chosen, others, points, onClear }: { chosen: Sweep; others: Sw
             <tr key={p.bytes}>
               <td>{bytesOf(p.bytes)}</td>
               <td>{p.side ? `${p.side}×${p.side}` : ""}</td>
-              <td className="is-own">{nsOf(p.ns.best)}</td>
-              <td>{nsOf(p.ns.worst)}</td>
+              <td className="is-own">{nsPlain(p.ns.best)}</td>
+              <td>{nsPlain(p.ns.worst)}</td>
               {others.map((o) => {
                 const same = o.points.find((q) => q.bytes === p.bytes);
-                return <td key={o.name}>{same ? nsOf(same.ns.best) : ""}</td>;
+                return <td key={o.name}>{same ? nsPlain(same.ns.best) : ""}</td>;
               })}
-              <td>{p.copy_ns ? nsOf(p.copy_ns.best) : ""}</td>
+              <td>{p.copy_ns ? nsPlain(p.copy_ns.best) : ""}</td>
             </tr>
           ))}
         </tbody>
@@ -522,7 +522,16 @@ export function SweepView({ repo, sweeps, onRan }: { repo: string; sweeps: Swept
                     {c.versions.map((v) => {
                       const { against, small, large, all } = v.against;
                       const pick = () => setPicked((was) => ({ ...was, [key]: v.name }));
-                      const cell = (side: typeof small) => <td className={cn(side?.same && "is-same", side && !side.same && side.faster < 1 && "is-slower")}>{sideSays(side)}</td>;
+                      // The ratio always; coloured only when the runs can tell a difference.
+                      const cell = (side: typeof small) => {
+                        const said = sideParts(side);
+                        if (!said) return <td />;
+                        return (
+                          <td className={cn(said.way === "same" && "is-same", said.way === "faster" && "is-faster", said.way === "slower" && "is-slower")}>
+                            <span className="mono">{said.ratio}</span> {said.word}
+                          </td>
+                        );
+                      };
                       return (
                         <tr
                           key={v.name}

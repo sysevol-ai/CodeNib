@@ -1,7 +1,7 @@
 import { Readout } from "@/components/app/Readout";
 import { runReadings, runSums } from "@/lib/runSums";
 import { isSeen, markReviewed, markSeen, seenFiles } from "@/lib/reviewed";
-import { AlertTriangle, Check, ChevronRight, Copy, MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Copy, FolderGit2, GitPullRequest, MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -23,6 +23,7 @@ import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { seekStep } from "@/lib/wrote";
 import { Behaviours } from "./Behaviours";
+import { IconButton } from "./IconButton";
 import { Near } from "./Near";
 import { pulledWords, type Pulled } from "./ChangedFiles";
 import { CodeLine } from "./CodeLines";
@@ -386,21 +387,6 @@ export function ReviewView({
         </div>
         <h2 className="review-title">{task ? taskTitle(task, annotations) : "A change"}</h2>
         <Readout label="This change, counted" readings={readings} />
-        <p className="review-sub">
-          {agentName(task?.agent)} made it in a separate worktree. Your working tree stays as it is until you apply.
-          {isDocPage(asked?.on.page) && (
-            <>
-              {" "}
-              <button
-                type="button"
-                className="sb-link"
-                onClick={() => go({ kind: "page", repo, page: asked?.on.page ?? "" })}
-              >
-                Open the page it was asked on
-              </button>
-            </>
-          )}
-        </p>
         {failed && (
           <p className="review-sub review-failed" role="status">
             <AlertTriangle aria-hidden="true" />
@@ -434,6 +420,22 @@ export function ReviewView({
             <Markdown text={summary.text} />
           </div>
         )}
+        {/* How it was made is the same for every change, so it comes after what this one says. */}
+        <p className="review-sub review-how">
+          {agentName(task?.agent)} made it in a separate worktree. Your working tree stays as it is until you apply.
+          {isDocPage(asked?.on.page) && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="sb-link"
+                onClick={() => go({ kind: "page", repo, page: asked?.on.page ?? "" })}
+              >
+                Open the page it was asked on
+              </button>
+            </>
+          )}
+        </p>
         {tools && (whole || open.length > 1) && createPortal(
           <div className="tv-actions">
             {whole && (
@@ -443,9 +445,9 @@ export function ReviewView({
               </Button>
             )}
             {whole && (
-              <Button variant="outline" size="sm" disabled={busy} title="Push the branch and open a pull request" onClick={() => void finish("pull_request")}>
-                Pull request
-              </Button>
+              <IconButton label="Push and open a pull request" disabled={busy} onClick={() => void finish("pull_request")}>
+                <GitPullRequest />
+              </IconButton>
             )}
             {open.length > 1 && (
               <Button
@@ -463,9 +465,9 @@ export function ReviewView({
               </Button>
             )}
             {whole && worktree && (
-              <Button variant="ghost" size="sm" onClick={() => go({ kind: "page", repo, page: "", checkout: worktree.key })}>
-                Worktree
-              </Button>
+              <IconButton label="Open its worktree" onClick={() => go({ kind: "page", repo, page: "", checkout: worktree.key })}>
+                <FolderGit2 />
+              </IconButton>
             )}
           </div>,
           tools,
