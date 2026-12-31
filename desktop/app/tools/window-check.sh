@@ -141,7 +141,7 @@ PY
 mkdir -p "$WORK/bin"
 cp "$HERE/stub-agent.py" "$WORK/bin/claude"
 LOG="$WORK/wiki.log"
-SERVE=(env PATH="$WORK/bin:$PATH" STUB_AGENT_PAUSE=0.8 CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CODENIB_HOME="$WORK/state"
+SERVE=(env PATH="$WORK/bin:$PATH" STUB_AGENT_PAUSE=0.8 STUB_AGENT_TUNE="$APP_DIR/../../codenib/tune/cli.py" CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CODENIB_HOME="$WORK/state"
   CODENIB_TASK_WORKTREES="$WORK/task-worktrees" CODENIB_WEB_FRONTEND_DIR="$WORK/front" "${CODENIB[@]}" wiki)
 "${SERVE[@]}" "$REPO" --no-open --port 0 --api-port 0 --preset fast >"$LOG" 2>&1 &
 PIDS+=($!)
@@ -295,19 +295,7 @@ p.write_text(p.read_text().replace(
 PY
 { printf 'Each result is written once now.\n\n'; git_ -C "$NORM" diff; } > "$WORK/norm.patch"
 git_ -C "$NORM" checkout -q .
-# Stands in for a GPU: its times are made up, and its name says so.
-cat > "$WORK/stand-in-gpu.py" <<'PY'
-import json, sys, time
-time.sleep(2)
-def point(side, ns):
-    n = side * side
-    three = lambda x: {"best": x, "median": x, "worst": x}
-    turns = [[ns * n / 1e9, ns * n / 1e9 * (1 + d / 100)] for d in range(-3, 4)]
-    return {"side": side, "elements": n, "ns": three(ns), "before_ns": three(ns), "copy_ns": three(ns / 2), "turns": turns}
-print(json.dumps({"kernel": "blur", "chip": "Stand-in", "points": [point(512, 1), point(8192, 2)],
-                  "answers": {"apart": 0, "most": 1, "broken": 0, "right": True}}))
-PY
-env CODENIB_SWEEP_COMMAND="python3 $WORK/stand-in-gpu.py" STUB_AGENT_PATCH="$WORK/norm.patch" "${SERVE[@]}" "$NORM" --no-open --port 0 --api-port 0 --preset fast >"$NORM_LOG" 2>&1 &
+env STUB_AGENT_PATCH="$WORK/norm.patch" "${SERVE[@]}" "$NORM" --no-open --port 0 --api-port 0 --preset fast >"$NORM_LOG" 2>&1 &
 PIDS+=($!)
 disown
 for _ in $(seq 1 180); do
@@ -1512,6 +1500,32 @@ print(json.dumps([
     {"name": "17b1-rests", "wait": 'textarea[placeholder^="Write here"], textarea[placeholder^="Go ahead"]', "timeout": 60000,
      "expect": "!document.querySelector('textarea[placeholder^=\"Go ahead\"]')"},
     {"name": "17c-there", "click": ".tp-handed >> nth=0", "wait": '.tv-title:has-text("What does HALF do"), .tb-path:has-text("What does HALF do"), .toolbar:has-text("What does HALF do")', "timeout": 15000, "settle": 600},
+    # A kernel is made faster in its thread: the sheet fills as it is measured.
+    {"name": "18-kernel", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 30000, "settle": 600},
+    {"name": "18a-looking", "click": ".start textarea", "type": "Make the scale kernel faster", "press": "Enter", "wait": ".vs", "timeout": 60000, "settle": 50},
+    {"name": "18b-why", "wait": '.vs-row:first-child .vs-bar', "timeout": 60000, "settle": 200,
+     "expect": "/^scale on the /.test(document.querySelector('.vs-head').textContent) && document.querySelector('.vs-input').textContent === 'n 400,000' && /ms$/.test(document.querySelector('.vs-ms').textContent)"},
+    {"name": "18c-tried", "wait": '.vs-row[data-verdict="faster"] .status-mark', "timeout": 90000},
+    {"name": "18d-rests", "wait": 'textarea[placeholder^="Write here"]', "timeout": 60000, "settle": 600,
+     "expect": "((rows) => rows.length === 3 && rows[1].dataset.state === 'wrong' && !rows[1].querySelector('.vs-keep, .vs-bar') && rows[2].getAttribute('aria-current') === 'true' && /^−\\d+%$/.test(rows[2].querySelector('.vs-saved').textContent) && /Its answer is right on new data at 2 sets of sizes/.test(document.querySelector('.vs-why').textContent))([...document.querySelectorAll('.vs-row')])"},
+    {"name": "18e-before", "click": ".vs-row:first-child .vs-pick", "wait": ".vs-held li", "settle": 200},
+    {"name": "18f-line", "click": ".vs-held li:first-child .icon-tool", "settle": 200, "type": "Unroll this one",
+     "expect": "/fast.scale.c:\\d, \\d+% of the time/.test(document.body.textContent) && document.activeElement.value === 'Unroll this one'"},
+    # Back to the code before, and to the fast one again, measured once more.
+    {"name": "18g-back", "click": ".vs-row:first-child .vs-keep", "wait": ".vs-row:first-child .status-mark", "timeout": 30000, "settle": 600,
+     "expect": "!document.querySelector('.vs-row:last-child .status-mark')"},
+    {"name": "18h-kept", "click": ".vs-row:last-child .vs-keep", "wait": ".vs-why >> text=Measured again as you kept it", "timeout": 60000, "settle": 600,
+     "expect": "!!document.querySelector('.vs-row:last-child .status-mark')"},
+    {"name": "18i-change", "click": ".vs-why button", "wait": ".review-page .vs", "timeout": 30000, "settle": 800,
+     "expect": "document.querySelectorAll('.review-page .vs-row').length === 3 && !!document.querySelector('.review-page .diff')"},
+    # It goes on with the code and does not measure it: the person does.
+    {"name": "18j-unmeasured", "click": '.app-sidebar >> text="Make the scale kernel faster"', "wait": 'textarea[placeholder^="Write here"]', "timeout": 15000, "settle": 400,
+     "expect": "!document.querySelector('.tp-measure')"},
+    {"name": "18k-unmeasured", "click": 'textarea[placeholder^="Write here"]', "press": "Enter", "wait": ".tp-measure:enabled", "timeout": 60000, "settle": 400,
+     "expect": "/^Measure scale on the /.test(document.querySelector('.tp-measure').innerText.trim()) && document.querySelectorAll('.vs-row').length === 3 && !document.querySelector('.vs-row .status-mark.is-done')"},
+    {"name": "18l-measured", "click": ".tp-measure", "wait": '.vs-row:nth-child(4)[data-verdict="faster"]', "timeout": 90000},
+    {"name": "18m-measured", "wait": '.vs-row:nth-child(4) .status-mark.is-done', "timeout": 30000, "settle": 800,
+     "expect": "!document.querySelector('.tp-measure') && /Unroll this one/.test(document.querySelector('.vs-row:nth-child(4) .vs-title').textContent)"},
 ]))
 PY
 STEPS="$(cat "$WORK/steps.json")"
@@ -1544,11 +1558,6 @@ beside = """((pres) => pres.length === 4 && pres.every((pre) => {
  && [...document.querySelectorAll('.is-add .dp-move')].some((m) => m.title === 'Reads src[k] from device memory, also read on line 14')
  && [...document.querySelectorAll('.is-del .dp-move:not(.is-lost)')].length === 5
  && ['.is-del', '.is-add'].every((side) => document.querySelector(`${side} .dp-move.is-lost`)?.title === 'May go to memory: it was not followed')"""
-measured = """((v) => v.querySelectorAll('.vs-row').length === 1 && v.querySelector('.vs-saved').textContent === 'Same'
- && [...v.querySelectorAll('.seg-option')].map((o) => o.textContent).join() === '512×512,8192×8192'
- && v.querySelector('h3').textContent === 'Time saved in blur on Stand-in'
- && document.querySelector('.tp-measure').innerText.trim() === 'Measure again: blur on the GPU')(document.querySelector('.vs'))"""
-marked = "[...document.querySelectorAll('.is-del .dp-move')].some((m) => m.title === 'Reads src.read(p) from device memory')"
 review = {"name": "18b-beside", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": beside}
 large = [
     {"name": "18-kernel", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": ".start textarea", "timeout": 60000, "settle": 500},
@@ -1558,33 +1567,10 @@ large = [
     {"name": "18d-line", "click": ".tp-far .tp-impact-row >> nth=0", "wait": ".file-editor .cm-content", "timeout": 15000, "settle": 500,
      # The list stays beside the code, to go on to its next line.
      "expect": f"/exp.src.k.. . all/.test(document.querySelector('.file-editor .cm-content').textContent) && {says}"},
-    # The kernel run beside what it was: as fast, at both sizes, and the marks
-    # of its source stay beside the change.
-    {"name": "18h-measuring", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": '.app-sidebar >> text="Write each result once"', "timeout": 60000, "settle": 500},
-    {"name": "18i-measuring", "click": '.app-sidebar >> text="Write each result once"', "wait": ".tp-measure:enabled", "timeout": 30000, "settle": 300,
-     "expect": "document.querySelector('.tp-measure').innerText.trim() === 'Measure blur on the GPU' && !document.querySelector('.vs')"},
-    {"name": "18j-measured", "click": ".tp-measure", "wait": ".vs-row", "timeout": 30000, "settle": 500, "expect": measured},
-    {"name": "18k-review", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": f"{marked} && !!document.querySelector('.vs-row')"},
-]
-# The agent measures what it tries by itself: each version is there while it still
-# works, and both are when it kept neither.
-tried = """((v) => v.querySelectorAll('.vs-row').length === 2 && !v.querySelector('.status-mark[data-status="done"]')
- && [...v.querySelectorAll('.vs-title')].map((t) => t.textContent).join() === 'Read colour.a once,Read as half4')(document.querySelector('.vs'))"""
-large += [
-    {"name": "18n-tries", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": ".start textarea", "timeout": 60000, "settle": 500},
-    {"name": "18o-first", "click": ".start textarea", "type": "Try two ways to make blur faster", "press": "Enter", "wait": ".vs-row", "timeout": 60000, "settle": 200,
-     "expect": "document.querySelectorAll('.vs-row').length === 1 && !document.body.innerText.includes('measure_kernel')"},
-    {"name": "18p-both", "wait": 'text="Neither way is faster, so the kernel is as it was."', "timeout": 60000, "settle": 700, "expect": f"{tried} && !document.querySelector('.tp-measure')"},
-    {"name": "18q-tried", "click": ".vs-row >> nth=1", "wait": 'text="Tried, not in the change"', "timeout": 15000, "settle": 500,
-     "expect": "/half4 colour/.test(document.querySelector('.rv-file').textContent) && /kept none of the versions/.test(document.querySelector('.review-sub').textContent)"},
 ]
 small = [
     {"name": "18e-small", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": '.app-sidebar >> text="Write each result once"', "timeout": 60000, "settle": 500},
     {"name": "18f-again", "click": '.app-sidebar >> text="Write each result once"', "wait": ".tp-far", "timeout": 30000, "settle": 500, "expect": fits},
-    {"name": "18l-measured", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": '.app-sidebar >> text="Write each result once"', "timeout": 60000, "settle": 500},
-    {"name": "18m-measured", "click": '.app-sidebar >> text="Write each result once"', "wait": ".vs-row", "timeout": 30000, "settle": 500,
-     "expect": f"{measured} && [...document.querySelectorAll('.vs-head > *')].every((e) => e.scrollWidth <= e.clientWidth + 1)"},
-    {"name": "18g-beside", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": f"{marked} && !!document.querySelector('.vs-row')"},
 ]
 for name, steps in (("large", large), ("small", small)):
     Path(work, f"norm-{name}.json").write_text(json.dumps(steps))

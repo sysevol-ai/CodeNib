@@ -76,6 +76,9 @@ export interface RepoInfo {
   base_commit?: string;
   description?: string;
   file_count?: number;
+  /** What its code was written in when it was opened; none, and it holds
+   *  documents only. */
+  languages?: string[];
   capabilities?: { symbol_navigation?: boolean };
 }
 
