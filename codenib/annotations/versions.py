@@ -67,6 +67,13 @@ def keep(repo: Path, task_id: str, version: str, state: Optional[Path] = None) -
 
     tasks = TaskStore(repo, state)
     task = tasks.get(task_id)
+    source = task.trials.get("source")
+    if source:
+        # Said before an agent at work is stopped for it.
+        raise AnnotationError(
+            f"{source.get('service')} holds these versions: CodeNib cannot put "
+            "one into this change yet"
+        )
     if task.diff.get("accepted") or task.diff.get("rejected"):
         raise AnnotationError("Part of this change was already applied or discarded")
     if task.status in ("queued", "running"):

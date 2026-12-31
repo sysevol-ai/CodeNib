@@ -82,11 +82,13 @@ rules are marked ✓. Run it before you commit.
 - **What was measured is in mono**, with figures of one width, wherever it
   stands: a percentage, a ratio, a duration, a count of lines, a tick on a
   scale. A sentence that has a number in it stays in the page's type. The
-  System ADE's two display readouts keep the light face they were drawn in.
+  two display readouts of the board of kernel measurements keep the light
+  face they were drawn in.
 - **One left edge.** The words of a page begin 48 px in from the main column,
   on every page, and the 24 px before them are for marks: a prompt, a bullet,
-  an arrow. Only the editor, the System ADE's board and the page before a
-  project is open keep an edge of their own. A box that holds one thing hangs
+  an arrow. Only the editor and the page before a project is open keep an
+  edge of their own, and the board of kernel measurements, which
+  `ade-check.mjs` draws and the window does not. A box that holds one thing hangs
   past the edge, so that what is in it stands on the edge; a card with a head
   of its own begins on the edge.
   A list under a box keeps the box's two lines: its marks under the ›, its
@@ -170,8 +172,8 @@ rest plain.
 
 1. Look at it at 1320×860 and 1000×650, with long names, with nothing in it,
    and while an agent works. Scroll each page to its end: what stood under
-   the System ADE ran to the window's edges for as long as only the first
-   screen was looked at. Open what the page opens: its dialogs, menus,
+   a board of measurements ran to the window's edges for as long as only the
+   first screen was looked at. Open what the page opens: its dialogs, menus,
    pickers and the editor's find panel were at other heights for as long as
    only pages were measured.
 2. Compare it with the same screen in Delta. Learn the reason for what is

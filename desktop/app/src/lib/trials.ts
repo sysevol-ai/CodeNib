@@ -1,6 +1,7 @@
 // A kernel being made faster: where its time goes, and the versions an agent
-// tried of it, as CodeNib measured each (codenib/tune). A version is told by
-// its answer first: one that is wrong is not timed.
+// tried of it, as CodeNib measured each (codenib/tune) or as a measuring
+// service holds them (codenib/tune/record.py). A version is told by its answer
+// first: one that is wrong is not timed.
 
 import { numbered } from "./lineComments.ts";
 
@@ -31,6 +32,12 @@ export interface Chip {
   limit?: { ms: number; name: string; why: string };
   /** The other sizes a faster version is timed at too, as `n 8,192`. */
   also?: { at: string }[];
+  /** Where a measuring service has it, and how it times there, in its words. */
+  machine?: string;
+  how?: string;
+  /** What every version is timed beside there, when that is not the code
+   *  before: "the reference". */
+  baseline?: string;
 }
 
 /** A faster version at another size: `slower` than the code before, or `same`,
@@ -39,11 +46,16 @@ export interface There {
   at: string;
   verdict: "slower" | "same";
   saved: number;
-  won: [number, number];
+  /** Absent where a service does not count turns. */
+  won?: [number, number];
 }
 
 export interface Result extends Seen {
-  state: "timed" | "wrong" | "measuring" | "none";
+  /** `failed`: a service could not time it, as one that does not build. */
+  state: "timed" | "wrong" | "measuring" | "none" | "failed";
+  /** How far a failed one got, and what the service calls its measurement. */
+  stage?: string;
+  evidence?: string;
   verdict?: "faster" | "same" | "slower";
   ms?: number;
   /** The share of the time it saves; less than 0 when it takes longer. */
@@ -79,6 +91,9 @@ export interface Version {
   diff: string;
   path: string;
   files?: { path: string; diff: string }[];
+  /** In a service's search: the version it was made from, and who made it. */
+  parent?: string;
+  by?: string;
 }
 
 export interface Trials {
@@ -95,6 +110,13 @@ export interface Trials {
   probes?: { title: string; of: string; share?: number; ms?: number }[];
   /** It is being measured as it is, for the first time. */
   looking?: boolean;
+  /** A measuring service holds this, and CodeNib read it there: nothing in it
+   *  was measured here, and none of it can be kept from here yet. */
+  source?: { service: string; search: string; read?: string };
+  /** Of a service's search: whether more is to come, and how many versions
+   *  it has where not all were sent. */
+  state?: "running" | "ended";
+  total?: number;
 }
 
 /** One version on the way down: what it took, by its turns, and the best there
@@ -113,6 +135,27 @@ export interface Step {
   led: boolean;
 }
 
+/** What every version on a chip is timed beside, in words. */
+export const baselineOf = (chip: Chip) => chip.baseline ?? "the code before";
+
+/** What a version is called in the window: its number where CodeNib measured
+ *  it, and its place among those shown where a service did, whose own names
+ *  are long. */
+export function calledOf(trials: Trials, id: string): string {
+  const at = trials.source ? trials.versions.findIndex((v) => v.id === id) : -1;
+  return at < 0 ? id : String(at + 1);
+}
+
+/** Who measured, where CodeNib did not: the service, its machine, how it times. */
+export function measuredBy(trials: Trials, chip: Chip): string[] {
+  if (!trials.source) return [];
+  const more = trials.total !== undefined && trials.total > trials.versions.length ? ` ${trials.versions.length} of its ${trials.total} versions are shown.` : "";
+  return [
+    `Measured by ${trials.source.service}${chip.machine ? ` on ${chip.machine}` : ""}, not by CodeNib.${more}`,
+    chip.how ? (/[.!?]$/.test(chip.how) ? chip.how : `${chip.how}.`) : "",
+  ];
+}
+
 /** The versions in the order they were tried, in ms of the code before: a
  *  turn's time is what it took of the code before in that very turn. */
 export function descent(trials: Trials, chip: Chip): Step[] {
@@ -122,7 +165,7 @@ export function descent(trials: Trials, chip: Chip): Step[] {
   const wrong = new Set(trials.versions.filter((v) => v.on[chip.id]?.state === "wrong").map((v) => v.id));
   const waits = (seen?: Seen) => seen?.split && seen.split[1] / (seen.split[0] + seen.split[1] || 1);
   return [
-    { id: BEFORE, title: "The code before", state: "timed", ms: before, turns: [], waits: waits(trials.before?.[chip.id]), best, led: false },
+    { id: BEFORE, title: baselineOf(chip).replace(/^./, (c) => c.toUpperCase()), state: "timed", ms: before, turns: [], waits: waits(trials.before?.[chip.id]), best, led: false },
     ...trials.versions.map((v): Step => {
       const r: Result = v.on[chip.id] ?? { state: "none" };
       const ms = r.saved === undefined || r.state === "wrong" ? undefined : before * (1 - r.saved);
@@ -137,9 +180,18 @@ export function descent(trials: Trials, chip: Chip): Step[] {
 /** The code before, where a version is asked for. */
 export const BEFORE = "0";
 
-/** What was measured of a task's kernel, where it has one. */
+/** What was measured of a task's kernel, where it has one. A search of a
+ *  measuring service is shown from its first reading, before anything is timed. */
 export const trialsOf = (task?: { trials?: Trials | Record<string, never> }): Trials | null =>
-  task?.trials && "versions" in task.trials && (task.trials.looking || task.trials.chips.some((c) => c.before !== undefined)) ? (task.trials as Trials) : null;
+  task?.trials && "versions" in task.trials && (task.trials.looking || task.trials.source || task.trials.chips.some((c) => c.before !== undefined))
+    ? (task.trials as Trials)
+    : null;
+
+/** A version by the name the window gives it, in a sentence. A service sends
+ *  the newest of a long search: what a version was made from may not be among them. */
+export function versionNamed(trials: Trials, id: string): string {
+  return trials.source && !trials.versions.some((v) => v.id === id) ? "a version that is not shown here" : `version ${calledOf(trials, id)}`;
+}
 
 /** Whether a time is about what moving the data once takes: as in
  *  codenib/tune/lens.py, which tells the agent so. */
@@ -156,7 +208,7 @@ export function atOtherSizes(chip: Chip, r: Result): string[] {
   const fine = known.filter((t) => t.verdict !== "slower").map((t) => t.at);
   const left = chip.also.map((a) => a.at).filter((at) => !known.some((t) => t.at === at));
   return [
-    ...slowerAt(r).map((t) => `At ${t.at} it takes ${percent(t.saved)} more time than the code before, and was quicker in ${t.won[0]} of ${t.won[1]} turns.`),
+    ...slowerAt(r).map((t) => `At ${t.at} it takes ${percent(t.saved)} more time than ${baselineOf(chip)}${t.won ? `, and was quicker in ${t.won[0]} of ${t.won[1]} turns` : ""}.`),
     fine.length ? `No loss could be told from chance at ${fine.join(" or ")}.` : "",
     r.timing ? `It is being timed at ${r.timing} now.` : left.length ? `It was not timed at ${left.join(" or ")}.` : "",
   ];

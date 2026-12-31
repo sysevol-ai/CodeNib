@@ -15,6 +15,12 @@ and an editor's minimalism. Each round on the look is scored against the sheet
 below and sent with screenshots; the round stands when the person who asked
 for it confirms it.
 
+The board of kernel measurements and the data path under it are not a screen
+of the window since 2026-12-31 (#1330): a reading is shown in the thread that
+measured it. The round below was done while they were, so its decisions and
+its sheet name them. Their parts keep the rules, `ade-check.mjs` draws the
+board, and the window steps that measured that screen went with it.
+
 ## What we took from others
 
 The round of 2026-12-31 began by reading how three other tools set their
@@ -88,8 +94,8 @@ changing this list.
    thread and in the review: its head, the numbers of its rows and what it
    found begin there, with the mark of each row in the 24 px before. In a
    thread it had begun 24 px before the words above it. Three pages keep an
-   edge of their own: the System ADE's
-   board the insets it was drawn with, the editor its gutter, and the page
+   edge of their own: the board of kernel measurements
+   the insets it was drawn with, the editor its gutter, and the page
    before any project is open its centred column. What stands under the board
    on the same page keeps the page's edge; it ran from one edge of the window
    to the other.
@@ -103,7 +109,7 @@ changing this list.
    and a sub-head, 16 for a document's text and the head of a section, 22 for
    the title of a page, 28 for a document's title and a large reading. 15 px is
    gone. A page has one title look (22 px in 500) and a list one label look
-   (13 px in 500, muted, in sentence case). The System ADE's answer and its
+   (13 px in 500, muted, in sentence case). The board's answer and its
    chosen ratio are larger and follow the window's width.
 8. **A reading is in mono**, with figures of one width, wherever it stands: a
    percentage on the data path, a ratio or a count of megabytes on the board,
@@ -240,7 +246,10 @@ beside them.
 
 Scored by the agent that did the round, from the measurements named. Main is
 the app at `9b5b0383` (#1307), measured the same way on the same eleven pages.
-C4, T3, K2 and X1 are judged by eye, and are the person's to confirm.
+C4, T3, K2 and X1 are judged by eye, and are the person's to confirm. One of
+the eleven was the data path with its board, which left the window after the
+round was measured (#1330): what the table says of it was read on that screen,
+and holds for its parts wherever they are drawn.
 
 | | Main | 2026-12-31 | What it rests on |
 |---|---|---|---|
@@ -282,8 +291,8 @@ build in the container the round was done in.
   hairline's colour, of which main has two.
 - `window-check.sh` measures, in the running window, that the bar, the page
   and the pane beside it lie on one surface and the sidebar on a lighter
-  one, the text edge of five pages, of a kernel's sheet and of
-  what stands under the board, the height of every bar, the height of the
+  one, the text edge of five pages and of a kernel's sheet, the height of
+  every bar, the height of the
   rows of a menu and of the palette, the size and corners of the keys, and
   the row of tools in a bar. Main's look fails each of them.
 - The window check's audit runs on every step, whatever the step is for. It

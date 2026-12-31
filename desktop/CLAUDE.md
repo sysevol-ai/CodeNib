@@ -21,6 +21,12 @@ for the run that the branch's next change starts.
 - `node --experimental-strip-types desktop/app/tools/<name>-check.mts` for
   each of `comments`, `reads`, `inbox`, `markdown` and `trials`. A `.mts` check
   imports `.ts` files with their extension and must not import the store.
+- `node desktop/app/tools/ade-check.mjs <out-dir>`, after `npm run build`: the
+  System ADE's board from `desktop/examples/transpose`, in Chromium. It starts
+  `python`, or the one `PYTHON` names, which must have CodeNib's dependencies;
+  `PLAYWRIGHT_FROM` names a `package.json` whose `node_modules` has Playwright.
+  Without `<out-dir>` the frames go to `runs/` in the current folder, which
+  git does not ignore.
 - `cargo test --locked` in `desktop/src-tauri`.
 - `desktop/app/tools/window-check.sh` with the stub agent, in WebKit as well as
   Chromium: the app's window is WebKit, and a Chromium-only pass is not the
@@ -44,6 +50,12 @@ work, which has two rows and not five, and failed on the Mac one run in three
 A step holds many rules in one expectation. When it fails, the check names
 the parts that were not met, under `not met:`. Read those first: the picture
 is a download away, and from a cloud session out of reach.
+
+The window check takes its steps once for every engine and colour scheme,
+against the same services. A stand-in whose state moves as it is used has to
+begin anew for each thread: `stub-measuring.py` holds one search for each
+thread that follows it. With one search for all of them, it has ended before
+the second engine looks.
 
 A new check goes into `.github/workflows/desktop.yml` in the same change, or
 nothing runs it: `inbox-check` crashed unnoticed from #1271 on.
