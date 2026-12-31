@@ -1,5 +1,7 @@
 # CodeNib Wiki — Graph Visualization Refactor Plan
 
+> **Status, 2026-12-31:** Abandoned. It planned to stay on Cytoscape, which #1038 removed.
+
 > Recovered 2026-06-03 after a session crash. This is the execution plan behind
 > PR #205 / branch `feat/graph-clustering-nav`. Phase 1 ("Files" layout) is
 > already in progress (commit `9bf4a19`). Companion direction memo:
