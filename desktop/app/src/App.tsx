@@ -594,7 +594,7 @@ function Shell() {
             )}
             {view.kind === "inbox" && (
               <>
-                <Toolbar parts={["Inbox"]} />
+                <Toolbar parts={["Board"]} />
                 <ScrollArea className="main-scroll">
                   <InboxView />
                 </ScrollArea>
@@ -606,7 +606,7 @@ function Shell() {
             {view.kind === "uncommitted" && <UncommittedScreen repo={view.repo} />}
             {view.kind === "revision" && (
               <>
-                <Toolbar parts={["Inbox", "Improve this passage"]} />
+                <Toolbar parts={["Board", "Improve this passage"]} />
                 <ScrollArea className="main-scroll">
                   <RevisionView key={view.id} repo={view.repo} id={view.id} />
                 </ScrollArea>
@@ -614,7 +614,7 @@ function Shell() {
             )}
             {view.kind === "docupdate" && (
               <>
-                <Toolbar parts={["Inbox", "Doc updates"]} />
+                <Toolbar parts={["Board", "Doc updates"]} />
                 <ScrollArea className="main-scroll">
                   <DocUpdateView key={view.id} repo={view.repo} id={view.id} />
                 </ScrollArea>

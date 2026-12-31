@@ -28,11 +28,21 @@ import { checkoutOf } from "@/lib/places";
 import { repoPath, useStore, type RepoData } from "@/lib/store";
 import { StepList, useTaskEvents } from "./TaskPane";
 import { readMarks, useMarksVersion } from "@/lib/threadMarks";
-import { Board } from "./Board";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Board, type BoardItem } from "./Board";
 import { StatusMark } from "./StatusMark";
 import { agentName } from "@/lib/model";
 
 const SHOWN = "codenib.inbox.view";
+/** What a proposal's state asks of the person. */
+const NEED: Record<DocUpdate["status"], Need> = {
+  needs_review: "needs",
+  working: "working",
+  failed: "failed",
+  nothing: "done",
+  applied: "done",
+  rejected: "done",
+};
 const GROUPS: { key: Need; label: string }[] = [
   { key: "needs", label: "Needs you" },
   { key: "working", label: "Working" },
@@ -56,6 +66,8 @@ interface Row {
   placeTitle: string;
   what: string;
   age: string;
+  /** What it taught, as edits to the docs that wait for review. */
+  docs: DocUpdate[];
 }
 
 function what(task: Task, need: Need, annotations: Annotation[]): string {
@@ -99,6 +111,9 @@ function rowsOf(
         place.kind === "file" ? place.file : place.kind === "page" ? (titles.get(place.page) ?? place.page) : "",
       what: what(task, need, annotations),
       age: ago(task.finished || task.created),
+      docs: (d?.docUpdates?.proposals ?? []).filter(
+        (u) => u.status === "needs_review" && u.thread.source === "codenib" && u.thread.id === task.id,
+      ),
     };
   });
 }
@@ -255,7 +270,7 @@ export function InboxView() {
   };
   const [expanded, setExpanded] = useState<string | null>(null);
   // It opens as it was left.
-  const [shown, setShown] = useState(() => localStorage.getItem(SHOWN) ?? "list");
+  const [shown, setShown] = useState(() => localStorage.getItem(SHOWN) ?? "board");
   const show = (view: string) => {
     localStorage.setItem(SHOWN, view);
     setShown(view);
@@ -276,6 +291,104 @@ export function InboxView() {
       toast.error(message(e));
     }
   };
+
+  const draftActs = (repo: string, draft: ThreadDraft) => (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() =>
+          void navigator.clipboard
+            .writeText(draft.text)
+            .then(() => toast("Copied the draft"))
+            .catch(() => toast.error("Could not copy"))
+        }
+      >
+        <Copy />
+        Copy
+      </Button>
+      {draft.url && (
+        <Button size="sm" variant="ghost" onClick={() => void backend.openExternal(draft.url)}>
+          <ExternalLink />
+          Open
+        </Button>
+      )}
+      {draft.kind === "reply" && (
+        <Button size="sm" onClick={() => void decideDraft(repo, draft, "send")}>
+          Send to GitHub
+        </Button>
+      )}
+      <Button size="sm" variant="ghost" onClick={() => void decideDraft(repo, draft, "discard")}>
+        <Trash2 />
+        Discard
+      </Button>
+    </>
+  );
+  // A drafted reply has no view of its own: its card opens it over the board.
+  const [reading, setReading] = useState<{ repo: string; id: string } | null>(null);
+  const read = reading && threads.flatMap(({ repo, inbox }) => (repo === reading.repo ? waitingDrafts(inbox).filter((d) => d.id === reading.id) : []))[0];
+
+  // What the board shows beside the threads. Edits to the docs that a thread
+  // here led to are on that thread's card instead.
+  const onCards = new Set(everyRow.flatMap((r) => r.docs.map((u) => `${r.repo}:${u.id}`)));
+  const said = (...parts: (string | false)[]) => parts.filter(Boolean).join(" · ");
+  const items: BoardItem[] = [
+    ...docUpdates
+      .filter((p) => !onCards.has(`${p.repo}:${p.update.id}`))
+      .map(({ repo, repoName, update }) => ({
+        id: `${repo}:docs:${update.id}`,
+        from: "docs" as const,
+        kind: "Doc update",
+        title: update.thread.title,
+        detail: said(
+          update.status === "working" ? "Reading the thread" : update.status === "failed" && "Did not finish",
+          `From ${threadSource(update.thread.source)}`,
+          [...new Set(update.edits.map((e) => e.path))].join(", "),
+          several > 1 && repoName,
+        ),
+        need: NEED[update.status],
+        at: update.created * 1000,
+        open: () => go({ kind: "docupdate", repo, id: update.id }),
+      })),
+    ...proposals.map(({ repo, repoName, revision }) => ({
+      id: `${repo}:wiki:${revision.id}`,
+      from: "docs" as const,
+      kind: "Wiki passage",
+      title: `Improve “${revision.quote.slice(0, 70)}”`,
+      detail: said(
+        revision.status === "working" ? "Writing" : revision.status === "failed" && "Did not finish",
+        revision.page_title,
+        several > 1 && repoName,
+      ),
+      need: NEED[revision.status],
+      at: revision.created * 1000,
+      open: () => go({ kind: "revision", repo, id: revision.id }),
+    })),
+    ...threads.flatMap(({ repo, repoName, inbox }) => [
+      ...waitingDrafts(inbox).map((draft) => ({
+        id: `${repo}:draft:${draft.id}`,
+        from: "github" as const,
+        kind: draft.kind === "question" ? "GitHub question" : "GitHub reply",
+        title: draft.text,
+        detail: said(draft.kind === "question" ? "Needs your answer" : "Not sent", `#${draft.thread}`, several > 1 && repoName),
+        need: "needs" as const,
+        at: Date.parse(draft.created) || 0,
+        open: () => setReading({ repo, id: draft.id }),
+      })),
+      ...inbox.tickets
+        .filter((ticket) => ticket.unread > 0)
+        .map((ticket) => ({
+          id: `${repo}:ticket:${ticket.id}`,
+          from: "github" as const,
+          kind: ticket.kind === "pull_request" ? "GitHub pull request" : "GitHub issue",
+          title: ticket.title || String(ticket.thread),
+          detail: said(`${ticket.unread} new ${ticket.unread === 1 ? "post" : "posts"}`, `#${ticket.thread}`, several > 1 && repoName),
+          need: "needs" as const,
+          at: Date.parse(ticket.updated) || 0,
+          open: () => ticket.url && void backend.openExternal(ticket.url),
+        })),
+    ]),
+  ].filter((i) => words.every((w) => [i.kind, i.title, i.detail].join(" ").toLowerCase().includes(w)));
 
   const Line = ({ row }: { row: Row }) => {
     const key = `${row.repo}:${row.task.id}`;
@@ -315,9 +428,9 @@ export function InboxView() {
       <Tabs value={shown} onValueChange={show} className="inbox-tabs">
         <div className="inbox-head">
           <h1 className="inbox-title">
-            Inbox.{" "}
+            Board.{" "}
             <span className="two-tone">
-              {rows.length === 0 && threadsWaiting === 0
+              {rows.length === 0 && count("needs") === 0
                 ? loading
                   ? ""
                   : "Nothing yet."
@@ -325,13 +438,13 @@ export function InboxView() {
             </span>
           </h1>
           <TabsList aria-label="View">
-            <TabsTrigger value="list">
-              <List />
-              List
-            </TabsTrigger>
             <TabsTrigger value="board">
               <Columns3 />
               Board
+            </TabsTrigger>
+            <TabsTrigger value="list">
+              <List />
+              List
             </TabsTrigger>
           </TabsList>
         </div>
@@ -392,34 +505,7 @@ export function InboxView() {
                       <span className="thread-text">{draft.text}</span>
                     </span>
                     <span className="thread-actions">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          void navigator.clipboard
-                            .writeText(draft.text)
-                            .then(() => toast("Copied the draft"))
-                            .catch(() => toast.error("Could not copy"))
-                        }
-                      >
-                        <Copy />
-                        Copy
-                      </Button>
-                      {draft.url && (
-                        <Button size="sm" variant="ghost" onClick={() => void backend.openExternal(draft.url)}>
-                          <ExternalLink />
-                          Open
-                        </Button>
-                      )}
-                      {draft.kind === "reply" && (
-                        <Button size="sm" onClick={() => void decideDraft(repo, draft, "send")}>
-                          Send to GitHub
-                        </Button>
-                      )}
-                      <Button size="sm" variant="ghost" onClick={() => void decideDraft(repo, draft, "discard")}>
-                        <Trash2 />
-                        Discard
-                      </Button>
+                      {draftActs(repo, draft)}
                     </span>
                   </div>
                 )),
@@ -586,14 +672,30 @@ export function InboxView() {
         </TabsContent>
 
         <TabsContent value="board" className="board">
-          <Board rows={rows} words={words} open={open} />
+          <Board rows={rows} items={items} words={words} open={open} />
         </TabsContent>
       </Tabs>
+      {reading && read && (
+        <Dialog open onOpenChange={(is) => !is && setReading(null)}>
+          <DialogContent className="add-dialog draft-dialog">
+            <DialogHeader>
+              <DialogTitle>
+                {read.kind === "question" ? "A question for you on" : "A reply drafted on"} #{read.thread}
+              </DialogTitle>
+              <DialogDescription>
+                {read.kind === "question" ? "The agent needs an answer." : "Nothing reaches GitHub until you send it."}
+              </DialogDescription>
+            </DialogHeader>
+            <p className="draft-text">{read.text}</p>
+            <DialogFooter>{draftActs(reading.repo, read)}</DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
 
-/** A task's steps, opened in place in the Inbox: the only place besides its
+/** A task's steps, opened in place in the list: the only place besides its
  *  own view that shows them. */
 function TaskSteps({ row, onOpen, onPlace }: { row: Row; onOpen: () => void; onPlace: () => void }) {
   const { go, data } = useStore();

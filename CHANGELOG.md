@@ -13,8 +13,10 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
-- Plan work on a board in the Mac app's Inbox. Write cards, drag one to *In
-  progress* to start its agent, and see each thread move to *Review* and *Done*.
+- Plan work on a board in the Mac app. It takes the Inbox's place and keeps its
+  list as a second tab. Write cards, drag one to *In progress* to start its agent,
+  and see each thread move to *Review* and *Done*. Edits to your docs and GitHub
+  replies wait in *Review* too, each with a coloured label.
   A card can say which files the change may touch and which command has to pass;
   CodeNib checks both and marks a change that breaks them. See
   [The board](desktop/README.md#the-board).

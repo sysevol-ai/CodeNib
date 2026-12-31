@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
 
 /** Threads pinned to the top of a repository's list, threads archived out of
- *  it (still in the Inbox), those whose finished subthreads are folded away, and
+ *  it (still on the board), those whose finished subthreads are folded away, and
  *  the tags the person put on threads. Kept on
- *  this Mac, per repository; the sidebar and the Inbox read the same marks. */
+ *  this Mac, per repository; the sidebar and the board read the same marks. */
 export type ThreadMarks = { pinned: string[]; archived: string[]; folded: string[]; tags: Record<string, string[]> };
 
 const KEY = "codenib.thread-marks:";
@@ -42,7 +42,7 @@ export function changeMarks(repo: string, edit: (m: ThreadMarks) => ThreadMarks)
   for (const l of listeners) l();
 }
 
-/** Re-render when any repository's marks change (the Inbox lists them all). */
+/** Re-render when any repository's marks change (the board lists them all). */
 export function useMarksVersion(): number {
   return useSyncExternalStore(subscribe, () => version);
 }

@@ -1,4 +1,4 @@
-// Check that an Inbox row's status, the place it names and the place a click
+// Check that a board row's status, the place it names and the place a click
 // opens all come from the same question.
 //
 //   node --experimental-strip-types tools/inbox-check.mts

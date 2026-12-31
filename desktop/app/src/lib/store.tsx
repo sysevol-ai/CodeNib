@@ -570,7 +570,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           backend.api<WikiProgress>(path, "GET", `${base}/wiki-progress`).catch(() => undefined),
         ]);
         if ("error" in listed) {
-          // Its questions and answers still reach the Inbox meanwhile. While
+          // Its questions and answers still reach the board meanwhile. While
           // it is only busy, keep its info too: reviews and the notes poll
           // need the repository's id. (Until it has a tree, open() reloads it.)
           if (isBusy(listed.error)) patchData(path, { info });
@@ -820,7 +820,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const shown: View = asked ? { kind: "start", repo: asked.path } : savedView();
       const first = "repo" in shown ? list.find((r) => r.path === shown.repo) : undefined;
       // Only the repository the person last had open starts by itself (the
-      // Inbox, which spans them, still needs one); otherwise the app waits at
+      // board, which spans them, still needs one); otherwise the app waits at
       // home, so launching it never indexes or writes a Wiki unasked.
       firstLoad.current = false;
       void backend.showsRepository(first?.path ?? null);

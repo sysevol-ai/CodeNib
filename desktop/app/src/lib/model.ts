@@ -352,6 +352,12 @@ export interface Revision {
   finished?: number;
 }
 
+/** The agent is done writing and CodeNib runs the change's checks. The words
+ *  are the ones `runner._checks` puts on the task meanwhile. */
+export function isChecking(task: Task): boolean {
+  return task.status === "running" && task.progress === "Running the tests";
+}
+
 /** One edit to one of the repository's own docs, proposed from a thread. */
 export interface DocEdit {
   path: string;

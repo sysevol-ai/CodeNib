@@ -1,7 +1,7 @@
 // A change task's pane, inside the worktree it runs in. It is not a terminal:
 // it shows what the agent read, edited and ran, on which Wiki pages, lets the
 // person send a follow-up in the same session, and ends the task the way the
-// Inbox does: review, merge, a pull request, or discard. Every session ends
+// board does: review, merge, a pull request, or discard. Every session ends
 // as something to review, never as scrollback.
 
 import {
@@ -1898,7 +1898,7 @@ function trailOf(events: TaskEvent[], files: { path: string }[] | null, running:
 
 /** One line for a task on the page it was started from: what it is doing
  *  now, and the way into its own view. The steps themselves are shown only
- *  there and in the Inbox, so no other page carries them. */
+ *  there and on the board, so no other page carries them. */
 export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
   const { data, go } = useStore();
   const annotations = data[repo]?.notes?.annotations ?? [];

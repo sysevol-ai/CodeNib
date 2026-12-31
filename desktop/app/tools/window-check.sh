@@ -1242,11 +1242,13 @@ print(json.dumps([
     {"name": "14wd1-github", "click": "text=Continue on GitHub", "settle": 200,
      "expect": "((u) => u.host === 'github.com' && u.searchParams.get('template') === 'bug_report.yml' && /no rows/.test(u.searchParams.get('error')) && /0.1.0, macOS 15.1/.test(u.searchParams.get('environment')))(new URL(window.__OPENED__))"},
     {"name": "14wd2-again", "run": "Array.prototype.flatMap = window.__flat; [...document.querySelectorAll('.report-page button')].find((b) => /Try again/.test(b.textContent)).click()", "settle": 400,
-     "expect": "!document.querySelector('.report-page') && /Needs you/.test(document.querySelector('.window-main').textContent)"},
+     "expect": "!document.querySelector('.report-page') && document.querySelectorAll('.board .board-col').length === 4 && /need you/.test(document.querySelector('.inbox-title').textContent)"},
     # Documents that point at code that is gone are one closed line in the
-    # Inbox, not a list, and none is fixed before the person says so.
-    {"name": "14wd2a-docs", "run": "window.__api = window.__TAURI__.core.invoke; window.__ASKED__ = []; const fix = (n, dir) => ({ id: 'f' + n, agent: 'claude-code', status: 'needs_review', created: n, edits: [{ path: dir + '/README.md' }], dropped: [], thread: { key: 'docs:' + n, source: 'docs', id: dir, title: dir + '/README.md', started: '', updated: new Date().toISOString(), requests: 0 } }); window.__TAURI__.core.invoke = async (cmd, args, o) => { const got = await window.__api(cmd, args, o); if (/doc-updates$/.test((args || {}).path || '')) { window.__ASKED__.push(args.method); if (args.method === 'GET') { got.proposals = [fix(1, 'experiments/results/a-very-long-experiment-name'), fix(2, 'notes')]; got.broken = [{ path: 'docs/moved.md', title: 'Moved', references: 2 }]; } } return got; }",
-     "wait": ".inbox-broken", "timeout": 20000, "settle": 200,
+    # board's list, not a list of their own, and none is fixed before the person says so.
+    {"name": "14wd2a-docs", "run": "window.__api = window.__TAURI__.core.invoke; window.__ASKED__ = []; const fix = (n, dir) => ({ id: 'f' + n, agent: 'claude-code', status: 'needs_review', created: n, edits: [{ path: dir + '/README.md' }], dropped: [], thread: { key: 'docs:' + n, source: 'docs', id: dir, title: dir + '/README.md', started: '', updated: new Date().toISOString(), requests: 0 } }); window.__TAURI__.core.invoke = async (cmd, args, o) => { const got = await window.__api(cmd, args, o); if (/doc-updates$/.test((args || {}).path || '')) { window.__ASKED__.push(args.method); if (args.method === 'GET') { got.proposals = [fix(1, 'experiments/results/a-very-long-experiment-name'), fix(2, 'notes'), { ...fix(3, 'docs'), thread: { ...fix(3, 'docs').thread, key: 'codex:s1', source: 'codex', id: 's1', title: 'Say how long a code lasts' } }]; got.broken = [{ path: 'docs/moved.md', title: 'Moved', references: 2 }]; } } return got; }",
+     "wait": ".board-kind.is-docs", "timeout": 20000, "settle": 200,
+     "expect": "((cards) => cards.length === 1 && !cards[0].draggable && /^Doc update/.test(cards[0].textContent) && /From Codex/.test(cards[0].textContent) && !/README.md.*README.md/.test(document.querySelector('.board').textContent))([...document.querySelectorAll('.board-col[aria-label=Review] .board-card:has(.is-docs)')])"},
+    {"name": "14wd2a1-list", "click": "[role=tab]:has-text('List')", "wait": ".inbox-broken", "settle": 200,
      "expect": "!document.querySelector('.inbox-broken').open && /3 documents point at code/.test(document.querySelector('.inbox-broken summary').textContent) && !window.__ASKED__.includes('POST')"},
     {"name": "14wd2b-docs-open", "click": ".inbox-broken summary", "settle": 300,
      "expect": "((rows) => rows.length === 3 && rows.every((r) => r.textContent.split('README.md').length <= 2) && /Fix$/.test(rows[2].textContent.trim()))([...document.querySelectorAll('.inbox-broken .task-row')])"},
@@ -1367,7 +1369,7 @@ print(json.dumps([
     # starts on that machine all the same.
     # What is chosen elsewhere by then is for other threads.
     {"name": "16e1-chosen", "run": "localStorage.setItem('codenib.task-mode', 'plan'); localStorage.setItem('codenib.task-model:claude-code', 'haiku')", "settle": 50},
-    {"name": "16f-elsewhere", "click": "text=Inbox", "wait": ".app-sidebar .sb-task:not(.sb-unsent *):has-text('Say in the README')", "timeout": 30000, "settle": 800,
+    {"name": "16f-elsewhere", "click": ".app-sidebar >> text=Board", "wait": ".app-sidebar .sb-task:not(.sb-unsent *):has-text('Say in the README')", "timeout": 30000, "settle": 800,
      "expect": "!document.querySelector('.start textarea') && !document.querySelector('.sb-unsent') && !document.querySelector('.tp-events')"},
     {"name": "16g-there", "click": ".app-sidebar .sb-task:has-text('Say in the README')", "wait": ".tp-events", "timeout": 30000, "settle": 800,
      "expect": "/Say in the README where coupons live/.test(document.querySelector('.tp-events').textContent) && !!document.querySelector('[aria-label=\"Mode: Auto\"]') && !!document.querySelector('[aria-label=\"Model: Default\"]')"},

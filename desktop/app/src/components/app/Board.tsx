@@ -1,4 +1,4 @@
-import { AlertTriangle, FolderGit2, Play, Plus } from "lucide-react";
+import { AlertTriangle, FileText, FolderGit2, Github, ListChecks, Play, Plus } from "lucide-react";
 import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { message, type WriterId } from "@/lib/backend";
 import { beyondLimits, whatFailed } from "@/lib/failed";
-import { agentName, planWaits, taskInput, threadRoot, type Annotation, type Card, type Need, type Task } from "@/lib/model";
+import { agentName, isChecking, planWaits, taskInput, threadRoot, type Annotation, type Card, type DocUpdate, type Need, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { cn } from "@/lib/utils";
@@ -24,7 +24,7 @@ const COLUMNS: { key: Column; label: string }[] = [
   { key: "done", label: "Done" },
 ];
 
-/** A thread as the Inbox has it. */
+/** A thread, as `InboxView` lists it. */
 export interface BoardRow {
   repo: string;
   repoName: string;
@@ -32,13 +32,32 @@ export interface BoardRow {
   need: Need;
   title: string;
   what: string;
+  /** What it taught, as edits to the docs that wait for review. */
+  docs: DocUpdate[];
+}
+
+/** What waits on the board and is no thread: edits to the docs from a session
+ *  outside CodeNib, a better Wiki passage, a GitHub reply. It is looked at, not
+ *  started, so it is not dragged. */
+export interface BoardItem {
+  id: string;
+  from: "docs" | "github";
+  /** What it is, in a few words. */
+  kind: string;
+  title: string;
+  detail: string;
+  need: Need;
+  /** When it came, in milliseconds. */
+  at: number;
+  open: () => void;
 }
 
 /** Where a thread stands. One that waits for a permission or a go-ahead is
- *  still under way; one that stopped is the person's to look at. */
-function columnOf({ task, need }: BoardRow): Column {
+ *  still under way; one that stopped is the person's to look at, and so is one
+ *  that is done but taught something the docs lack. */
+function columnOf({ task, need, docs }: BoardRow): Column {
   if (task.status === "queued" || task.status === "running" || planWaits(task)) return "doing";
-  return need === "done" ? "done" : "review";
+  return need === "done" && !docs.length ? "done" : "review";
 }
 
 type Held = { card: Card; repo: string } | { row: BoardRow; from: Column };
@@ -61,7 +80,12 @@ const SAYS = { place: "", start: "Start it", ask: "Say what to change", review: 
 /** The threads of every project by how far they are, after what is still to
  *  do. A card is written here, starts when it is dragged to *In progress*,
  *  and moves on by itself from there. */
-export function Board({ rows, words, open }: { rows: BoardRow[]; words: string[]; open: (row: BoardRow) => void }) {
+export function Board({ rows, items, words, open }: {
+  rows: BoardRow[];
+  items: BoardItem[];
+  words: string[];
+  open: (row: BoardRow) => void;
+}) {
   const { repos, data, call, go, refreshNotes } = useStore();
   // A project whose CodeNib is older has no cards to write.
   const writable = repos.filter((r) => !r.home && r.status === "ready" && data[r.path]?.notes?.cards);
@@ -143,7 +167,14 @@ export function Board({ rows, words, open }: { rows: BoardRow[]; words: string[]
   return (
     <>
       {COLUMNS.map(({ key, label }) => {
-        const mine = key === "todo" ? [] : rows.filter((r) => columnOf(r) === key);
+        const mine = (
+          key === "todo"
+            ? []
+            : [
+                ...rows.filter((r) => columnOf(r) === key).map((row) => ({ row, at: Date.parse(row.task.created) || 0 })),
+                ...items.filter((i) => (i.need === "working" ? "doing" : "review") === key).map((item) => ({ item, at: item.at })),
+              ]
+        ).sort((a, b) => b.at - a.at);
         const does = dropped(held, key);
         const n = key === "todo" ? cards.length : mine.length;
         return (
@@ -204,7 +235,22 @@ export function Board({ rows, words, open }: { rows: BoardRow[]; words: string[]
                   {card.limits.command && <span className="board-limit">Has to pass {card.limits.command}</span>}
                 </Item>
               ))}
-            {mine.map((row) => {
+            {mine.map((one) => {
+              if ("item" in one) {
+                const { item } = one;
+                return (
+                  <Item
+                    key={item.id}
+                    id={item.id}
+                    onOpen={item.open}
+                    kind={<Kind from={item.from}>{item.kind}</Kind>}
+                    mark={<StatusMark status={item.need} />}
+                    title={item.title}
+                    detail={item.detail}
+                  />
+                );
+              }
+              const { row } = one;
               const wrong = key === "review" ? [beyondLimits(row.task), whatFailed(row.task)].filter((w) => !!w) : [];
               return (
                 <Item
@@ -213,9 +259,19 @@ export function Board({ rows, words, open }: { rows: BoardRow[]; words: string[]
                   className={cn(held && "row" in held && held.row.task.id === row.task.id && "is-held")}
                   onOpen={() => open(row)}
                   drags={key === "review" ? drags({ row, from: key }, row.task.id) : undefined}
+                  kind={isChecking(row.task) && <Kind from="checks">Checking</Kind>}
                   mark={<StatusMark status={row.need} />}
                   title={row.title}
                   detail={[key !== "done" && row.what, several && row.repoName].filter(Boolean).join(" · ") || agentName(row.task.agent)}
+                  end={
+                    row.docs.length > 0 && (
+                      <button type="button" className="board-docs" onClick={() => go({ kind: "docupdate", repo: row.repo, id: row.docs[0].id })}>
+                        <Kind from="docs">
+                          {row.docs.length} doc {row.docs.length === 1 ? "update" : "updates"}
+                        </Kind>
+                      </button>
+                    )
+                  }
                 >
                   {wrong.map((w) => (
                     <span key={w.words} className="board-wrong" title={w.detail}>
@@ -250,10 +306,24 @@ function cardBelow(e: DragEvent): string {
   return "";
 }
 
+const ICONS = { docs: FileText, github: Github, checks: ListChecks };
+
+/** What a card is, or what is done to it, where that is not plain from it. */
+function Kind({ from, children }: { from: keyof typeof ICONS; children: ReactNode }) {
+  const Icon = ICONS[from];
+  return (
+    <span className={`board-kind is-${from}`}>
+      <Icon aria-hidden="true" />
+      <span>{children}</span>
+    </span>
+  );
+}
+
 /** A div, as a button cannot be dragged by its words in every browser. */
-function Item({ id, className, title, detail, mark, end, drags, onOpen, children }: {
+function Item({ id, className, kind, title, detail, mark, end, drags, onOpen, children }: {
   id: string;
   className?: string;
+  kind?: ReactNode;
   title: string;
   detail: string;
   mark?: ReactNode;
@@ -270,6 +340,7 @@ function Item({ id, className, title, detail, mark, end, drags, onOpen, children
   return (
     <div className={cn("board-card", className)} data-card={id} {...drags}>
       <div className="board-open" role="button" tabIndex={0} onClick={onOpen} onKeyDown={onKeyDown}>
+        {kind}
         <span className="board-title">
           {mark}
           <span>{title}</span>

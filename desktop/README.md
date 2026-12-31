@@ -15,7 +15,7 @@ files, README and docs open beside it.
 Select words on a page to comment on them, ask the agent about them, have it
 propose a better paragraph, or request a change to the code. Notes and answers
 sit in the margin beside the words they are about; proposed paragraphs and
-code changes wait in the Inbox until you accept or discard them. Each file
+code changes wait on the board until you accept or discard them. Each file
 lists the pages that cite it, as each page links to the code it cites.
 
 A repository is one entry however many checkouts it has. Its Wiki is built
@@ -562,27 +562,34 @@ the lead agent spoke to it, not you. The index is built the first time you
 open a file's history and kept in the repository's git directory. Set
 `CODENIB_MEMORY=0` to turn it off.
 
-## The Inbox
+## The board
 
-The Inbox gathers, from every repository and host, what waits for you: new
+The board gathers, from every repository and host, what waits for you: new
 answers, changes to review, better paragraphs the agent proposed, and, when a
 repository runs [`codenib threads`](../docs/threads.md), its GitHub threads.
 There, replies the always-on agent drafted can be copied, opened, sent to
 GitHub or discarded (nothing reaches GitHub until you send it), questions it
 has for you are listed, and issues and pull requests with new posts link to
-GitHub. Each task says on which host and branch it runs; a change still at
-work opens on its worktree.
+GitHub.
 
-### The board
-
-*Board*, beside *List*, shows the same threads in four columns: To do, In
-progress, Review and Done. Write down work before you start it: **+** adds a
-card to *To do*, for one of the projects that are open.
+It has four columns: To do, In progress, Review and Done. Write down work before
+you start it: **+** adds a card to *To do*, for one of the projects that are
+open. *List*, beside *Board*, shows the same threads as a list, with the
+documents that point at code that moved. There, each task says on which host and
+branch it runs, and a change still at work opens on its worktree.
 
 Drag a card to *In progress*, or press its play button, and its agent starts.
 The thread then moves by itself: to *Review* when it needs you, and to *Done*
-once you have settled it. A thread dragged to *Done* opens its review, where you
+once you have settled it. While CodeNib runs its tests and checks its limits, the
+card says *Checking*. A thread dragged to *Done* opens its review, where you
 merge it or open a pull request; nothing is merged by dragging.
+
+A coloured label marks what is not a thread: *Doc update*, for
+[edits to your docs](../docs/doc-updates.md) that a Claude Code or Codex session
+outside the app led to, *Wiki passage*, and *GitHub reply*, *question*, *issue*
+or *pull request*. These wait in *Review*; click one to read it. When a thread of
+the app leads to edits to the docs, its own card says so and stays in *Review*
+until you accept or discard them.
 
 A card can hold a change to two limits:
 
@@ -638,7 +645,7 @@ client ID.
 ### Usage log
 
 Accounts also has a usage log, off until you turn it on. It counts, per day on
-your Mac's calendar, how often you opened each kind of view (Home, Inbox, a
+your Mac's calendar, how often you opened each kind of view (Home, the board, a
 Wiki page, Files, Map, Impact, Walkthrough, a review, and whether the page or
 file was another checkout's), sent a note, a question, a change or a
 follow-up, accepted or discarded a change, read a past session or commit

@@ -1366,6 +1366,49 @@ mark.anchor.is-focus {
   color: var(--muted-ink);
 }
 
+.board-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+
+.board-kind svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.board-kind.is-docs {
+  color: var(--docs);
+}
+
+.board-kind.is-github {
+  color: var(--github);
+}
+
+/* Something is being done: it stands out from the names of kinds. */
+.board-kind.is-checks {
+  align-self: flex-start;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--plate);
+}
+
+/* Its own button under the card's, as it opens something else. */
+.board-docs {
+  display: block;
+  margin: -4px 0 6px 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.board-docs:hover {
+  background: var(--hover);
+}
+
 .board-limit {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1394,6 +1437,14 @@ mark.anchor.is-focus {
   position: absolute;
   top: 7px;
   right: 7px;
+}
+
+.draft-text {
+  max-height: 50vh;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .card-dialog form {

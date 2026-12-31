@@ -2,7 +2,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   FileDiff,
-  Inbox,
+  Columns3,
   MoreHorizontal,
   PenLine,
   Pin,
@@ -160,7 +160,7 @@ function NewTag({ thread, onClose }: { thread: ListedThread; onClose: () => void
         <DialogHeader>
           <DialogTitle>New tag</DialogTitle>
           <DialogDescription>
-            For “{thread.title.slice(0, 60)}”. Tags stay on this Mac; filter by them in the Inbox.
+            For “{thread.title.slice(0, 60)}”. Tags stay on this Mac; filter by them on the board.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -331,7 +331,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
   if (place) setHeld(place);
   else if (!current && held) setHeld(null);
   const all = holdPlace(listed, held);
-  // The person's marks are kept for each copy, as the Inbox reads them.
+  // The person's marks are kept for each copy, as the board reads them.
   useMarksVersion();
   const marked = (t: ListedThread, as: "pinned" | "archived" | "folded") => readMarks(t.repo.path)[as].includes(t.task);
   const mark = (t: ListedThread, as: "pinned" | "archived" | "folded", on: boolean) =>
@@ -396,7 +396,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
   const archive = (t: ListedThread) => {
     mark(t, "pinned", false);
     mark(t, "archived", true);
-    toast("Archived; it stays in the Inbox", { action: { label: "Undo", onClick: () => mark(t, "archived", false) } });
+    toast("Archived; it stays on the board", { action: { label: "Undo", onClick: () => mark(t, "archived", false) } });
   };
   // Go ▸ Pin, Rename, Tag and Archive Task act on the task in view,
   // as Delta's thread commands do.
@@ -791,8 +791,8 @@ export function AppSidebar() {
           </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton onClick={() => go({ kind: "inbox" })} isActive={view.kind === "inbox"}>
-              <Inbox />
-              <span>Inbox</span>
+              <Columns3 />
+              <span>Board</span>
               {needs > 0 && (
                 <span className="sb-count" aria-label={`${needs} need you`}>
                   <StatusMark status="needs" />
