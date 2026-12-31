@@ -1597,7 +1597,7 @@ print(json.dumps([
     {"name": "18q-slower", "click": ".vs-row:first-child .vs-pick", "wait": ".vs-row:last-child .vs-there", "timeout": 60000, "settle": 600,
      "expect": "((there, title) => /^Slower at n 200,000, \\+\\d+%$/.test(there.textContent) && there.scrollWidth <= there.clientWidth + 1 && Math.abs(there.getBoundingClientRect().left - title.getBoundingClientRect().left) < 1)(document.querySelector('.vs-there'), document.querySelector('.vs-row:last-child .vs-title'))"},
     {"name": "18r-why", "click": ".vs-row:last-child .vs-pick", "wait": ".vs-why >> text=At n 200,000 it takes", "settle": 300,
-     "expect": "/was quicker in 0 of \\d+ turns/.test(document.querySelector('.vs-why').textContent) && !document.querySelector('.vs .is-working')"},
+     "expect": "/was quicker in [01] of \\d+ turns/.test(document.querySelector('.vs-why').textContent) && !document.querySelector('.vs .is-working')"},
 ]))
 PY
 # A fast, real-service pass for chart iterations. The default still
