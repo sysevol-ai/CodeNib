@@ -720,7 +720,7 @@ scored the screens before it at 64 (thread), 66 (review), 84 (data path) and
 
 Learned: there is no light scheme. The tokens hold one theme, so the window
 check under `SCHEMES=light` draws the dark pages again; what was written above
-as "the light scheme was not looked at" should read "there is none". Whether
-to make one is the person's call. Not seen: WebKit, the Mac, a window of
+as "the light scheme was not looked at" should read "there is none". Asked on
+2026-12-31, the person said not to make one for now. Not seen: WebKit, the Mac, a window of
 1000 by 650, a running thread's steps. The part line under the tightest part
 ("Tightest · memory bandwidth") now wraps to three lines in a narrow part.
