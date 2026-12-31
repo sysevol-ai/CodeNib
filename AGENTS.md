@@ -160,7 +160,7 @@ make multilang-tools # install active SCIP/LSP plus cold-start SCIP/LSP smoke to
 make toolchain-doctor # verify locally installed toolchain commands resolve on PATH
 make scip         # install active SCIP toolchain under CODENIB_SCIP_TOOLS_DIR
 make zoekt-tool   # install Zoekt binaries under CODENIB_SCIP_TOOLS_DIR
-make web-deps     # install Next.js frontend dependencies
+make web-deps     # install the Wiki frontend's dependencies (Vite + React)
 make scip-cold-start-system-deps-ubuntu # install Ubuntu base deps for cold-start tools
 make scip-cold-start-tools # install Java/C#/JVM/Ruby/PHP SCIP smoke toolchains
 make lsp-smoke-tools # install Java/C#/Ruby/PHP/Kotlin LSP smoke tools
@@ -211,7 +211,17 @@ Black or isort can produce changes that fail the release all-files check.
   dependency chain and restack dependents so their diffs stay clean.
 - Before merging, confirm the PR is not draft, is mergeable, has no failing
   required checks, and has all dependent changes merged or explicitly accounted
-  for. Treat cancelled checks as incomplete, not green.
+  for. Treat cancelled checks as incomplete, not green, and a PR with no checks
+  at all as untested: a macOS job cancelled for want of a runner, or a PR whose
+  CI never started, ran nothing.
+- Squash-merge with an explicit subject and body (`gh pr merge <n> --squash
+  --subject … --body …`). GitHub's default message joins the branch's commit
+  bodies and keeps their `Co-authored-by` trailers. When a later PR says it
+  contains or replaces an earlier one, merge only what the earlier one still
+  adds, and say so in the message.
+- A PR runs only the unit tier. The integration and serial tiers run after the
+  merge, on main, and a red `unit` there hides them (it runs with `-x`, and
+  every later job needs it). Look at main's Full CI after merging.
   Inspect unresolved review threads as well as check statuses. Resolve valid
   findings; verify provider-protocol findings against current official schemas
   and record the evidence before resolving a false positive.
@@ -305,8 +315,9 @@ ones for the README.
   ships as `NAME-light.svg` and `NAME-dark.svg` in a `<picture>` element. The
   product captures are the only images that keep their own dark surface.
 - Keep captures current. When the Wiki's map or Overview changes, take the
-  README's captures again with `node web/scripts/capture-readme.mjs`; do not
-  retouch them. A moving capture ships with a still one for readers who turn
+  README's captures again with `node web/scripts/capture-readme.mjs`; when the
+  app window on codenib.ai changes, film it again with
+  `node web/scripts/capture-readme-app.mjs`. Do not retouch them. A moving capture ships with a still one for readers who turn
   motion off.
 - No raw output as illustration. Logs, long command output and generated
   files belong behind a link to the page that explains them, not in the
@@ -316,6 +327,10 @@ ones for the README.
 
 ## Testing Guidance
 
+- A fix comes with a test that fails on main and passes with the fix. A PR's
+  Testing section names the failures that also fail on main, and what was not
+  run: a real agent rather than the stub, WebKit, a Mac. Known environment
+  failures are listed in `test/CLAUDE.md`.
 - For repeated edits on a trusted Python checkout, `make record-impact`,
   `make plan-impact` and `make test-impact` use one private recording per
   worktree. Set `IMPACT_BASE` consistently (default `HEAD`). The plan only
@@ -418,6 +433,18 @@ ones for the README.
   `codenib/graph/code_graph.py` and checking C++ decoder parity under `core/`.
 - New languages should flow through the language registry instead of adding
   isolated dispatch maps.
+- Git run on a person's checkout must not depend on their git settings. Build
+  its command with `_git_argv` in `codenib/annotations/runner.py` (colour,
+  `core.quotePath`, `diff.noprefix` and `diff.mnemonicPrefix` off; no external
+  diff or textconv), and pass `-z` for lists of names. A look that runs in the
+  background sets `GIT_OPTIONAL_LOCKS=0` and must not refresh the index: a
+  `git diff` that locked a submodule's index lost agents' edits in 91 of 910
+  turns (#1285). `diff.noprefix` once changed what the time machine read
+  (#1271).
+- Opening a project only reads it. CodeNib's own Python starts with `-P`
+  (`codenib/_module_command.py`), so a project's `random.py` or `json.py`
+  cannot stand in for the standard library (#1271). Git is never started in
+  the home folder or above it (#1277).
 - ContextBench source-overlap diagnostics must use the pinned official
   `Gold.line_spans_init()` normalization (available as `gold_line_spans` in
   evaluator reports), not raw annotation path strings. Container-prefixed

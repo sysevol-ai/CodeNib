@@ -3070,9 +3070,9 @@ export function TaskView({
               {(task.status === "needs_review" || (task.kind === "change" && task.branch && !running) || checkout) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button size="icon-xs" variant="ghost" aria-label="More for this thread" title="Pull request, fork, its worktree, discard">
+                    <button type="button" className="icon-tool" aria-label="More for this thread" title="Pull request, fork, its worktree, discard">
                       <MoreHorizontal />
-                    </Button>
+                    </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="wb-menu tv-more">
               {task.status === "needs_review" && (

@@ -17,9 +17,11 @@ GitHub Actions has ten workflow files:
   language matrix, runs a strict documentation build, and verifies the
   public-document boundary for changes that the main CI intentionally ignores.
 - `.github/workflows/auto-label.yml` ("Label PRs") applies the path-based
-  `scope/*` / `type/*` label taxonomy to pull requests with `actions/labeler@v5`,
-  driven by `.github/labeler.yml`. It uses `pull_request_target` solely for
-  metadata writes and never checks out or executes pull-request content.
+  `scope/*` / `type/*` label taxonomy to pull requests with `actions/labeler`,
+  driven by `.github/labeler.yml`. It runs on `pull_request` and only for
+  branches of this repository; a fork's pull request is labelled by hand.
+  GitHub refuses `pull_request_target` on public repositories unless an
+  Actions policy allows it.
 - `.github/workflows/label-sync.yml` ("Sync labels") syncs the repository label
   set from `.github/labels.yml` with `EndBug/label-sync@v2` — on pushes to
   `main` that touch that file or the workflow file itself, or on manual
@@ -43,7 +45,7 @@ GitHub Actions has ten workflow files:
 
 | Event | Notes |
 |-------|-------|
-| `pull_request` to any branch (`"*"`) | `ci.yml` runs the hosted unit gate. Drafts defer it until ready for review unless labeled `full-ci`; concurrency cancels an older run for the same PR head ref. |
+| `pull_request` to any branch (`"**"`) | `ci.yml` runs the hosted unit gate. Drafts defer it until ready for review unless labeled `full-ci`; concurrency cancels an older run for the same PR head ref. A stacked PR whose base has a slash, such as `feat/x`, gets CI too (`"*"` did not match it). |
 | `push` to `main` / `master` | `ci-full.yml` runs the trusted full workflow, subject to `paths-ignore` and serial-path classification. |
 | `schedule` — `cron: "0 7 * * *"` | 07:00 UTC daily. Forces a **full serial-chain run** so the `graph.pkl` cache and C++ parity never silently rot on light-only weeks. |
 | `workflow_dispatch` | Runs `ci-full.yml` with `skip_tests`, a `test_tier` choice (`light` / `full`, default `full`), and an optional `cold_parser_cache` bootstrap check. |

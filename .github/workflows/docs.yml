@@ -26,7 +26,8 @@ on:
       - ".github/workflows/docs.yml"
   pull_request:
     branches:
-      - "*"
+      # "**" also matches a base with a slash, so a stacked PR gets CI.
+      - "**"
     paths:
       - "**.md"
       - "docs/**"

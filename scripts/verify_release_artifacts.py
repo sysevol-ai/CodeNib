@@ -24,7 +24,7 @@ class ReleaseValidationError(RuntimeError):
 README_CITATION_MARKERS = (
     "## Citation",
     "https://arxiv.org/abs/2607.25431",
-    "@misc{yu2026codenibmultiviewdataserving,",
+    "@misc{yu2026codenibincrementalmultiviewcode,",
 )
 MCP_OWNERSHIP_MARKER = "mcp-name: ai.codenib/codenib"
 WORKSPACE_OWNER_EXTENSION = "codenib/_workspace_owner_impl.abi3.so"

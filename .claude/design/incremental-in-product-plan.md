@@ -1,5 +1,7 @@
 # Making the paper's incremental mechanisms real in the product
 
+> **Status, 2026-12-31:** Shipped in #332 (2026-07-24). The rules for patching a graph are in [`codenib/graph/CLAUDE.md`](../../codenib/graph/CLAUDE.md).
+
 **Status:** agreed, not started. **Target:** launch week (paper + code + HF + app).
 **Owner:** Yash. **Written:** 2026-07-22.
 
