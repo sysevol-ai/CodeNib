@@ -1259,7 +1259,8 @@ async def get_task_data_path(repo_id: str, task_id: str, request: Request) -> di
 async def read_task_search(repo_id: str, task_id: str, request: Request) -> dict:
     """Read again the search this thread shows, at the measuring service that
     holds it (``codenib.tune.service``). The window asks while the thread is
-    looked at. A read that fails leaves what was shown."""
+    looked at. A read that fails leaves what was shown, and so does one that
+    answers after the thread came to follow another search."""
 
     space = await _local_space(request, repo_id)
     tasks = TaskStore(space.repo, space.state)
@@ -1268,7 +1269,7 @@ async def read_task_search(repo_id: str, task_id: str, request: Request) -> dict
         if not source:
             raise HTTPException(status_code=409, detail="This thread shows no search")
         found = await measuring.read(source["service"], source["search"])
-        shown = await asyncio.to_thread(measuring.show, tasks, task_id, found)
+        shown = await asyncio.to_thread(measuring.show, tasks, task_id, found, source)
         return {"trials": shown}
     except measuring.ServiceError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc

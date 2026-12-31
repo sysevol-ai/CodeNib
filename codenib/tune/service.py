@@ -189,7 +189,19 @@ async def read(name: str, search: str) -> Dict[str, Any]:
     return found
 
 
-def show(tasks: Any, task_id: str, found: Dict[str, Any]) -> Dict[str, Any]:
+def _names(source: Any) -> tuple:
+    """Which search a ``source`` names, and at which service."""
+
+    source = source if isinstance(source, dict) else {}
+    return source.get("service"), source.get("search")
+
+
+def show(
+    tasks: Any,
+    task_id: str,
+    found: Dict[str, Any],
+    following: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """Make a thread show what a service holds of a search, and return what
     the thread shows from then on.
 
@@ -197,10 +209,18 @@ def show(tasks: Any, task_id: str, found: Dict[str, Any]) -> Dict[str, Any]:
     told apart by ``source``, and that is looked at under the lock of the
     thread's store in the same step as the write: a search that was read while
     the thread began to measure here is dropped, not written over it.
+
+    A read again passes ``following``, the source it set out from, and is kept
+    only while the thread still follows that search. The service can take
+    seconds to answer; a thread whose agent named another search in that time
+    keeps the agent's choice, looked at under the same lock in the same step.
+    Without ``following``, as when the agent names a search, ``found`` is kept.
     """
 
     with tasks.lock:
         was = tasks.get(task_id).trials
         if was and not was.get("source"):
+            return was
+        if following is not None and _names(was.get("source")) != _names(following):
             return was
         return tasks.update(task_id, trials=found).trials

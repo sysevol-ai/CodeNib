@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import subprocess
 import sys
@@ -182,6 +183,58 @@ def test_a_read_that_fails_leaves_what_was_shown(client, repo, held):
     assert "gpu-box" in failed.json()["detail"]
     assert "does not say what it saves" in failed.json()["detail"]
     assert tasks.get(task).trials == shown
+
+
+def test_a_read_again_does_not_undo_the_search_its_agent_named_since(
+    client, repo, held, monkeypatch
+):
+    """The window's read of a search is under way when the thread's agent names
+    another one. What comes back is of a search the thread no longer follows:
+    kept, it would be the one read again from then on."""
+
+    both = {
+        "s-1": record(version("p1", state="measuring")),
+        "s-2": record(version("q1", state="measuring")),
+    }
+    held.write_text(json.dumps(both))
+    tasks = TaskStore(repo)
+    task = tasks.create(["01mavezrphh9abyn9ttjn7rd1b"], "change").id
+    assert said_by_its_agent(tasks, task, repo, service="gpu-box", search="s-1")[0]
+
+    read, named = service.read, []
+
+    async def answers_late(name: str, search: str) -> dict:
+        found = await read(name, search)
+        if search == "s-1" and not named:
+            # The service has answered the window. Before that answer is kept,
+            # the agent's own `tune show` runs from its start to its end.
+            named.append(None)
+            named[0] = await asyncio.to_thread(
+                said_by_its_agent, tasks, task, repo, service="gpu-box", search="s-2"
+            )
+        return found
+
+    monkeypatch.setattr(service, "read", answers_late)
+    url = f"/api/repos/kernels/tasks/{task}/search"
+    answered = client.post(url)
+    assert named and named[0] and named[0][0], named
+    assert answered.status_code == 200, answered.text
+    assert answered.json()["trials"]["source"]["search"] == "s-2"
+    shown = tasks.get(task).trials
+    assert shown["source"]["search"] == "s-2" and shown["versions"][0]["id"] == "q1"
+
+    # The next read is of the search the agent named, and is kept.
+    both["s-2"] = record(version("q1", state="wrong"), state="ended")
+    held.write_text(json.dumps(both))
+    assert client.post(url).status_code == 200
+    shown = tasks.get(task).trials
+    assert shown["source"]["search"] == "s-2" and shown["state"] == "ended"
+
+    # Nor does a read make a thread show a search when it shows none by then.
+    tasks.update(task, trials={})
+    following = {"service": "gpu-box", "search": "s-2"}
+    assert service.show(tasks, task, dict(shown), following) == {}
+    assert tasks.get(task).trials == {}
 
 
 def test_what_was_measured_here_is_not_replaced(client, repo, held):

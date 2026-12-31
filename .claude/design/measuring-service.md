@@ -58,7 +58,13 @@ draws for a kernel measured here.
    minute after it has ended, since a search may be taken up again. One read
    at a time: a tick is skipped while the read before it has not answered. A
    read that fails leaves what was shown, and the sheet says since when and
-   why.
+   why. A read is kept only while the thread still follows the search it set
+   out to read: the service can take seconds to answer, and an answer that
+   comes after the agent named another search would undo that choice, and be
+   the search read again from then on. `service.show` is given the source the
+   read set out from and compares it under the lock of the thread's store, in
+   the same step as the write (found in review of the pull request that added
+   this).
 
 ## What is kept apart, and why
 
