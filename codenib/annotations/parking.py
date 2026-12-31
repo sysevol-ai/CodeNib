@@ -165,7 +165,6 @@ def _may_rest(task: Task) -> bool:
         task.kind == "change"
         and bool(task.worktree)
         and not task.parked
-        and not task.crew
         and not task.joining
         and task.status in ("needs_review", "done", "failed")
     )

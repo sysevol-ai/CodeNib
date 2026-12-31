@@ -6,6 +6,7 @@
 
 """Pytest fixtures shared across test modules."""
 
+import os
 import shutil
 import subprocess
 import time
@@ -33,6 +34,10 @@ ARRAYVEC_REPO_REF = "0.7.4"
 GJSON_REPO_URL = "https://github.com/tidwall/gjson.git"
 GJSON_REPO_PATH = Path("/tmp/tidwall_gjson_test_repo")
 GJSON_REPO_REF = "v1.17.1"
+
+
+# A thread may be named by the person's own agent. No test spends their plan.
+os.environ["CODENIB_THREAD_TITLES"] = "0"
 
 
 @pytest.fixture
