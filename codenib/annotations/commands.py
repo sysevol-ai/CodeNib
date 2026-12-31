@@ -408,6 +408,11 @@ def agent_commands(agent: str, repo: Path) -> Dict[str, Any]:
     offers: Dict[str, Any] = {"commands": [], "models": []}
     if agent == "codex":
         offers = {"commands": codex_skills(repo), "models": codex_models(repo)}
+    elif agent == "antigravity":
+        from .agents import EFFORTS
+        from .antigravity import models
+
+        offers["models"] = models(repo, list(EFFORTS[agent]))
     else:
         from .agents import ClaudeCode, agent_for, work_for
 

@@ -103,6 +103,8 @@ import { StepLetter } from "./StepLetter";
 import { SessionBar, useSession } from "./SessionBar";
 import { joinPictures, splitPictures } from "@/lib/pictures";
 import { TaskWhere, taskEnv } from "./TaskList";
+import { FarReads, useDataPaths } from "./FarReads";
+import { Measure, useMeasured } from "./Measure";
 import { Kernels, useKernels } from "./Kernels";
 import { modelLabel } from "@/lib/taskModel";
 import { answersOf, AskCard, useAnswer, type Answer } from "./AskCard";
@@ -110,6 +112,7 @@ import { SettingPicks, useNextSettings, useTaskSettings } from "./ModelPick";
 import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
 import { highlightCommand } from "@/lib/highlight";
 import { choose, trialsOf } from "@/lib/trials";
+import { isKernelCode } from "@/lib/dataPath";
 import { foldTurn, foldTurns, readingAt, useTalkPlan } from "@/lib/talkPlan";
 import { firstLine, Folding, FoldMark, TalkContents } from "./TalkContents";
 import { RunningHead } from "./RunningHead";
@@ -468,11 +471,14 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /** A command from where it does something: past what it exports and `cd`s. */
 const pastSetup = (command: string) =>
-  command.replace(/^\s*(?:(?:export(?:\s+\w+=(?:"[^"]*"|'[^']*'|[^\s;&"']*))+|cd\s+(?:"[^"]*"|'[^']*'|[^\s;&]+))\s*(?:;|&&|\n)\s*)+(?=\S)/, "");
+  named(command).replace(/^\s*(?:(?:export(?:\s+\w+=(?:"[^"]*"|'[^']*'|[^\s;&"']*))+|cd\s+(?:"[^"]*"|'[^']*'|[^\s;&]+))\s*(?:;|&&|\n)\s*)+(?=\S)/, "");
+
+/** CodeNib's own command that measures a kernel, without where it is kept. */
+const named = (command: string) => command.replace(/\S+ -I \S*\/tune\/cli\.py(?=\s|$)/g, "tune");
 
 /** A command the agent ran, coloured as in an editor. */
 function Command({ text }: { text: string }) {
-  const html = useMemo(() => highlightCommand(text), [text]);
+  const html = useMemo(() => highlightCommand(named(text)), [text]);
   return <Coloured className="mono hljs tp-command" html={html} />;
 }
 
@@ -731,6 +737,9 @@ function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
   );
 }
 
+/** The agent a thread was handed to, by the name the call gave it. */
+const handedTo = (name = "") => (/codex/i.test(name) ? "codex" : /antigravity|agy/i.test(name) ? "antigravity" : "");
+
 /** What CodeNib did for the person in a project: the thread it is about, how
  *  that stands now, and the way into it. */
 function AppStepRow({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
@@ -778,7 +787,7 @@ function AppStepRow({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
           <>
             <span className="tp-handed-name">{taskTitle(task, annotations)}</span>
             <span className="tp-handed-did">
-              {agentName(step.tool === "hand_over_thread" && /codex/i.test(step.given.agent ?? "") ? "codex" : task.agent)} in {repo.name.split("/").pop()}
+              {agentName((step.tool === "hand_over_thread" && handedTo(step.given.agent)) || task.agent)} in {repo.name.split("/").pop()}
             </span>
             <StatusMark status={taskNeed(task, annotations)} />
           </>,
@@ -1963,6 +1972,17 @@ export function TaskView({
     task?.kind === "change" && task.worktree && files?.length && !running ? base : null,
     events.filter((e) => e.kind === "edit").length,
   );
+  const paths = useDataPaths(
+    repo,
+    task?.kind === "change" && task.worktree && !running && files?.some((f) => isKernelCode(f.path)) ? base : null,
+    task?.finished,
+  );
+  const trials = trialsOf(task);
+  const measured = useMeasured(
+    repo,
+    task?.kind === "change" && task.worktree && !running && files?.length ? base : null,
+    `${task?.finished} ${trials?.now}`,
+  );
   const wrongDocs = useLeftBehind(
     repo,
     task?.kind === "change" && task.worktree && files?.length && !running ? base : null,
@@ -2115,7 +2135,6 @@ export function TaskView({
    *  line of the file. */
   const openAny = (file: string, line?: number) =>
     changedPaths.has(file) && ((!line && seesChanges()) || !checkout) ? openFile(file) : readFile(file, line);
-  const trials = trialsOf(task);
   /** One of the versions tried becomes the change, measured again first. */
   const keepVersion = async (v: string) => {
     setVersion(v);
@@ -2684,8 +2703,17 @@ export function TaskView({
                     working={running}
                   />
                 )}
+                {!running && task.status === "needs_review" && base && (
+                  <Measure
+                    {...measured}
+                    repo={repo}
+                    base={base}
+                    title={events.reduce((said, e) => (e.kind === "you" && e.text ? e.text : said), first?.text ?? "")}
+                  />
+                )}
                 {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} repo={repo} />}
                 {!running && task.status === "needs_review" && <Kernels reach={kernels} onOpen={readFile} />}
+                {!running && task.status === "needs_review" && <FarReads paths={paths} onOpen={readFile} />}
                 {!running && task.status === "needs_review" && (
                   <Impact
                     places={reach}

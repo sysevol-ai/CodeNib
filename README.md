@@ -224,6 +224,7 @@ codenib threads open 812        # or start a ticket that remembers what it read
 codenib threads inbox 812       # later: only what is new
 codenib threads board           # all tickets, and other work on the same code
 codenib threads agent run --watch pulls   # an agent that stays on the repo and drafts replies
+codenib threads page 812        # the pull request as one HTML file to send to a person
 ```
 
 When several agents work on one repository, each ticket is sent only the

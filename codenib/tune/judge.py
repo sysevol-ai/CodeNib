@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..annotations.person_env import own_environ
+from .build import boxed
 from .launch import Launch
 
 WORTH = 0.03
@@ -74,7 +75,7 @@ class Verdict:
 def order(launch: Launch, root: Path, library: Path, **more: Any) -> Dict[str, Any]:
     data = [
         {"name": a.name, "dtype": a.dtype, "count": a.count, "role": a.role}
-        | {"fill": a.fill}
+        | {"fill": a.fill, "picture": bool(a.picture)}
         for a in launch.data
     ]
     asked: Dict[str, Any] = {
@@ -145,7 +146,7 @@ def start(asked: Mapping[str, Any], timeout: float = START_TIMEOUT) -> Dict[str,
         if asked.get("gpu"):  # numbered as nvidia-smi numbers them
             env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
             env["CUDA_VISIBLE_DEVICES"] = str(asked["gpu"])
-        done = _wait(argv, timeout, env)
+        done = _wait(boxed(argv, Path(folder)), timeout, env)
         if not answer.exists():
             raise RunError(_words(done))
         got = json.loads(answer.read_text("utf-8"))

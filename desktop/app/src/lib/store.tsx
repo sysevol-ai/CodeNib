@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import {
   backend,
   hostOf,
+  isAgent,
   isBusy,
   listen,
   message,
@@ -220,7 +221,7 @@ interface Store {
   addRepository: (path: string, thread?: { repo: string; id: string }) => Promise<void>;
   /** Have git keep a project's folder, so that agents can work in it. */
   startGit: (path: string) => Promise<void>;
-  /** Claude Code and Codex on this Mac; null until first checked. */
+  /** The coding agents on this Mac; null until first checked. */
   agents: AgentStatus[] | null;
   github: GitHubStatus | null;
   setGithub: (status: GitHubStatus) => void;
@@ -315,7 +316,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [chosenAgent, setChosenAgent] = useState<WriterId | null>(() => {
     try {
       const saved = localStorage.getItem(TASK_AGENT);
-      return saved === "claude-code" || saved === "codex" ? saved : null;
+      return isAgent(saved) ? saved : null;
     } catch {
       return null;
     }

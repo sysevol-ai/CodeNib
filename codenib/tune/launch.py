@@ -42,6 +42,10 @@ for _bits in (8, 16, 32, 64):
 ROLES = ("in", "out", "inout", "scratch")
 FILLS = ("uniform", "normal", "integers", "file", "value")
 MOST_BYTES = 8 << 30
+#: What a picture's pixel may hold, on Metal: 4 of one of these.
+PIXELS = ("uint8", "half", "float")
+#: The longest side of a picture on any of Apple's GPUs.
+MOST_SIDE = 16384
 _NAME = re.compile(r"[A-Za-z_]\w*\Z")
 _FUNCTION = re.compile(r"[A-Za-z_][\w:]*(?:\s*<[\w\s:,<>*&.+-]*>)?\Z")
 _CAST = re.compile(r"[A-Za-z_][\w: ]*\Z")
@@ -129,6 +133,8 @@ class Arg:
     #: The type it is passed as, where that is another one (``float4``).
     cast: str = ""
     fill: Dict[str, Any] = field(default_factory=dict)
+    #: For a picture: its width and its height, 4 numbers to a pixel.
+    picture: Tuple[str, ...] = ()
 
     @property
     def dtype(self) -> str:
@@ -207,8 +213,16 @@ def _arg(given: Any, at: int, sizes: Mapping[str, int]) -> Arg:
     kind = str(given.get("type") or "")
     if kind not in TYPES:
         raise LaunchError(f"{what}: type must be one of {', '.join(TYPES)}")
-    if ("count" in given) == ("value" in given):
-        raise LaunchError(f"{what}: give count for data, or value for a plain number")
+    if sum(key in given for key in ("count", "value", "texture")) != 1:
+        raise LaunchError(
+            f"{what}: give count for data, texture for a picture, or value for a "
+            "plain number"
+        )
+    picture = (
+        _picture(given["texture"], kind, sizes, what) if "texture" in given else ()
+    )
+    if picture:
+        given = {**given, "count": f"({picture[0]})*({picture[1]})*4"}
     cast = str(given.get("as") or "")
     if cast and not _CAST.match(cast):
         raise LaunchError(f"{what}: as is not a type: {cast!r}")
@@ -245,7 +259,27 @@ def _arg(given: Any, at: int, sizes: Mapping[str, int]) -> Arg:
         raise LaunchError(
             f'{what}: say what whole numbers it holds, as {{"integers": [0, "n"]}}'
         )
-    return Arg(name, kind, str(given["count"]), role, cast=cast, fill=dict(fill))
+    return Arg(
+        name,
+        kind,
+        str(given["count"]),
+        role,
+        cast=cast,
+        fill=dict(fill),
+        picture=picture,
+    )
+
+
+def _picture(
+    given: Any, kind: str, sizes: Mapping[str, int], what: str
+) -> Tuple[str, ...]:
+    if kind not in PIXELS:
+        raise LaunchError(f"{what}: a texture holds {', '.join(PIXELS)}, 4 to a pixel")
+    if not isinstance(given, (list, tuple)) or len(given) != 2:
+        raise LaunchError(f'{what}: texture is its width and height, as ["w", "h"]')
+    for side in given:
+        _number(side, sizes, what)
+    return tuple(str(side) for side in given)
 
 
 def _two(pair: Any, what: str) -> Tuple[Any, Any]:
@@ -302,6 +336,8 @@ def read(given: Mapping[str, Any], root: Path, inputs: str = "") -> Launch:
     gpu = str(given.get("gpu", ""))
     if gpu and not _GPU.match(gpu):
         raise LaunchError(f"gpu: {gpu!r} is not a GPU's number or UUID")
+    if chip != "metal" and any(a.picture for a in args):
+        raise LaunchError("args: only Metal's textures can be made here")
     launch = Launch(
         function=function,
         file=file,
@@ -334,6 +370,9 @@ def read(given: Mapping[str, Any], root: Path, inputs: str = "") -> Launch:
         amounts = [launch.at(a.count, case) for a in launch.data]
         if min(amounts) < 1:
             raise LaunchError(f"a buffer is empty at {case}")
+        sides = [launch.at(side, case) for a in launch.data for side in a.picture]
+        if sides and not 1 <= min(sides) <= max(sides) <= MOST_SIDE:
+            raise LaunchError(f"a texture's side is 1 to {MOST_SIDE:,}, not at {case}")
         if sum(launch.bytes(case)) > MOST_BYTES:
             raise LaunchError(f"more than 8 GB of data at {case}")
     return launch

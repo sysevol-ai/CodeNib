@@ -7,6 +7,7 @@ import { CornerDownLeft } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Need } from "@/lib/model";
+import type { Move } from "@/lib/dataPath";
 import { atItsLeast, BEFORE, ms, percent, type Chip, type Held, type Result, type Seen, type Trials } from "@/lib/trials";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
@@ -115,8 +116,8 @@ export function Versions({
   const chip = trials.chips.find((c) => c.id === on) ?? trials.chips[0];
   if (!chip) return null;
   const before = chip.before;
-  const now = trials.now || BEFORE;
-  const id = picked ?? now;
+  const now = trials.now ?? BEFORE;
+  const id = picked ?? (now || BEFORE);
   const took = (r?: Result) => (before === undefined || r?.saved === undefined ? undefined : before * (1 - r.saved));
   const most = Math.max(before ?? 1, ...trials.versions.map((v) => took(v.on[chip.id]) ?? 0));
   const x = (n: number) => Math.min(100, (n / most) * 100);
@@ -247,6 +248,56 @@ export function Share({ share }: { share?: number }) {
           <b>{Math.round(share * 100)}%</b>
         </>
       )}
+    </span>
+  );
+}
+
+/** Over the lines of a diff: where the marks beside them end. */
+export function DataPathHead({ stops, again }: { stops: string[]; again?: boolean }) {
+  return (
+    <span className="diff-row dp-head" aria-hidden="true">
+      <span className="dp">
+        {again && <span className="dp-again">first at</span>}
+        {stops.map((s, i) => (
+          <span key={s} style={{ "--to": i + 1 } as React.CSSProperties}>
+            {s}
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
+/** Beside a line of code: how far from the unit that computes its data goes,
+ *  hollow where only the chip's counters could tell. What it reads a second
+ *  time names the line that had it. */
+export function DataPath({ moves, stops }: { moves: Move[]; stops: string[] }) {
+  return (
+    <span className="dp" data-moves={moves.length || undefined}>
+      {stops.map((s, i) => (
+        <i key={s} className="dp-stop" style={{ "--to": i + 1 } as React.CSSProperties} />
+      ))}
+      {moves.map((m, i) => {
+        const sure = m.sure ?? m.to;
+        const said = m.said ?? `${m.what} ${m.way === "out" ? "to" : "from"} ${stops[sure - 1]}${sure < m.to ? `, or as far as ${stops[m.to - 1]}: the chip's counters would tell` : ""}`;
+        return (
+          <i
+            key={i}
+            className={cn("dp-move", m.lost ? "is-lost" : m.way === "out" ? "is-out" : "is-in", m.to === 1 && "is-near")}
+            style={{ "--sure": sure, "--to": m.to } as React.CSSProperties}
+            role="img"
+            aria-label={said}
+            title={said}
+          >
+            {sure < m.to && <i className="dp-maybe" />}
+          </i>
+        );
+      })}
+      {moves.map((m) => m.again && (
+        <span key="again" className={cn("dp-again", m.again.new && "is-new")} title={m.said}>
+          {m.again.at}
+        </span>
+      ))}
     </span>
   );
 }

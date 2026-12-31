@@ -13,7 +13,6 @@ import {
   Keyboard,
   ListTree,
   MessageCircleQuestion,
-  Maximize,
   PanelLeft,
   MessageSquare,
   Plus,
@@ -36,7 +35,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { choosePython, isPython } from "@/lib/environment";
 import { rankBy } from "@/lib/fileMatch";
 import { askAgent, closeAgent, isAgentOpen, showAgent } from "@/lib/agent";
-import { toggleFocus, toggleSidebar } from "@/lib/panes";
+import { toggleSidebar } from "@/lib/panes";
 import type { RepoView } from "@/lib/backend";
 import { placeName, projectsOnce, THIS_MAC } from "@/lib/machines";
 import { agentName, ago, recentThreads, taskNeed, taskTitle } from "@/lib/model";
@@ -253,14 +252,6 @@ export function CommandPalette() {
       keys: ["⌥", "⌘", "\\"],
       run: () => (isAgentOpen() ? closeAgent() : showAgent()),
     },
-    {
-      id: "focus",
-      title: "Focus mode: hide both side panes",
-      words: "zen distraction free code only",
-      icon: <Maximize />,
-      keys: ["⇧", "⌘", "\\"],
-      run: () => toggleFocus(),
-    },
     ...(here
       ? [
           {
@@ -316,7 +307,7 @@ export function CommandPalette() {
     {
       id: "ask-codenib",
       title: "Ask CodeNib…",
-      words: "agent orchestrate threads projects claude codex assistant",
+      words: "agent orchestrate threads projects claude codex antigravity assistant",
       icon: <Waypoints />,
       run: () => void askCodeNib(),
     },
@@ -331,7 +322,7 @@ export function CommandPalette() {
     {
       id: "accounts",
       title: "Accounts…",
-      words: "github claude codex sign in",
+      words: "github claude codex antigravity agy gemini sign in",
       icon: <UserRound />,
       keys: ["⌘", ","],
       run: () => setAccountsOpen(true),

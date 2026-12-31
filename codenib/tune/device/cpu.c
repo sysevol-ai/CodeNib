@@ -21,6 +21,7 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <sys/sysctl.h>
+#include <sys/ucontext.h>
 #endif
 
 extern void cn_call(void **buffers, const long *sizes);
@@ -93,10 +94,24 @@ int cn_fill(int i, int byte) { return memset(data[i], byte, length[i]), 0; }
 static void *frames[KEEP][DEPTH];
 static volatile sig_atomic_t taken, inside;
 
-static void look(int signal) {
-  (void)signal;
+static void look(int signal, siginfo_t *of, void *was) {
+  (void)signal, (void)of, (void)was;
   if (!inside || taken >= KEEP) return;
   int why = errno, n = backtrace(frames[taken], DEPTH);
+#ifdef __APPLE__
+  /* The third frame is where it stood. A Mac leaves that one out, and goes on
+   * with where the last call returns to. */
+  if (n > 2) {
+    void **at = frames[taken];
+    if (n < DEPTH) n++;
+    memmove(at + 3, at + 2, (size_t)(n - 3) * sizeof *at);
+#ifdef __arm64__
+    at[2] = (void *)(uintptr_t)__darwin_arm_thread_state64_get_pc(((ucontext_t *)was)->uc_mcontext->__ss);
+#else
+    at[2] = (void *)((ucontext_t *)was)->uc_mcontext->__ss.__rip;
+#endif
+  }
+#endif
   for (; n < DEPTH; n++) frames[taken][n] = NULL;
   taken++;
   errno = why;
@@ -106,8 +121,8 @@ int cn_sample(int on) {
   backtrace(first, 4); /* loads what it needs, outside the handler */
   struct sigaction a;
   memset(&a, 0, sizeof a);
-  a.sa_handler = look;
-  a.sa_flags = SA_RESTART;
+  a.sa_sigaction = look;
+  a.sa_flags = SA_RESTART | SA_SIGINFO;
   if (on && sigaction(SIGALRM, &a, NULL)) return fail("sampling");
   struct itimerval t = {{0, on ? 997 : 0}, {0, on ? 997 : 0}};
   if (on) taken = 0;

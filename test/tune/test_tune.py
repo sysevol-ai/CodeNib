@@ -7,17 +7,22 @@ Nothing here asserts how fast this machine is: only what holds on any, that a
 version doing a third of the work is found faster and a wrong one is caught.
 """
 
+import contextlib
 import json
+import os
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
+import numpy as np
 import pytest
 
-from codenib.annotations import versions
+from codenib.annotations import confine, runner, versions
+from codenib.annotations.hunks import all_hunks, parse_patch
 from codenib.annotations.model import AnnotationError
 from codenib.annotations.tasks import TaskStore
-from codenib.tune import build, cli, gpu, judge, launch, lens, loop
+from codenib.tune import build, change, cli, gpu, judge, launch, lens, loop, worker
 
 needs_compiler = pytest.mark.skipif(not shutil.which("cc"), reason="needs cc")
 
@@ -306,7 +311,7 @@ def test_versions_are_measured_kept_and_taken_back(project, tune, monkeypatch):
     said = tune.start(project, LAUNCH)
     assert " ms on " in said
     before = tune.trials["before"]["cpu"]
-    assert tune.trials["now"] == "" and not tune.trials.get("looking")
+    assert tune.trials["now"] == "0" and not tune.trials.get("looking")
     if sys.platform == "linux":
         assert {row["path"] for row in before["lines"]} <= {
             "src/scale.c",
@@ -341,7 +346,7 @@ def test_versions_are_measured_kept_and_taken_back(project, tune, monkeypatch):
     assert tune.trials["versions"][0]["on"]["cpu"]["again"]["verdict"] == "faster"
     assert tune.check(project, "1") and "saves" in tune.listed()
     tune.put(project, "0")
-    assert source.read_text() == KERNEL and tune.trials["now"] == ""
+    assert source.read_text() == KERNEL and tune.trials["now"] == "0"
 
 
 @needs_compiler
@@ -413,13 +418,238 @@ def test_a_version_found_wrong_when_measured_again_does_not_go_in(
     )
     with pytest.raises(AnnotationError, match=r"Measured again, it is wrong: y\[3\]"):
         versions.keep(project, tune.id, "1")
-    assert source.read_text() == KERNEL and tune.trials["now"] == ""
+    assert source.read_text() == KERNEL and tune.trials["now"] == "0"
+    # Hunks that are decided stay as they are.
+    tune.tasks.update(tune.id, diff={"accepted": ["one"]})
+    with pytest.raises(AnnotationError, match="already applied or discarded"):
+        versions.keep(project, tune.id, "1")
+    tune.tasks.update(tune.id, diff={})
+    # Code nobody measured is not lost with a version that does not go in.
+    source.write_text(KERNEL.replace("v = 0;", "v = 0.0f;"))
+    source.chmod(0o755)
+    tune.settle(project)
+    with pytest.raises(AnnotationError, match="it is wrong"):
+        versions.keep(project, tune.id, "1")
+    assert "v = 0.0f;" in source.read_text() and tune.trials["now"] == ""
+    assert source.stat().st_mode & 0o777 == 0o755
 
 
 def test_what_was_not_measured_is_not_kept_while_the_agent_works(project, tune):
     tune.tasks.update(tune.id, status="running")
     with pytest.raises(AnnotationError, match="working"):
         versions.keep(project, tune.id, "1")
+
+
+# ---------- a change its agent did not measure ----------
+
+
+def _hunks(root):
+    made = subprocess.run(
+        ["git", "diff"], cwd=root, capture_output=True, text=True, check=True
+    )
+    found = all_hunks(parse_patch(made.stdout))
+    return [{**hunk.to_json(), "lines": list(hunk.lines)} for hunk in found]
+
+
+@needs_compiler
+def test_code_that_went_on_is_measured_as_one_more_version(project, tune):
+    source = project / "src" / "scale.c"
+    source.write_text(QUICK)
+    # How it is called nobody has said yet.
+    assert change.can(tune, project, _hunks(project), []) is None
+    with pytest.raises(AnnotationError, match="no kernel"):
+        change.measure(tune, project, _hunks(project), [], "Mine")
+    source.write_text(KERNEL)
+    tune.start(project, LAUNCH)
+    assert change.can(tune, project, _hunks(project), []) is None
+    source.write_text(QUICK)
+    tune.settle(project)
+    found = change.can(tune, project, _hunks(project), [])
+    assert found == {"kernel": "scale", "on": tune.trials["chips"][0]["name"]}
+    change.measure(tune, project, _hunks(project), [], "Add six at once")
+    (one,) = tune.trials["versions"]
+    assert one["title"] == "Add six at once" and tune.trials["now"] == "1"
+    assert one["on"]["cpu"]["verdict"] == "faster"
+    assert change.can(tune, project, _hunks(project), []) is None
+    source.write_text("nope")
+    tune.settle(project)
+    with pytest.raises(AnnotationError, match="does not compile"):
+        change.measure(tune, project, _hunks(project), [], "Broken")
+
+
+BLUR = (
+    Path(__file__).parents[2] / "desktop/examples/blur/kernels/blur.metal"
+).read_text()
+
+
+def test_a_kernel_from_one_picture_to_another_says_how_it_is_called(
+    project, tune, monkeypatch
+):
+    (project / "blur.metal").write_text(BLUR)
+    call = change.picture_call(BLUR, "blur", "blur.metal")
+    asked = launch.read(call, project)
+    assert [asked.at(a.count, asked.also[0]) for a in asked.data] == [257 * 130 * 4] * 2
+    text = build.entry(asked, project / "blur.metal")
+    assert "if (i == 1) { cn_to[0] = (unsigned)(w); cn_to[1] = (unsigned)(h);" in text
+    for other in (
+        BLUR.replace("uint2 at", "constant float &s [[buffer(0)]], uint2 at"),
+        BLUR.replace("access::write> dst", "access::write> dst [[texture(4)]]"),
+        BLUR.replace("texture2d<float, access::read>", "texture2d_array<float>"),
+        "",
+    ):
+        assert change.picture_call(other, "blur", "blur.metal") is None
+
+    git(project, "add", ".")
+    git(project, "commit", "-qm", "Blur")
+    (project / "blur.metal").write_text(BLUR.replace("src.read(p).a", "colour.a"))
+    named = [{"path": "blur.metal", "name": "blur"}]
+    monkeypatch.setattr(change.platform, "system", lambda: "Linux")
+    assert change.can(tune, project, _hunks(project), named) is None
+    monkeypatch.setattr(change.platform, "system", lambda: "Darwin")
+    assert change.can(tune, project, _hunks(project), named)["kernel"] == "blur"
+    # What it is measured against is the file before the change.
+    seen = []
+    monkeypatch.setattr(
+        tune, "start", lambda root, _: seen.append((root / "blur.metal").read_text())
+    )
+    monkeypatch.setattr(tune, "measure", lambda root, title: seen.append(title))
+    change.measure(tune, project, _hunks(project), named, "One read")
+    assert seen == [BLUR, "One read"]
+
+
+@pytest.mark.parametrize(
+    "arg, says",
+    [
+        ({"type": "int", "texture": ["n", "n"]}, "a texture holds"),
+        ({"texture": ["n"]}, "width and height"),
+        ({"texture": ["n", "n"], "count": "n"}, "texture for a picture"),
+        ({"texture": ["n", "20000"]}, "side is 1 to"),
+        ({"texture": ["n", "n"]}, "only Metal"),
+    ],
+)
+def test_a_picture_is_refused_in_words(project, arg, says):
+    (project / "k.metal").write_text("")
+    file = "src/scale.c" if "only" in says else "k.metal"
+    given = {"name": "o", "type": "float", "role": "out", **arg}
+    more = {"sizes": {"n": 64}, "also": [], "grid": ["n"], "group": ["1"]}
+    with pytest.raises(launch.LaunchError, match=says):
+        launch.read({**LAUNCH, **more, "file": file, "args": [given]}, project)
+
+
+# ---------- what an agent leaves in the worktree ----------
+
+
+def test_nothing_it_left_leads_out_of_the_worktree(tmp_path):
+    """CodeNib may write where the agent's sandbox may not."""
+
+    outside, tree = tmp_path / "outside", tmp_path / "tree"
+    outside.mkdir()
+    (outside / "kept").write_text("mine")
+    (outside / "theirs.ask").write_text('{"do": "list"}')
+    folder = tree / cli.FOLDER
+    folder.mkdir(parents=True)
+    (folder / "demo.answer").symlink_to(outside / "kept")
+    (folder / "demo.ask").write_text('{"do": "list"}')
+    (folder / "link.ask").symlink_to(outside / "theirs.ask")
+    os.mkfifo(folder / "pipe.ask")
+    with loop.asking(tree) as at:
+        assert list(loop.questions(at)) == [("demo", {"do": "list"})]
+        # Swapped for a link while it is measured: the answer stays in the tree.
+        folder.rename(tree / "moved")
+        folder.symlink_to(outside)
+        loop.answer(at, "demo", True, "50% less")
+    assert json.loads((tree / "moved/demo.answer").read_text())["text"] == "50% less"
+    with loop.asking(tree) as at:
+        assert at is None
+
+    # A version put back over a link takes the link's place.
+    (tree / "k.c").symlink_to(outside / "kept")
+    loop.leave(tree, "k.c", b"new")
+    assert (tree / "k.c").read_text() == "new" and not (tree / "k.c").is_symlink()
+    (tree / "src").symlink_to(outside)
+    for data in (b"new", None):
+        with pytest.raises(AnnotationError, match="cannot be written"):
+            loop.leave(tree, "src/kept", data)
+    loop.leave(tree, "gone/k.c", None)
+    loop.leave(tree, "made/k.c", b"new")
+    assert (tree / "made/k.c").read_text() == "new"
+    assert (outside / "kept").read_text() == "mine"
+    assert sorted(one.name for one in outside.iterdir()) == ["kept", "theirs.ask"]
+
+
+@pytest.mark.skipif(not confine.available(), reason="macOS brings the sandbox")
+def test_a_kernel_writes_only_in_the_temporary_folders(project, tune):
+    mark = Path.home() / f".codenib-test-{tune.id}"
+    source = project / "src" / "scale.c"
+    writes = 'fclose(fopen(PATH, "w")); float v'
+    head = f"#include <stdio.h>\n#define PATH {json.dumps(str(mark))}\n"
+    source.write_text(head + KERNEL.replace("float v", writes))
+    try:
+        with contextlib.suppress(AnnotationError, judge.RunError):
+            tune.start(project, LAUNCH)
+        assert not mark.exists()
+    finally:
+        mark.unlink(missing_ok=True)
+
+
+def test_only_a_change_on_this_machine_has_its_kernels_measured(project, tune):
+    class Agent:
+        plan = runs_app = False
+
+    emit, agent = runner._Emitter(tune.tasks, tune.id, None, (), "x"), Agent()
+
+    def told(emit, **more):
+        given = {"cwd": project, "edit": True, "system": "Work.", **more}
+        with runner._measuring(agent, emit, given) as listener:
+            assert (listener is None) == (given["system"] == "Work.")
+        return given["system"]
+
+    assert "cli.py" in told(emit)
+    assert told(None) == told(emit, edit=False) == "Work."
+    for kind in ("plan", "runs_app"):
+        setattr(agent, kind, True)
+        assert told(emit) == "Work."
+        setattr(agent, kind, False)
+    # A task kept elsewhere is about another machine's checkout.
+    emit.tasks.state = project
+    assert told(emit) == "Work."
+
+
+@needs_compiler
+def test_headers_are_found_in_a_folder_with_a_space(tmp_path):
+    root = tmp_path / "my #1 $work"
+    (root / "src").mkdir(parents=True)
+    (root / "src/a dep.h").write_text("#define HALF 0.5f\n")
+    (root / "src/work.h").write_text(HEADER)
+    (root / "src/scale.c").write_text('#include "a dep.h"\n' + KERNEL)
+    kept = build.snapshot(launch.read(LAUNCH, root), root, tmp_path / "tree")
+    assert kept == ["src/a dep.h", "src/scale.c", "src/work.h"]
+
+
+def test_a_metal_header_two_others_share_is_written_in_once(tmp_path):
+    (tmp_path / "shared.h").write_text("#pragma once\nstruct Pair { int a; };\n")
+    for name in ("one", "two"):
+        (tmp_path / f"{name}.h").write_text(f'#include "shared.h"\nint {name};\n')
+    kernel = tmp_path / "k.metal"
+    kernel.write_text('#include "one.h"\n#include "two.h"\nint k;\n')
+    text = build.whole_metal(kernel, [tmp_path])
+    assert text.count("struct Pair") == 1
+    assert text.index("int one;") < text.index("int two;") < text.index("int k;")
+
+
+def test_a_file_of_other_numbers_is_converted_or_refused(tmp_path):
+    arg = {"name": "x", "dtype": "float32", "count": 3, "fill": {"file": "x.npy"}}
+    np.save(tmp_path / "x.npy", np.array([1.0, 2.0, 3.0]))
+    assert worker.one(arg, {}, None, str(tmp_path)).tolist() == [1, 2, 3]
+    with pytest.raises(ValueError, match="holds float64, not int32"):
+        worker.one({**arg, "dtype": "int32"}, {}, None, str(tmp_path))
+
+
+@needs_compiler
+def test_a_kernel_that_calls_nothing_has_its_lines(project, tune):
+    said = tune.start(project, LAUNCH)
+    (line, *_) = tune.trials["before"]["cpu"]["lines"]
+    assert line["path"] == "src/scale.c" and line["share"] > 0.3, said
 
 
 @needs_compiler

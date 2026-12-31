@@ -13,6 +13,15 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- Threads in the Mac app can run on Google's Antigravity (`agy`), beside Claude
+  Code and Codex: pick it under a new thread, or hand a thread over to it. It
+  uses your own sign-in, takes messages while it works, and can plan first or
+  ask before it acts. On a Mac it runs inside a sandbox that keeps what it
+  writes in the thread's worktree.
+- `codenib threads page LINK` writes a pull request or an issue as one HTML file
+  to send to someone who was not there: where it stands, why, what fails, the
+  change with each review comment under its line, and what was said. The file
+  needs no account, runs no script and loads nothing.
 - Make a kernel faster in a thread (C, C++, CUDA or Metal). CodeNib measures why
   it is slow, on which lines, and how little it could take; then each version
   the agent tries, against the code before and with its answer checked. Point at
@@ -28,13 +37,14 @@ All notable user-facing changes are recorded here. CodeNib follows
 - `codenib app` does the same from a terminal, and `codenib app mcp` gives it to
   any agent as MCP tools: open a project, start, read, message, hand over and
   stop threads.
-- A new thread in the Mac app can run on another machine: the bar under it has
-  a machine to choose beside the project. If the project is not on that SSH host
+- A new thread in the Mac app can run on another machine: under its box is a
+  machine to choose beside the project. If the project is not on that SSH host
   yet, sending puts it there first and the thread starts by itself. The host
   clones with its own access, or gets this Mac's copy over SSH when it has none;
-  your GitHub sign-in stays on the Mac. *Open a project* can clone a GitHub
-  project to a host too.
-- The project of a new thread in the Mac app is chosen in the bar under it, from
+  your GitHub sign-in stays on the Mac. *Open a project*, also as the first
+  page, names the machine it opens on: a folder, a GitHub project, a new one or
+  one you have already can go to a host from there.
+- The project of a new thread in the Mac app is chosen under its box, from
   wherever it is: the ones in CodeNib, your GitHub repositories, a pasted
   address, a folder here or on a host. *Start from scratch* makes a new, empty
   one. A GitHub project, or a new one, is put on the chosen machine when you
@@ -158,6 +168,15 @@ All notable user-facing changes are recorded here. CodeNib follows
   Metal, and needs no compiler. An SSH host needs *Update CodeNib* for it.
 - `codenib kernels` prints the same list in a terminal, for the edits not yet
   committed, a branch, a function or a line.
+- A change to GPU code says which memory each of its lines reads from or writes
+  to, and which lines read the same element from far memory again: at the end of
+  the conversation, beside the lines in the review, and with
+  `codenib kernels --memory`. It comes from the source alone and measures
+  nothing. A changed function or line that could not be followed is named as
+  such.
+- **Measure** in the Mac app measures a change to a kernel that its agent did
+  not measure: when the code went on after the last version, or on a Mac when a
+  Metal kernel reads one picture and writes another.
 - CodeNib indexes `.cu`, `.cuh` and `.metal` files, which it used to skip.
 
 ### Changed
@@ -235,6 +254,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- Two files the service read at the same moment could leave one of them without
+  its functions, so that a change in it did not say what it reaches.
 - The Mac app opens a project whose symbol graph cannot be built, such as C++,
   CUDA or Metal code without a `compile_commands.json`. It opened once, and
   stopped with "CodeNib stopped (exit status: 2)" after a merge or the next time.
@@ -419,6 +440,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 - The Mac app and the Wiki are built with Vite, Tailwind, KaTeX, es-toolkit
   and serde_json versions without known vulnerabilities, and the dependency
   lock uses fixed releases of filelock and Pillow.
+
+### Removed
+
+- The Mac app no longer has a focus mode (⇧⌘\). Each side pane still closes with
+  its own button and keys.
 
 ## [0.2.7] - 2026-11-25
 

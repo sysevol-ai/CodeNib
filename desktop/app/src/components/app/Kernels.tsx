@@ -3,8 +3,7 @@
 // another, so this is what has to be measured before the change is kept.
 
 import { Cpu } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useStore } from "@/lib/store";
+import { useLookup } from "@/lib/lookup";
 
 export interface Kernel {
   name: string;
@@ -30,19 +29,8 @@ export interface KernelReach {
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** Looked up once the change is made; a project without kernels has none. */
-export function useKernels(repo: string, base: string | null, edits: number): KernelReach | null {
-  const { call } = useStore();
-  const [reach, setReach] = useState<KernelReach | null>(null);
-  useEffect(() => {
-    if (!base) return setReach(null);
-    let alive = true;
-    void call<KernelReach>(repo, "GET", `${base}/kernels`)
-      .then((r) => alive && setReach(r))
-      .catch(() => alive && setReach(null)); // an older service has none to give
-    return () => void (alive = false);
-  }, [repo, base, edits, call]);
-  return reach;
-}
+export const useKernels = (repo: string, base: string | null, edits: number) =>
+  useLookup<KernelReach>(repo, base && `${base}/kernels`, edits);
 
 export function Kernels({ reach, onOpen }: { reach: KernelReach | null; onOpen: (path: string, line?: number) => void }) {
   const all = reach?.kernels ?? [];

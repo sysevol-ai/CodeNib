@@ -240,12 +240,12 @@ def test_a_name_that_could_be_many_functions_says_there_may_be_more(
 
     found = kernels(root, _edited(root, "a.h", "return x / 2"))
 
-    assert found == {"kernels": [], "whole": False}
+    assert found == {"kernels": [], "edited": [], "whole": False}
 
 
 def test_code_outside_a_function_and_other_languages_name_none(cuda):
     (cuda / "setup.py").write_text("x = 1\n", encoding="utf-8")
-    nothing = {"kernels": [], "whole": True}
+    nothing = {"kernels": [], "edited": [], "whole": True}
 
     assert kernels(cuda, _edited(cuda, "src/softmax.h", "#pragma once")) == nothing
     assert kernels(cuda, _edited(cuda, "setup.py", "x = 1")) == nothing
@@ -259,7 +259,7 @@ def test_a_project_without_kernels_loads_no_graph(tmp_path):
 
     found = kernels(root, _edited(root, "a.h", "return 1"), graph)
 
-    assert found == {"kernels": [], "whole": True}
+    assert found == {"kernels": [], "edited": [], "whole": True}
 
 
 def test_the_graph_settles_a_name_two_files_define(tmp_path):

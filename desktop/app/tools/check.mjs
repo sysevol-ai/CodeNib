@@ -40,6 +40,9 @@ async function audit(page, label) {
       if (el.scrollLeft && getComputedStyle(el).overflowX === "hidden") issues.push(`moved sideways by ${el.scrollLeft}: ${el.className}`);
       if (room > 1 && el.matches(".tv-head, .toolbar, .sub-head")) issues.push(`${el.className} too wide by ${room}: ${[...el.children].map((c) => `${c.className.toString().slice(0, 24)} ${c.offsetWidth}`).join(", ")}`);
     }
+    // Bars side by side at the top of the window end on one line.
+    const bars = [...document.querySelectorAll(".ag-head, .toolbar")].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.top < 60);
+    if (new Set(bars.map((r) => Math.round(r.bottom))).size > 1) issues.push(`bars end at different heights: ${bars.map((r) => r.bottom).join(", ")}`);
     // Margin notes must not overlap each other.
     const notes = [...document.querySelectorAll(".note")].map((n) => n.getBoundingClientRect()).filter((r) => r.height);
     for (let i = 0; i < notes.length; i++)

@@ -85,7 +85,9 @@ struct RepoConfig {
 impl RepoConfig {
     fn writer(&self) -> Option<&str> {
         match self.writer.as_deref() {
-            Some(w) if accounts::Agent::parse(w).is_some() => Some(w),
+            Some(w) if accounts::Agent::parse(w).is_some_and(accounts::Agent::writes_wiki) => {
+                Some(w)
+            }
             Some(_) => None,
             None if self.generate => Some("claude-code"),
             None => None,
@@ -1032,6 +1034,7 @@ async fn add_repository(
         None | Some("") | Some("none") => None,
         Some(id) => Some(
             accounts::Agent::parse(id)
+                .filter(|agent| agent.writes_wiki())
                 .ok_or_else(|| format!("unknown writer {id}"))?
                 .id()
                 .to_owned(),
@@ -1461,17 +1464,19 @@ async fn forward(
     .map_err(|error| error.to_string())?
 }
 
-/// Claude Code and Codex on this Mac: installed, signed in, and how.
+/// The coding agents on this Mac: installed, signed in, and how.
 #[tauri::command]
 async fn agents_status() -> Result<Vec<accounts::AgentStatus>, String> {
     off_the_workers(|| {
         let search = search_path();
-        let (claude, codex) = thread::scope(|scope| {
-            let claude = scope.spawn(|| accounts::status(accounts::Agent::ClaudeCode, &search));
-            let codex = scope.spawn(|| accounts::status(accounts::Agent::Codex, &search));
-            (claude.join(), codex.join())
-        });
-        [claude, codex].into_iter().filter_map(Result::ok).collect()
+        let search = &search;
+        thread::scope(|scope| {
+            accounts::Agent::ALL
+                .map(|agent| scope.spawn(move || accounts::status(agent, search)))
+                .into_iter()
+                .filter_map(|asked| asked.join().ok())
+                .collect()
+        })
     })
     .await
 }
@@ -1870,7 +1875,7 @@ fn fill_identities(app: AppHandle) {
 }
 
 /// Menu items the window acts on, sent to it as `codenib://menu` events.
-const MENU_ACTIONS: [&str; 28] = [
+const MENU_ACTIONS: [&str; 27] = [
     "add-repository",
     "open-from-github",
     "new-task",
@@ -1887,7 +1892,6 @@ const MENU_ACTIONS: [&str; 28] = [
     "rename-task",
     "toggle-sidebar",
     "toggle-task-pane",
-    "focus-mode",
     "zoom-in",
     "zoom-out",
     "zoom-reset",
@@ -1974,7 +1978,6 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
     let view_items = [
         item("toggle-sidebar", "Toggle Sidebar", "CmdOrCtrl+\\")?,
         item("toggle-task-pane", "Toggle Task Pane", "Alt+CmdOrCtrl+\\")?,
-        item("focus-mode", "Focus Mode", "Shift+CmdOrCtrl+\\")?,
         item("zoom-in", "Zoom In", "CmdOrCtrl+=")?,
         item("zoom-out", "Zoom Out", "CmdOrCtrl+-")?,
         item("zoom-reset", "Actual Size", "CmdOrCtrl+0")?,
@@ -1989,21 +1992,20 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
     let line = PredefinedMenuItem::separator(app)?;
     let line2 = PredefinedMenuItem::separator(app)?;
     let line3 = PredefinedMenuItem::separator(app)?;
-    let ordered: [&dyn tauri::menu::IsMenuItem<_>; 10] = [
+    let ordered: [&dyn tauri::menu::IsMenuItem<_>; 9] = [
         &view_items[0],
         &view_items[1],
-        &view_items[2],
         &line,
+        &view_items[2],
         &view_items[3],
         &view_items[4],
-        &view_items[5],
         &line2,
-        &view_items[6],
+        &view_items[5],
         &line3,
     ];
     match named("View") {
         Some(view) => view.prepend_items(&ordered)?,
-        None => menu.append(&Submenu::with_items(app, "View", true, &ordered[..9])?)?,
+        None => menu.append(&Submenu::with_items(app, "View", true, &ordered[..8])?)?,
     }
     let at = submenus
         .iter()
@@ -2216,7 +2218,7 @@ pub fn clone_for_test(
 
 #[doc(hidden)]
 pub fn agents_for_test(search: &str) -> Vec<String> {
-    [accounts::Agent::ClaudeCode, accounts::Agent::Codex]
+    accounts::Agent::ALL
         .into_iter()
         .map(|agent| {
             let s = accounts::status(agent, search);

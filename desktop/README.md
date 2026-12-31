@@ -33,7 +33,7 @@ in the checkout, and tasks run on your own agent's sign-in.
 The app carries its own CodeNib: a relocatable Python with this checkout's
 CodeNib installed and the grammars it reads code with, so a Mac needs nothing
 else, and opening a repository downloads nothing. Questions and changes still
-run on the Claude Code or Codex you have installed and signed in to.
+run on the Claude Code, Codex or Antigravity you have installed and signed in to.
 
 ## Install
 
@@ -72,7 +72,7 @@ button shows for a while after the blocked attempt.
 
 ## Choose a project
 
-Every new thread is about one project, named in the bar under it. Click the
+Every new thread is about one project, named right under its box. Click the
 name to choose another; what you have written goes along. The list finds a
 project from wherever it is:
 
@@ -94,7 +94,11 @@ A new project is a folder with a git repository and nothing else in it.
 CodeNib does not put it on GitHub.
 
 **Open a project**, in the sidebar, has the same list for when you have nothing
-to say yet, and clones or creates at once.
+to say yet, and clones or creates at once. With no project in CodeNib yet, it is
+the first page. **Open on**, below the list, names the machine: this Mac, or a
+host of your `~/.ssh/config`. Choose it first, and the folders you type or pick
+are that machine's, and a new copy is made there. A project that the machine
+does not have yet goes there with the first thread you send.
 
 ## Checkouts and worktrees
 
@@ -148,8 +152,8 @@ machine copies them along, never over that checkout's own.
 A repository, or one of its clones, can live on a machine you reach over
 SSH. **Accounts**, then **Hosts**, lists the hosts you added. Add another
 from the list of hosts in `~/.ssh/config`, which filters as you type, and
-CodeNib checks what it has: git, CodeNib, and whether Claude Code or
-Codex is installed and signed in there. **Install CodeNib** sends the CodeNib
+CodeNib checks what it has: git, CodeNib, and whether Claude Code, Codex or
+Antigravity is installed and signed in there. **Install CodeNib** sends the CodeNib
 this app carries to the host and installs it, which takes a few minutes. After
 an update of the app, press **Update CodeNib** there to bring the host up to
 the same version. If CodeNib runs there by another command, such as a virtual
@@ -157,7 +161,7 @@ environment's, enter it instead.
 
 ### Choose where a thread runs
 
-The bar under a new thread names [its project](#choose-a-project) and, beside
+Under a new thread's box stands [its project](#choose-a-project) and, beside
 it, the machine it runs on. Click the machine to choose another: this Mac, or a
 host you use. Each line says in which folder the project is there, *not there
 yet*, or *offline*. **Add a machine…** lists the rest of your `~/.ssh/config`.
@@ -168,7 +172,7 @@ look at something else meanwhile. You can change the folder first; if the
 project is already in the one you name, that copy is used as it is. If CodeNib
 is missing on that host, it is installed first.
 
-The thread runs with the agent, model and mode its bar had when you sent it.
+The thread runs with the agent, model and mode it had when you sent it.
 Files you added go along; if one cannot be sent over, the thread does not
 start, and sending again tries it again.
 
@@ -280,8 +284,13 @@ The conversation then ends in a sheet that fills as the work goes on.
 CodeNib does the measuring, not the agent. The old and the new code take turns
 on data neither has seen, and a gain counts only when it shows in nearly every
 turn. What counts as the right answer is fixed before the first version. The
-kernel is built and run by CodeNib with your rights, outside the agent's
-sandbox, as the project's tests are after a change.
+kernel is built and run by CodeNib, outside the agent's sandbox. On a Mac it can
+write only to temporary folders; elsewhere it runs with your rights, as the
+project's tests do after a change.
+
+If the code is one that nobody has measured, **Measure** below the conversation
+does it. On a Mac that also works for the first change to a Metal kernel that
+reads one picture and writes another.
 
 To find what waits for memory, CodeNib runs the kernel a second time with all of
 its data squeezed into one small piece of memory, so that it is always close
@@ -305,9 +314,24 @@ calls in between. A CUDA kernel that nothing starts is marked. The list comes
 from reading the source and needs no compiler, so it can miss a kernel that is
 reached in an unusual way, such as through a table of functions.
 
+Below the kernels stands what the edited functions read from far memory more
+than once: `device` memory in Metal, `global` memory in CUDA. Each line names
+the element, the line that had it first, and whether your change made it so.
+Click one to see it in its file; the list stays beside the code, so you can go
+on to the next. In the review, an arrow beside each line of kernel code shows
+which memory it reads from or writes to; it is dotted where that depends on the
+code that calls it. This too comes from the source. It does not say what a read
+costs or which one is slow.
+
+Not all code can be followed this way. *Memory not fully followed* names the
+edited functions where a line, or all of it, was not, and in the review such a
+line has a dotted line without an arrow. A function that is not named there was
+read to its end.
+[The guide](../docs/guides/kernels.md) says how to read it.
+
 Write again at any time. The agent reads a message sent while it works at its
-next step; until then you can take it back from Claude Code, not from Codex. A
-slash command and an agent still planning get it when the turn is done, even if
+next step; until then you can take it back from Claude Code, not from Codex or
+Antigravity. A slash command and an agent still planning get it when the turn is done, even if
 you are reading something else by then. **Send now** (⌥⌘↩) stops the agent to hear it at once. `@` names a file, `/`
 runs one of the agent's commands and, in a change, `!` runs a shell command in
 its worktree.
@@ -348,7 +372,10 @@ are: edits you have not committed, ignored files such as `.env`, installed
 packages and submodules are all there. Claude Code runs with your own settings;
 a repository's settings, skills and MCP servers count once you have trusted its
 folder in Claude Code. A follow-up continues the same agent
-session in the same worktree. The conversation is not a terminal; **Open in
+session in the same worktree. On a Mac, Antigravity runs inside a sandbox: it
+writes in the worktree, temporary folders and its own data folder only, so it
+cannot commit, and a question changes nothing in the project. It can still read
+other files and use the network. The conversation is not a terminal; **Open in
 Terminal** is there when you want one.
 
 Finish a change from its task or its review:
@@ -405,8 +432,8 @@ Up to three agents work at once; set `CODENIB_TASK_PARALLEL` to change it.
 **Ask CodeNib** in the sidebar is for work that spans projects or agents. Say it
 in one sentence: "In shop, have Claude fix the failing tests, then let Codex
 review the change." CodeNib starts the threads, follows them, passes on what one
-found to the other, and reports. It runs on Claude Code or Codex, as any thread
-does, and counts against that plan.
+found to the other, and reports. It runs on Claude Code, Codex or Antigravity, as any
+thread does, and counts against that plan.
 
 - **Each step is a way in.** The conversation shows every thread it started,
   who works in it and whether it waits for you. Click one to open it.
@@ -421,10 +448,10 @@ does, and counts against that plan.
 
 ### Another agent in the same thread
 
-When a thread rests, choose the other agent in the bar below it. It goes on in
+When a thread rests, choose another agent in the bar below it. It goes on in
 the same files and is told what was said that it has not heard. Going back
-works the same way: Claude Code and Codex each keep their own session, model and
-permissions, and hear only what they missed.
+works the same way: each agent keeps its own session, model and permissions, and
+hears only what it missed.
 
 ### From a terminal, or from your own agent
 
@@ -531,10 +558,12 @@ checkout's banner also lists the docs whose linked code it changed.
 The app keeps no account of its own and never asks for a password. Accounts,
 at the bottom of the sidebar, shows what it found.
 
-- **Claude Code and Codex.** Whether each is installed and signed in. Install
+- **Claude Code, Codex and Antigravity.** Whether each is installed and signed in. Install
   and Sign in open Terminal on the agent's own command, for you to run. The
-  composer for each question or change has a switch between the two, and the
-  last pick becomes the default.
+  composer for each question or change has a switch between them, and the
+  last pick becomes the default. Antigravity answers questions and makes
+  changes; Wiki pages and the short explanations beside a change are still
+  written by Claude Code or Codex.
 - **GitHub.** **Open a project** takes a URL, an SSH address or `owner/repo`,
   finds your repositories by name when you are signed in, and clones into
   `~/CodeNib/<owner>/<repo>`, on this Mac or on a host you pick below the
@@ -609,7 +638,7 @@ uses a `codenib` on your login shell's `PATH` instead.
 | `src-tauri/src/checkouts.rs` | The commands for checkouts, worktrees and hosts, and the Wiki of a repository whose source is on a host |
 | `src-tauri/src/github.rs` | Finding a GitHub token, looking up and cloning repositories |
 | `src-tauri/src/placing.rs` | Putting a project on a machine: a clone made there, or this Mac's copy sent over SSH |
-| `src-tauri/src/accounts.rs` | Whether Claude Code and Codex are installed and signed in, and their install and sign-in commands |
+| `src-tauri/src/accounts.rs` | Whether Claude Code, Codex and Antigravity are installed and signed in, and their install and sign-in commands |
 | `src-tauri/tauri.conf.json` | App name, window, content policy and bundle settings |
 | `src-tauri/Info.plist` | Lets the app load the Wiki from `127.0.0.1` |
 | `scripts/bundle-python.sh` | Fetches a pinned, checksummed Python and installs this CodeNib and its grammars into `src-tauri/resources/python/` |

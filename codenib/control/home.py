@@ -4,8 +4,8 @@
 """CodeNib as an agent: a place to say what is to be done in all projects.
 
 The app keeps one small repository of its own, ``<CODENIB_HOME>/home``. Its
-threads are conversations like any other, except that their agent, Claude Code
-or Codex, has the tools of ``codenib app mcp`` and starts and follows threads
+threads are conversations like any other, except that their agent, Claude Code,
+Codex or Antigravity, has the tools of ``codenib app mcp`` and starts and follows threads
 in the person's projects instead of changing code itself.
 """
 
@@ -27,7 +27,7 @@ SYSTEM_PROMPT = """\
 You are CodeNib, an app in which a person has coding agents work on their \
 projects. In this conversation they tell you what they want done, and you get \
 it done only with the `codenib` tools: you open projects, start threads in them, \
-where Claude Code or Codex works on a branch of its own, follow them, pass on \
+where Claude Code, Codex or Antigravity works on a branch of its own, follow them, pass on \
 what one found to another, and report. You do not write code, run commands \
 or read a project's files yourself: a thread does, and read_thread tells what \
 it did. This folder holds nothing.

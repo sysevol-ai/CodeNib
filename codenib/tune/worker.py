@@ -40,7 +40,11 @@ def one(arg: Dict[str, Any], sizes: Dict[str, int], rng: Any, root: str) -> Any:
     if "file" in fill:
         path = Path(root) / str(fill["file"])
         got = np.load(path) if path.suffix == ".npy" else np.fromfile(path, kind)
-        flat = np.ascontiguousarray(got).reshape(-1).view(kind)
+        if not np.can_cast(got.dtype, kind, "same_kind"):
+            raise ValueError(
+                f"{arg['name']}: {fill['file']} holds {got.dtype}, not {kind}"
+            )
+        flat = np.ascontiguousarray(got, kind).reshape(-1)
         if flat.size < count:
             raise ValueError(f"{arg['name']}: {fill['file']} holds {flat.size}")
         return flat[:count].copy()
@@ -106,6 +110,8 @@ class Kernel:
         # Whole numbers steer (indexes, offsets): only the numbers a kernel
         # computes with may be anything while its time is taken.
         close = [near and a["dtype"].startswith("float") for a in self.data]
+        if near and (not any(close) or any(a["picture"] for a in self.data)):
+            raise Failed("its data cannot be held close by")
         ok = lib.cn_open(
             n,
             (ctypes.c_size_t * n)(*self.bytes),

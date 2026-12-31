@@ -32,7 +32,6 @@ patch. Merging, pushing and follow-ups need the Wiki on the person's machine.
 
 from __future__ import annotations
 
-import contextlib
 import difflib
 import inspect
 import json
@@ -45,9 +44,20 @@ import tempfile
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import (
+    Any,
+    Callable,
+    ContextManager,
+    Dict,
+    Iterator,
+    List,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 from ..control import home
 from ..tune import loop as tuning
@@ -1459,13 +1469,11 @@ def _run_agent(
     *,
     session: Optional[str],
     on_event: Optional[OnEvent],
-    tune: Optional[tuning.Listener] = None,
     **kwargs: Any,
 ) -> AgentRun:
-    """Run the agent; sessions and events only for an agent that takes them.
-    What it asks to have measured meanwhile, ``tune`` answers."""
+    """Run the agent; sessions and events only for an agent that takes them."""
 
-    with tune or contextlib.nullcontext():
+    with _measuring(agent, on_event, kwargs):
         if on_event is not None and _takes_sessions(agent):
             return agent.run(  # type: ignore[call-arg]
                 prompt, session=session, on_event=on_event, **kwargs
@@ -1473,15 +1481,37 @@ def _run_agent(
         return agent.run(prompt, **kwargs)
 
 
-def own_system(agent: Agent, root: Optional[Path] = None) -> str:
-    """The instructions of a turn that ends in words, not in a result; with
-    the worktree of a change, the tools that go with what is in it."""
+def _measuring(
+    agent: Agent, emit: Optional[OnEvent], kwargs: Dict[str, Any]
+) -> ContextManager[Any]:
+    """While an agent works on a change on the person's own machine, it can
+    have kernels measured there: it is told how where there are some, and what
+    it asks is answered."""
+
+    if (
+        not isinstance(emit, _Emitter)
+        or emit.tasks.state is not None
+        or not kwargs.get("edit")
+        or getattr(agent, "plan", False)
+        or getattr(agent, "runs_app", False)
+    ):
+        return nullcontext()
+    kwargs["system"] += tuning.hint(kwargs["cwd"])
+    return tuning.Listener(emit.tasks, emit.task_id, kwargs["cwd"])
+
+
+def own_system(agent: Agent) -> str:
+    """The instructions of a turn that ends in words, not in a result."""
+
+    from .agents import ClaudeCode
 
     if not getattr(agent, "trusted", False):
         return SYSTEM_PROMPT
     if getattr(agent, "runs_app", False):
         return home.SYSTEM_PROMPT
-    return OWN_SYSTEM_PROMPT + page_tool() + (tuning.hint(root) if root else "")
+    if not isinstance(agent, ClaudeCode):
+        return OWN_SYSTEM_PROMPT  # the picture is shown by Claude Code's tool
+    return OWN_SYSTEM_PROMPT + page_tool()
 
 
 def _checkout_of(repo: Path, task: Task, state: Optional[Path]) -> Path:
@@ -2010,9 +2040,8 @@ def run_task(
                 prompt,
                 session=session,
                 on_event=emit,
-                tune=tuning.Listener(tasks, task.id, cwd) if keep else None,
                 cwd=cwd,
-                system=own_system(agent, cwd) if plain else SYSTEM_PROMPT,
+                system=own_system(agent) if plain else SYSTEM_PROMPT,
                 schema=None if plain else RESULT_SCHEMA,
                 edit=edit,
                 log_dir=run_dir,
@@ -2642,9 +2671,8 @@ def follow_up(
                 prompt,
                 session=session,
                 on_event=emit,
-                tune=tuning.Listener(tasks, task.id, worktree),
                 cwd=worktree,
-                system=own_system(agent, worktree),
+                system=own_system(agent),
                 schema=None,
                 edit=True,
                 log_dir=run_dir,

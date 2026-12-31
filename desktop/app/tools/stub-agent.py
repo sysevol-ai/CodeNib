@@ -9,7 +9,10 @@ and reads the same ``stream-json`` lines, so tasks, worktrees, steps, diffs and
 follow-ups are the product's own; only the thinking is canned. A message sent
 while it works is printed back at its next step, and named in its answer; comments
 on lines of a change are answered one by one, by their marks. A request that
-says "add <CODE>" edits ``shop/pricing.py``; anything else is answered.
+says "add <CODE>" edits ``shop/pricing.py``; anything else is answered. With
+``STUB_AGENT_PATCH`` it makes the change in that file, and says what stands
+above its first ``diff --git``. Asked to make "the scale kernel faster" it
+measures versions of one, and told to "Unroll" it, writes another unmeasured.
 """
 
 import json
@@ -521,6 +524,24 @@ def main() -> int:
         done = {"type": "result", "subtype": "success", "result": answer, **spent}
         emit({**done, "structured_output": {"results": results}})
         return 0
+    patch = os.environ.get("STUB_AGENT_PATCH")
+    if patch and os.environ.get("CODENIB_TASK_EDIT") == "1":
+        answer, _, diff = Path(patch).read_text().partition("diff --git ")
+        subprocess.run(
+            ["git", "apply", "-"], input=f"diff --git {diff}", text=True, check=True
+        )
+        for own in diff.split("\ndiff --git "):
+            path = re.search(r"^\+\+\+ b/(.+)$", own, re.M).group(1)
+            say(tool("Edit", file_path=str(Path(path).resolve())))
+            hunks = []
+            for part in re.split(r"^(?=@@ )", own, flags=re.M)[1:]:
+                head, *lines = part.rstrip("\n").split("\n")
+                old, new = (int(n) for n in re.findall(r"[-+](\d+)", head)[:2])
+                hunks.append({"oldStart": old, "newStart": new, "lines": lines})
+            came("Edit", "updated", {"structuredPatch": hunks})
+        say(text(answer.strip()))
+        emit({"type": "result", "subtype": "success", "result": answer, **spent})
+        return 0
     say(
         text("I'll look at how `shop/pricing.py` handles codes today."),
         tool("Read", file_path=str(pricing)),
@@ -561,6 +582,13 @@ def main() -> int:
         think(pause * 4)
     if "kernel faster" in prompt:
         answer = make_faster(say, tool, came, "do not stop" in prompt)
+    elif "Unroll this one" in prompt:
+        # Goes on with that kernel, and leaves measuring it to the person.
+        source = Path("fast/scale.c")
+        source.write_text(KERNEL.replace("k++", "k += 12").replace("0.125f", "1.5f"))
+        say(tool("Edit", file_path=str(source.resolve())))
+        came("Edit", "updated", {})
+        answer = "It adds twelve at once now, not measured yet."
     elif code and os.environ.get("CODENIB_TASK_EDIT") == "1":
         name = code.group(1).upper()
         body = pricing.read_text()

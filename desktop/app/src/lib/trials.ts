@@ -37,7 +37,7 @@ export interface Result extends Seen {
   ms?: number;
   /** The share of the time it saves; less than 0 when it takes longer. */
   saved?: number;
-  /** Where 95 of 100 repeats of the measurement would put it. */
+  /** Where at least 95 of 100 repeats of the measurement would put it. */
   range?: [number, number];
   /** Turns taken against the code before, while it is measured. */
   turns?: [number, number];
@@ -70,7 +70,8 @@ export interface Trials {
   /** The code before, by chip. */
   before?: Record<string, Seen>;
   versions: Version[];
-  /** The one the change holds now. */
+  /** The one the change holds now: 0 is the code before, and "" is code that
+   *  nobody measured. */
   now?: string;
   /** It is being measured as it is, for the first time. */
   looking?: boolean;

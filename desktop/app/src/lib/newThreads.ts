@@ -93,10 +93,11 @@ export function useNewThreads(repo: string): Threads {
 export const useAllNewThreads = () => useSyncExternalStore(listen, () => all);
 
 /** A blank thread to write in: the one there is, or one more. */
-export function newThread(repo: string) {
+export function newThread(repo: string): string {
   const { list } = of(repo);
   const blank = list.find((t) => !filled(t) && !comingProject(t.to)) ?? { id: crypto.randomUUID(), text: "" };
   put(repo, { list: [blank, ...list.filter(filled)], on: blank.id });
+  return blank.id;
 }
 
 /** The start page is shown: it needs a thread to be about. */

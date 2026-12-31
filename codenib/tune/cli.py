@@ -42,7 +42,11 @@ The person watches each step in the app, and picks the version to keep.
    On a GPU add "grid": ["rows"] (groups) and "group": ["256"] (threads in
    one), or name the CUDA host function that launches it, without them. An
    idle NVIDIA GPU is chosen for you; "gpu": "1" names one. On Metal,
-   "threadgroup": {{"0": "bytes"}} for its threadgroup buffers.
+   "threadgroup": {{"0": "bytes"}} for its threadgroup buffers, and for a
+   texture2d "texture": ["w", "h"] in place of count, with type float, half or
+   uint8 for each of its 4 channels. Textures and buffers are numbered apart,
+   each in the order of args. For a kernel dispatched by threads, count the
+   groups up: "grid": ["(w+7)/8", "(h+7)/8"], "group": ["8", "8"].
    flags: as the project builds it. A template is named with its arguments.
 
 2. {me} start FILE.json

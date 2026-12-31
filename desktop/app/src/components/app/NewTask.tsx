@@ -4,14 +4,14 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { backend, hostOf, message, type RepoView, type WriterId } from "@/lib/backend";
+import { AGENT_IDS, backend, hostOf, message, type RepoView, type WriterId } from "@/lib/backend";
 import { agentProblem } from "@/lib/agentProblem";
 import { agentName, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { taskMode } from "@/lib/taskModel";
 import { useComposerMenu } from "./ComposerMenu";
-import { SettingPicks, useNextSettings, WRITERS } from "./ModelPick";
+import { SettingPicks, useNextSettings } from "./ModelPick";
 import { bring, machinesFor, projectsOnce, siblings, useAgentsAt, worksThere, type Machine } from "@/lib/machines";
 import { sendAlong } from "@/lib/pictures";
 import { AgentPick, Choice, Pick, WhereBar } from "./WhereBar";
@@ -326,6 +326,16 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
         {pics.button}
         {menu.menu}
       </div>
+      {!fork && !home && (
+        <WhereBar
+          repo={here}
+          to={to}
+          box={box}
+          sent={busy || placing?.state === "going"}
+          choose={choose}
+          onMachine={(m) => void onMachine(m)}
+        />
+      )}
       {parent && there !== here && (
         <p className="nt-crew-note">
           {opening
@@ -376,16 +386,6 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
         </p>
       )}
       <div className="composer-row">
-        {!fork && !home && (
-          <WhereBar
-            repo={here}
-            to={to}
-            box={box}
-            sent={busy || placing?.state === "going"}
-            choose={choose}
-            onMachine={(m) => void onMachine(m)}
-          />
-        )}
         <span className="composer-hint">
           {fork ? (
             <>
@@ -402,7 +402,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
               </Pick>
             )}
             <span className="fork-takers" role="group" aria-label="Who gets a fork">
-              {WRITERS.map((id) => (
+              {AGENT_IDS.map((id) => (
                 <button
                   key={id}
                   type="button"

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from ..tune import build, judge, launch
-from ..tune.loop import Tune, alone
+from ..tune.loop import Tune, alone, leave
 from .model import AnnotationError
 from .runner import (
     _awake,
@@ -67,6 +67,8 @@ def keep(repo: Path, task_id: str, version: str, state: Optional[Path] = None) -
 
     tasks = TaskStore(repo, state)
     task = tasks.get(task_id)
+    if task.diff.get("accepted") or task.diff.get("rejected"):
+        raise AnnotationError("Part of this change was already applied or discarded")
     if task.status in ("queued", "running"):
         task = _rested(repo, tasks, version, task)
     task = _awake(repo, task, state)
@@ -74,8 +76,18 @@ def keep(repo: Path, task_id: str, version: str, state: Optional[Path] = None) -
     if worktree is None or not worktree.is_dir():
         raise AnnotationError("this task's worktree is gone")
     tune = Tune(tasks, task.id)
-    was = str(task.trials.get("now") or "0")
+    if not (tune.folder / "launch.json").is_file():
+        raise AnnotationError("The versions of this change are not kept any more")
     with alone():
+        now, was = task.trials.get("now"), tune.files(worktree)
+
+        def back() -> None:
+            """As it was, also where that is code nobody measured."""
+
+            for name, data in was.items():
+                leave(worktree, name, data)
+            tasks.update(task.id, trials={**tune.trials, "now": now})
+
         tune.put(worktree, version)
         if version != "0":
             try:
@@ -85,12 +97,12 @@ def keep(repo: Path, task_id: str, version: str, state: Optional[Path] = None) -
                         f"Measured again, it is wrong: {verdict.note}"
                     )
             except (build.BuildError, judge.RunError, launch.LaunchError) as exc:
-                tune.put(worktree, was)
+                back()
                 raise AnnotationError(
                     f"It could not be measured again: {exc}"
                 ) from None
             except AnnotationError:
-                tune.put(worktree, was)
+                back()
                 raise
     task = tasks.get(task_id)
     title = next(

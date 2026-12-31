@@ -15,14 +15,17 @@ import contextlib
 import difflib
 import json
 import logging
+import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import threading
+import uuid
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from filelock import FileLock, Timeout
 
@@ -36,6 +39,8 @@ log = logging.getLogger(__name__)
 EVERY = 0.15
 NAMES = {"cpu": "processor", "cuda": "GPU", "metal": "GPU"}
 MOST_VERSIONS = 60
+#: Bytes of one question: a launch, and the script that makes its data.
+MOST_ASKED = 1 << 20
 
 
 class TuneError(AnnotationError):
@@ -151,7 +156,7 @@ class Tune:
                 "chips": [chip],
                 "before": {asked.chip: _seen(sight, tree)},
                 "versions": [],
-                "now": "",
+                "now": "0",
                 "best": "",
             }
         )
@@ -282,6 +287,15 @@ class Tune:
 
     # ---------- going back, and keeping ----------
 
+    def files(self, root: Path) -> Dict[str, Optional[bytes]]:
+        """What the worktree has in the files that ``put`` would change."""
+
+        names = {f["path"] for v in self.trials["versions"] for f in v["files"]}
+        return {
+            name: (root / name).read_bytes() if (root / name).is_file() else None
+            for name in sorted(names)
+        }
+
     def put(self, root: Path, version: str) -> None:
         """A version's files into the worktree; ``0`` is the code before."""
 
@@ -290,17 +304,25 @@ class Tune:
             raise TuneError(f"There is no version {version!r}")
         chosen = self.folder / f"v{version}" / "tree"
         # Files another version added or changed go back to what they were.
-        names = {f["path"] for v in self.trials.get("versions", ()) for f in v["files"]}
+        names = {
+            f["path"]
+            for v in self.trials.get("versions", ())
+            for f in v.get("files", ())
+        }
         for name in sorted(names):
             new, old = chosen / name, self.folder / "v0" / "tree" / name
             source = new if new.is_file() else old
-            target = root / name
-            if source.is_file():
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source, target)
-            else:
-                target.unlink(missing_ok=True)
-        self._save({**self.trials, "now": "" if version == "0" else version})
+            leave(root, name, source.read_bytes() if source.is_file() else None)
+        self._save({**self.trials, "now": version})
+
+    def measure(self, root: Path, title: str) -> None:
+        """A version of a kernel whose call is known, measured for the person
+        and not for an agent: it says why it was not, or it is on record."""
+
+        many = len(self.trials.get("versions", ()))
+        said = self.attempt(root, title)
+        if len(self.trials.get("versions", ())) == many:
+            raise TuneError(said)
 
     def check(self, root: Path, version: str) -> judge.Verdict:
         """Measure a version again from the worktree, on data of its own, and
@@ -328,7 +350,7 @@ class Tune:
         still said to be measured."""
 
         trials = self.trials
-        if not trials.get("versions"):
+        if not trials.get("before"):
             return
         for v in trials["versions"]:
             for result in v["on"].values():
@@ -340,7 +362,8 @@ class Tune:
         try:
             build.snapshot(self._launch(), root, folder)
             same = self._same_as(folder)
-            trials["now"] = str(same) if same else ""
+            # The code before is 0, and "" is code that nobody measured.
+            trials["now"] = "" if same is None else str(same)
         except (build.BuildError, OSError, ValueError):
             trials["now"] = ""
         finally:
@@ -517,43 +540,146 @@ def alone(stopped: Callable[[], bool] = lambda: False) -> Iterator[None]:
         lock.release()
 
 
+# An agent may write only in its worktree and CodeNib anywhere, so nothing the
+# agent put there may lead CodeNib out of it: no link is followed, and each name
+# is looked up from the folder before it, held open.
+
+_FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+@contextlib.contextmanager
+def _inside(root: Path, parts: Sequence[str], make: bool) -> Iterator[int]:
+    held = [os.open(root, os.O_RDONLY | os.O_DIRECTORY)]
+    try:
+        for part in parts:
+            if part in ("", ".", ".."):
+                raise OSError(f"{part!r} is not a folder's name")
+            if make:
+                with contextlib.suppress(FileExistsError):
+                    os.mkdir(part, dir_fd=held[-1])
+            held.append(os.open(part, _FOLDER, dir_fd=held[-1]))
+        yield held[-1]
+    finally:
+        for one in held:
+            os.close(one)
+
+
+def _put(folder: int, name: str, data: bytes, mode: int) -> None:
+    """A file with that name and nothing else, whatever stood there."""
+
+    # A name nobody could guess, made here and nowhere else.
+    draft = f".{uuid.uuid4().hex}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    with os.fdopen(os.open(draft, flags, mode, dir_fd=folder), "wb") as file:
+        os.fchmod(file.fileno(), mode)
+        file.write(data)
+    os.replace(draft, name, src_dir_fd=folder, dst_dir_fd=folder)
+
+
+def leave(root: Path, name: str, data: Optional[bytes]) -> None:
+    """Make a file of the worktree hold ``data``, or not be there."""
+
+    *folders, last = Path(name).parts
+    try:
+        with _inside(root, folders, make=data is not None) as folder:
+            if data is None:
+                os.unlink(last, dir_fd=folder)
+                return
+            mode = 0o644
+            with contextlib.suppress(FileNotFoundError):
+                was = os.stat(last, dir_fd=folder, follow_symlinks=False)
+                if stat.S_ISREG(was.st_mode):
+                    mode = stat.S_IMODE(was.st_mode)
+            _put(folder, last, data, mode)
+    except FileNotFoundError:
+        if data is not None:
+            raise
+    except OSError as exc:
+        raise TuneError(f"{name} cannot be written: {exc.strerror or exc}") from exc
+
+
+@contextlib.contextmanager
+def asking(root: Path) -> Iterator[Optional[int]]:
+    """The folder an agent asks in; None while there is none."""
+
+    with contextlib.ExitStack() as held:
+        try:
+            folder = held.enter_context(_inside(root, cli.FOLDER.parts, make=False))
+        except OSError:
+            folder = None
+        yield folder
+
+
+def questions(folder: int) -> Iterator[Tuple[str, Dict[str, Any]]]:
+    """What was asked for, taken away: the name for its answer, and itself."""
+
+    for name in sorted(n for n in os.listdir(folder) if n.endswith(".ask")):
+        asked = None
+        try:
+            # Not waiting: a pipe has nobody at its other end.
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            with os.fdopen(os.open(name, flags, dir_fd=folder), "rb") as file:
+                if stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                    asked = json.loads(file.read(MOST_ASKED))
+        except (OSError, ValueError):
+            pass
+        with contextlib.suppress(OSError):
+            os.unlink(name, dir_fd=folder)
+        if isinstance(asked, dict):
+            yield name.removesuffix(".ask"), asked
+
+
+def answer(folder: int, name: str, ok: bool, text: str) -> None:
+    said = json.dumps({"ok": ok, "text": text}).encode()
+    with contextlib.suppress(OSError):
+        _put(folder, f"{name}.answer", said, 0o600)
+
+
 class Listener:
     """Answers what a task's agent asks, for as long as its turn lasts."""
 
     def __init__(self, tasks: TaskStore, task_id: str, worktree: Path) -> None:
         self.tune, self.root = Tune(tasks, task_id), worktree
-        self.folder = worktree / cli.FOLDER
         self._over = threading.Event()
         self._thread = threading.Thread(
             target=self._run, name=f"tune-{task_id[-6:]}", daemon=True
         )
 
     def __enter__(self) -> "Listener":
-        shutil.rmtree(self.folder, ignore_errors=True)
+        self._clear()
         self._thread.start()
         return self
 
     def __exit__(self, *_: Any) -> None:
         self._over.set()
         self._thread.join(timeout=judge.START_TIMEOUT)
-        shutil.rmtree(self.folder, ignore_errors=True)
+        self._clear()
         try:
             self.tune.settle(self.root)
         except Exception:  # noqa: BLE001 - the turn itself has ended well
             log.exception("could not settle the versions of %s", self.tune.id)
 
+    def _clear(self) -> None:
+        with contextlib.suppress(OSError), asking(self.root) as folder:
+            for name in os.listdir(folder) if folder is not None else ():
+                with contextlib.suppress(OSError):
+                    os.unlink(name, dir_fd=folder)
+        *above, last = cli.FOLDER.parts
+        with contextlib.suppress(OSError):
+            with _inside(self.root, above, make=False) as folder:
+                os.rmdir(last, dir_fd=folder)
+
     def _run(self) -> None:
         judge.STOPPED.set(self._over.is_set)
         while not self._over.wait(EVERY):
-            for path in sorted(self.folder.glob("*.ask")):
-                try:
-                    asked = json.loads(path.read_text("utf-8"))
-                    path.unlink()
-                except (OSError, ValueError):
-                    continue
-                self._answer(path.with_suffix(".answer"), asked)
+            try:
+                with asking(self.root) as folder:
+                    for name, asked in questions(folder) if folder is not None else ():
+                        answer(folder, name, *self._found(asked))
+            except OSError:
+                log.exception("could not read what %s asks", self.tune.id)
 
-    def _answer(self, to: Path, asked: Dict[str, Any]) -> None:
+    def _found(self, asked: Dict[str, Any]) -> Tuple[bool, str]:
         ok = True
         try:
             with alone(self._over.is_set):
@@ -565,7 +691,4 @@ class Listener:
         except Exception as exc:  # noqa: BLE001 - the agent must get an answer
             log.exception("could not measure for %s", self.tune.id)
             ok, text = False, f"CodeNib could not measure it: {exc}"
-        part = to.with_suffix(".done")
-        with contextlib.suppress(OSError):
-            part.write_text(json.dumps({"ok": ok, "text": text}), "utf-8")
-            part.replace(to)
+        return ok, text

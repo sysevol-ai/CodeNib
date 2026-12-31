@@ -1204,7 +1204,9 @@ def test_portable_validator_closes_anchored_descriptors(tmp_path: Path) -> None:
             view_config=adjustments,
         )
 
-    assert len(list(Path("/proc/self/fd").iterdir())) == before
+    # What is left open adds up. Fewer is no leak: a thread that an earlier test
+    # left behind may close its pipe meanwhile.
+    assert len(list(Path("/proc/self/fd").iterdir())) <= before
 
 
 @pytest.mark.parametrize("mutation", ["faiss-dimension", "unicode-secret"])

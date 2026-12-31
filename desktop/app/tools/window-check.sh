@@ -223,6 +223,89 @@ done
 FRESH_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$FRESH_LOG" | grep -o '[0-9]*$' | head -1)"
 FRESH_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$FRESH_LOG" | head -1 | cut -d= -f2)"
 
+# A project with GPU kernels, where the agent takes a loop out of one: it reads
+# its input again instead of the result it had written. It also edits a function
+# that the other is given as an argument, which cannot be followed.
+NORM="$WORK/norm"
+NORM_LOG="$WORK/norm.log"
+mkdir -p "$NORM"
+cat > "$NORM/norm.metal" <<'METAL'
+#include <metal_stdlib>
+using namespace metal;
+
+// Each row, divided by the sum of its exponentials.
+kernel void kernel_norm(
+        device const float * src [[buffer(0)]],
+        device       float * dst [[buffer(1)]],
+        constant     uint  & n   [[buffer(2)]],
+        threadgroup  float * part [[threadgroup(0)]],
+        uint i  [[thread_position_in_threadgroup]],
+        uint nt [[threads_per_threadgroup]]) {
+    float sum = 0.0f;
+    for (uint k = i; k < n; k += nt) {
+        const float x = exp(src[k]);
+        sum += x;
+        dst[k] = x;
+    }
+
+    part[i] = sum;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    float all = 0.0f;
+    for (uint j = 0; j < nt; j++) {
+        all += part[j];
+    }
+
+    for (uint k = i; k < n; k += nt) {
+        dst[k] = dst[k] / all;
+    }
+}
+METAL
+cat > "$NORM/cast.cu" <<'CUDA'
+// Eight bits as a number from zero to one.
+__device__ void load_q8(const unsigned char * src, int i, float & x) {
+    x = src[i] / 255.0f;
+}
+
+template <void (*load)(const unsigned char *, int, float &)>
+__global__ void kernel_cast(const unsigned char * src, float * dst) {
+    float x;
+    load(src, threadIdx.x, x);
+    dst[threadIdx.x] = x;
+}
+
+void cast_q8(const unsigned char * src, float * dst, int n) {
+    kernel_cast<load_q8><<<1, n>>>(src, dst);
+}
+CUDA
+cp "$APP_DIR/../examples/blur/kernels/blur.metal" "$NORM/blur.metal"
+git_ -C "$NORM" init -q -b main
+git_ -C "$NORM" add .
+git_ -C "$NORM" commit -qm init
+python3 - "$NORM/norm.metal" "$NORM/cast.cu" "$NORM/blur.metal" <<'PY'
+import sys
+from pathlib import Path
+p, cast, blur = map(Path, sys.argv[1:])
+blur.write_text(blur.read_text().replace("float weight = src.read(p).a;", "float weight = colour.a;"))
+cast.write_text(cast.read_text().replace("src[i] / 255.0f", "src[i] * (1.0f / 255.0f)"))
+p.write_text(p.read_text().replace(
+    "        const float x = exp(src[k]);\n        sum += x;\n        dst[k] = x;\n",
+    "        sum += exp(src[k]);\n",
+).replace("dst[k] = dst[k] / all;", "dst[k] = exp(src[k]) / all;"))
+PY
+{ printf 'Each result is written once now.\n\n'; git_ -C "$NORM" diff; } > "$WORK/norm.patch"
+git_ -C "$NORM" checkout -q .
+env STUB_AGENT_PATCH="$WORK/norm.patch" "${SERVE[@]}" "$NORM" --no-open --port 0 --api-port 0 --preset fast >"$NORM_LOG" 2>&1 &
+PIDS+=($!)
+disown
+for _ in $(seq 1 180); do
+  grep -aq 'CodeNib Wiki is ready' "$NORM_LOG" && break
+  kill -0 "${PIDS[5]}" 2>/dev/null || { cat "$NORM_LOG"; echo "the service of the kernel project exited early" >&2; exit 1; }
+  sleep 1
+done
+NORM_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$NORM_LOG" | grep -o '[0-9]*$' | head -1)"
+NORM_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$NORM_LOG" | head -1 | cut -d= -f2)"
+
 # What the app process would answer for checkouts, changes and hosts.
 python3 - "$REPO" "$TREE" "$WORK/mock-extra.js" <<'PY'
 import json, subprocess, sys
@@ -376,14 +459,13 @@ print(json.dumps([
                " && Math.abs(document.querySelector('.ag-box textarea').getBoundingClientRect().bottom"
                " - document.querySelector('.ag-box .ag-send').getBoundingClientRect().bottom) < 4"},
     {"name": "1d-close", "press": "Meta+l", "settle": 300, "expect": "!document.querySelector('.agent-panel')"},
-    # Each side pane closes on its own; both closed is focus mode, and the
-    # same keys bring back what was open.
+    # Each side pane closes on its own.
     {"name": "1e-task-pane", "press": "Meta+Alt+Backslash", "wait": ".agent-panel .ag-head", "settle": 300,
      "expect": "!document.activeElement.closest('.agent-panel')"},
-    {"name": "1f-focus", "press": "Meta+Shift+Backslash", "settle": 300,
-     "expect": "!document.querySelector('.app-sidebar') && !document.querySelector('.agent-panel') && !document.querySelector('.context-pane') && !!document.querySelector('.cm-content')"},
-    {"name": "1g-unfocus", "press": "Meta+Shift+Backslash", "wait": ".agent-panel .ag-head", "settle": 300,
-     "expect": "!!document.querySelector('.app-sidebar')"},
+    {"name": "1f-sidebar", "press": "Meta+Backslash", "settle": 300,
+     "expect": "!document.querySelector('.app-sidebar') && !!document.querySelector('.agent-panel') && !!document.querySelector('.cm-content')"},
+    {"name": "1g-sidebar-back", "press": "Meta+Backslash", "wait": ".app-sidebar", "settle": 300,
+     "expect": "!!document.querySelector('.agent-panel')"},
     {"name": "1h-task-pane-off", "click": '[aria-label="Hide the task"]', "settle": 300,
      "expect": "!document.querySelector('.agent-panel')"},
     {"name": "2-worktree", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"}, "reload": True,
@@ -440,7 +522,7 @@ print(json.dumps([
                " && [...document.querySelectorAll('.app-sidebar .sb-quiet')].every((x) =>"
                " x.getBoundingClientRect().height < 32 && x.lastElementChild.getBoundingClientRect().width > 40)"},
     {"name": "9-add-on-host", "click": "text=Open a project", "wait": ".add-dialog [cmdk-input]", "settle": 400},
-    {"name": "10-host-tab", "click": ".add-dialog >> text=Another machine…", "wait": "#host-alias", "settle": 600},
+    {"name": "10-host-tab", "click": ".add-dialog >> text=A folder on another machine…", "wait": "#host-alias", "settle": 600},
     {"name": "10b-host-chosen", "click": "#host-alias", "wait": ".picker-menu", "settle": 200},
     {"name": "10c-host-home", "click": ".picker-menu >> text=build-box", "wait": "#host-path", "settle": 400},
     {"name": "10d-folders", "click": "#host-path", "wait": ".add-suggest >> text=code", "settle": 300},
@@ -1302,8 +1384,26 @@ print(json.dumps([
     # What went wrong says so where the folder can be changed.
     {"name": "16o-full", "run": "(() => { const i = document.querySelector('.nt-where input'); i.focus(); i.select(); })()", "type": "~/full", "press": "Enter", "wait": ".nt-machine [role=alert]", "timeout": 15000, "settle": 400,
      "expect": "/has other files in it/.test(document.querySelector('.nt-machine').textContent) && document.querySelector('.nt-where input').value === '~/full'"},
+    # Open a project always says which machine it opens on. One that this
+    # machine does not have yet goes there with what is sent.
+    {"name": "16oa-dialog", "click": "text=Open a project", "wait": ".op-to .wb-pick", "settle": 300},
+    {"name": "16ob-machine", "click": ".op-to .wb-pick", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200},
+    {"name": "16oc-gpu", "click": "[role=menuitem] >> text=gpu-01", "wait": ".op-to input", "settle": 300,
+     "expect": "((t) => /example.shop.*not on gpu-01 yet/.test(t) && /Choose a folder….*on gpu-01/.test(t) && !/another machine/.test(t))(document.querySelector('.add-dialog').textContent)"},
+    {"name": "16oca-folder", "run": "(() => { const i = document.querySelector('.op-to input'); i.focus(); i.select(); })()", "type": "~/work", "settle": 100},
+    {"name": "16od-aimed", "click": ".add-dialog [cmdk-item] >> text=example/shop", "wait": ".where-bar .wb-pick:has-text('gpu-01')", "settle": 400,
+     "expect": "!document.querySelector('.add-dialog') && /is not on gpu-01 yet/.test(document.querySelector('.nt-machine').textContent) && document.querySelector('.nt-where input').value === '~/work/example/shop'"},
+    # A folder typed there is that machine's.
+    {"name": "16oe-dialog", "click": "text=Open a project", "wait": ".op-to .wb-pick", "settle": 300},
+    {"name": "16of-machine", "click": ".op-to .wb-pick", "wait": "[role=menuitem] >> text=build-box", "settle": 200},
+    {"name": "16og-box", "click": "[role=menuitem] >> text=build-box", "wait": ".op-to input", "settle": 300},
+    {"name": "16oh-folder", "click": ".add-dialog [cmdk-item] >> text=Choose a folder…", "wait": "#host-path", "settle": 300,
+     "expect": "/build-box/.test(document.querySelector('#host-alias').textContent)"},
+    {"name": "16oi-back", "click": ".add-dialog [aria-label=Back]", "wait": ".add-dialog [cmdk-input]", "settle": 300},
+    {"name": "16oj-typed", "type": "~/code/receipts", "press": "Enter", "wait": ".app-sidebar .sb-repo:has-text('receipts')", "timeout": 15000, "settle": 400,
+     "expect": "!document.querySelector('.add-dialog') && /build-box/.test(document.querySelector('.where-bar').textContent)"},
     # A project from GitHub can go straight to a machine.
-    {"name": "16p-dialog", "click": "text=Open a project", "wait": ".op-to .wb-pick", "settle": 300, "expect": "/GitHub projects go to\\s*This Mac/.test(document.querySelector('.op-to').textContent)"},
+    {"name": "16p-dialog", "click": "text=Open a project", "wait": ".op-to .wb-pick", "settle": 300, "expect": "/Open on\\s*This Mac\\s*new copies in ..CodeNib/.test(document.querySelector('.op-to').textContent)"},
     {"name": "16q-machine", "click": ".op-to .wb-pick", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200},
     {"name": "16r-to", "click": "[role=menuitem] >> text=gpu-01", "wait": ".op-to input", "settle": 300},
     {"name": "16s-clone", "click": "[cmdk-item] >> text=octocat/Hello-World", "wait": ".app-sidebar .sb-repo[title='On gpu-01']:has-text('Hello-World')", "timeout": 15000, "settle": 600,
@@ -1311,7 +1411,9 @@ print(json.dumps([
     # The project is chosen beside the machine, from wherever it is. Picking one
     # that is not in CodeNib yet does nothing until the words are sent.
     {"name": "16t-shop", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".where-bar .wb-pick >> nth=1", "timeout": 30000, "settle": 1000},
-    {"name": "16t1-written", "click": ".start textarea", "type": "Greet people in French too", "settle": 200},
+    # Where it runs stands right under the words, in their column.
+    {"name": "16t1-written", "click": ".start textarea", "type": "Greet people in French too", "settle": 200,
+     "expect": "((b, w) => w.top >= b.bottom - 1 && w.top - b.bottom < 24 && Math.abs(w.left - b.left) < 20)(document.querySelector('.start .nt-box').getBoundingClientRect(), document.querySelector('.where-bar').getBoundingClientRect())"},
     {"name": "16t2-projects", "click": ".where-bar .wb-pick >> nth=0", "wait": ".wb-projects [cmdk-item] >> text=octocat/Hello-World", "settle": 400,
      "expect": "((t) => /example.shop.*This Mac, build-box/.test(t[0]) && !!document.querySelector('.wb-projects [cmdk-item] .wb-check[data-on=yes]') && t.slice(-3).map((x) => x.split('…')[0]).join('|') === 'Choose a folder|A folder on another machine|Start from scratch' && document.activeElement.matches('.wb-projects [cmdk-input]'))([...document.querySelectorAll('.wb-projects [cmdk-item]')].map((x) => x.textContent))"},
     {"name": "16t3-github", "click": ".wb-projects [cmdk-item] >> text=octocat/Hello-World", "wait": ".nt-machine .nt-where input", "settle": 500,
@@ -1384,7 +1486,7 @@ print(json.dumps([
     # The same from Open a project, where it is made at once.
     {"name": "16x-dialog", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item] >> text=Start from scratch…", "settle": 200},
     {"name": "16x1-step", "click": ".add-dialog [cmdk-item] >> text=Start from scratch…", "wait": ".add-dialog #new-project", "settle": 300,
-     "expect": "document.querySelector('.add-dialog .op-go').disabled && /It goes to\\s*This Mac/.test(document.querySelector('.op-to').textContent)"},
+     "expect": "document.querySelector('.add-dialog .op-go').disabled && /Open on\\s*This Mac/.test(document.querySelector('.op-to').textContent)"},
     {"name": "16x2-made", "type": "sketches", "press": "Enter", "wait": ".start h1:has-text('New thread in sketches')", "timeout": 15000, "settle": 400,
      "expect": "!document.querySelector('.add-dialog') && window.__PLACED__.fresh && window.__PLACED__.folder === '~/CodeNib/sketches' && document.activeElement.matches('.start textarea')"},
     # CodeNib itself: told what to do, it has a thread do it in a project, and
@@ -1416,11 +1518,19 @@ print(json.dumps([
      "expect": "!!document.querySelector('.vs-row:last-child .status-mark')"},
     {"name": "18i-change", "click": ".vs-why button", "wait": ".review-page .vs", "timeout": 30000, "settle": 800,
      "expect": "document.querySelectorAll('.review-page .vs-row').length === 3 && !!document.querySelector('.review-page .diff')"},
+    # It goes on with the code and does not measure it: the person does.
+    {"name": "18j-unmeasured", "click": '.app-sidebar >> text="Make the scale kernel faster"', "wait": 'textarea[placeholder^="Write here"]', "timeout": 15000, "settle": 400,
+     "expect": "!document.querySelector('.tp-measure')"},
+    {"name": "18k-unmeasured", "click": 'textarea[placeholder^="Write here"]', "press": "Enter", "wait": ".tp-measure:enabled", "timeout": 60000, "settle": 400,
+     "expect": "/^Measure scale on the /.test(document.querySelector('.tp-measure').innerText.trim()) && document.querySelectorAll('.vs-row').length === 3 && !document.querySelector('.vs-row .status-mark.is-done')"},
+    {"name": "18l-measured", "click": ".tp-measure", "wait": '.vs-row:nth-child(4)[data-verdict="faster"]', "timeout": 90000},
+    {"name": "18m-measured", "wait": '.vs-row:nth-child(4) .status-mark.is-done', "timeout": 30000, "settle": 800,
+     "expect": "!document.querySelector('.tp-measure') && /Unroll this one/.test(document.querySelector('.vs-row:nth-child(4) .vs-title').textContent)"},
     # A version that was measured is kept without hearing the agent out.
-    {"name": "18j-goes-on", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 30000, "settle": 600},
-    {"name": "18k-measured", "click": ".start textarea", "type": "Make the scale kernel faster, and do not stop", "press": "Enter", "wait": '.vs-row[data-verdict="faster"] .vs-keep', "timeout": 90000, "settle": 600,
+    {"name": "18n-goes-on", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 30000, "settle": 600},
+    {"name": "18o-measured", "click": ".start textarea", "type": "Make the scale kernel faster, and do not stop", "press": "Enter", "wait": '.vs-row[data-verdict="faster"] .vs-keep', "timeout": 90000, "settle": 600,
      "expect": "!document.querySelector('textarea[placeholder^=\"Write here\"]') && document.querySelectorAll('.vs-keep').length === 1 && ((saved, keep) => /^−\\d+%$/.test(saved.textContent) && getComputedStyle(saved).visibility === 'visible' && saved.getBoundingClientRect().right <= keep.getBoundingClientRect().left)(document.querySelector('.vs-row:last-child .vs-saved'), document.querySelector('.vs-keep'))"},
-    {"name": "18l-kept", "click": ".vs-row:last-child .vs-keep", "wait": ".vs-why >> text=Measured again as you kept it", "timeout": 60000, "settle": 600,
+    {"name": "18p-kept", "click": ".vs-row:last-child .vs-keep", "wait": ".vs-why >> text=Measured again as you kept it", "timeout": 60000, "settle": 600,
      "expect": "!!document.querySelector('.vs-row:last-child .status-mark') && !!document.querySelector('textarea[placeholder^=\"Write here\"]')"},
 ]))
 PY
@@ -1428,4 +1538,68 @@ STEPS="$(cat "$WORK/steps.json")"
 REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"id\":\"github.com/example/shop\",\"clones\":[\"build-box:/srv/shop\"],\"port\":$API,\"session\":\"$KEY\"}]"
 (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS="$STEPS" \
   node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT") || exit 1 # Bash 3.2 goes on past a failed ( )
+
+# The kernel, in a window of its own and then in a small one: which memory its
+# lines go to, at the end of the conversation and beside the change.
+python3 - "$NORM" "$WORK" <<'PY'
+import json, sys
+from pathlib import Path
+norm, work = sys.argv[1:]
+# WebKit ends the text of a button like these with a line break.
+rows = "[...document.querySelectorAll('.tp-far .tp-impact-row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())"
+says = (f"((all) => all.length === 3 && /^src.k. also read on line 14 New .*:26$/.test(all[0])"
+        f" && /^dst.k. no longer read back/.test(all[1])"
+        f" && /^load_q8 no kernel was seen to run it .*:2$/.test(all[2]))({rows})")
+fits = ("[...document.querySelectorAll('.tp-far .tp-impact-row')].every((r) => r.scrollWidth <= r.clientWidth + 1)"
+        " && [...document.querySelectorAll('.tp-far h3')].map((h) => h.textContent).join()"
+        " === 'Read from device memory more than once,Memory not fully followed'")
+# The words over the lines stand apart, and the line that reads again names
+# where it was read first, in the colour of what to look at. A line that was not
+# followed has a mark too, before the change and after it.
+beside = """((pres) => pres.length === 4 && pres.every((pre) => {
+  const words = [...pre.querySelectorAll('.dp-head .dp > span')].map((w) => w.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+  return words.length >= 2 && words.every((w, i) => !i || w.left >= words[i - 1].right + 4);
+}))([...document.querySelectorAll('.diff.has-path')])
+ && [...document.querySelectorAll('.is-add .dp-again.is-new')].map((a) => a.textContent).join() === 'line 14'
+ && [...document.querySelectorAll('.is-add .dp-move')].some((m) => m.title === 'Reads src[k] from device memory, also read on line 14')
+ && [...document.querySelectorAll('.is-del .dp-move:not(.is-lost)')].length === 5
+ && ['.is-del', '.is-add'].every((side) => document.querySelector(`${side} .dp-move.is-lost`)?.title === 'May go to memory: it was not followed')"""
+review = {"name": "18b-beside", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": beside}
+large = [
+    {"name": "18-kernel", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": ".start textarea", "timeout": 60000, "settle": 500},
+    {"name": "18a-again", "click": ".start textarea", "type": "Write each result once", "press": "Enter", "wait": ".tp-far", "timeout": 60000, "settle": 500, "expect": f"{says} && {fits}"},
+    review,
+    {"name": "18c-line", "click": '.app-sidebar >> text="Write each result once"', "wait": ".tp-far", "settle": 500},
+    {"name": "18d-line", "click": ".tp-far .tp-impact-row >> nth=0", "wait": ".file-editor .cm-content", "timeout": 15000, "settle": 500,
+     # The list stays beside the code, to go on to its next line.
+     "expect": f"/exp.src.k.. . all/.test(document.querySelector('.file-editor .cm-content').textContent) && {says}"},
+]
+small = [
+    {"name": "18e-small", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": '.app-sidebar >> text="Write each result once"', "timeout": 60000, "settle": 500},
+    {"name": "18f-again", "click": '.app-sidebar >> text="Write each result once"', "wait": ".tp-far", "timeout": 30000, "settle": 500, "expect": fits},
+]
+for name, steps in (("large", large), ("small", small)):
+    Path(work, f"norm-{name}.json").write_text(json.dumps(steps))
+PY
+for size in large:1320x860 small:1000x650; do
+  (cd "$APP_DIR" && VIEWPORT="${size#*:}" STEPS="$(cat "$WORK/norm-${size%%:*}.json")" \
+    node tools/check.mjs "$OUT" "[{\"path\":\"$NORM\",\"name\":\"norm\",\"port\":$NORM_API,\"session\":\"$NORM_KEY\"}]" "http://127.0.0.1:$PORT") || exit 1
+done
+
+# The first page, with no project in the app: it opens one from anywhere, on the
+# machine it names.
+FIRST='[
+  {"name": "19-first", "wait": ".welcome .op-to .wb-pick", "timeout": 30000, "settle": 500,
+   "expect": "((t) => /On GitHub/.test(t) && /Choose a folder….*on this Mac/.test(t) && /A folder on another machine…/.test(t) && /Start from scratch…/.test(t) && /Open on\\s*This Mac/.test(t))(document.querySelector(\".welcome\").textContent) && document.querySelector(\".op-to\").getBoundingClientRect().bottom < innerHeight"},
+  {"name": "19a-machines", "click": ".op-to .wb-pick", "wait": "[role=menuitem] >> text=build-box", "settle": 300},
+  {"name": "19b-box", "click": "[role=menuitem] >> text=build-box", "wait": ".op-to input", "settle": 300,
+   "expect": "/Choose a folder….*on build-box/.test(document.querySelector(\".welcome\").textContent)"},
+  {"name": "19c-opened", "click": ".welcome [cmdk-input]", "type": "~/code/receipts", "press": "Enter", "wait": ".where-bar .wb-pick:has-text(\"build-box\")", "timeout": 15000, "settle": 400,
+   "expect": "!document.querySelector(\".welcome\") && !document.querySelector(\"[data-sonner-toast]\")"}
+]'
+for size in 1320x860 1000x650; do
+  mkdir -p "$OUT/first-$size"
+  (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" VIEWPORT="$size" STEPS="$FIRST" \
+    node tools/check.mjs "$OUT/first-$size" "[]" "http://127.0.0.1:$PORT") || exit 1
+done
 FINISHED=yes

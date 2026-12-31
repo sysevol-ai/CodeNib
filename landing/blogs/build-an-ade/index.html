@@ -1,0 +1,545 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 CodeNib Contributors
+SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Build an ADE From Scratch — CodeNib</title>
+  <meta name="description" content="Starting from 73 lines of code: a development environment where agents write the code and you decide. The parts it needs, and the trade-off at each step.">
+  <meta name="author" content="CodeNib Team">
+  <meta property="og:title" content="Build an ADE From Scratch">
+  <meta property="og:description" content="Starting from 73 lines of code: a development environment where agents write the code and you decide. The parts it needs, and the trade-off at each step.">
+  <meta property="og:image" content="https://codenib.ai/assets/blogs/build-an-ade.png">
+  <meta property="og:image:width" content="1600">
+  <meta property="og:image:height" content="840">
+  <meta property="og:image:alt" content="The CodeNib window: tasks on the left, a conversation with edits in the middle, contents and changed files on the right.">
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="zh_CN">
+  <meta property="og:url" content="https://codenib.ai/blogs/build-an-ade/">
+  <meta property="article:published_time" content="2026-12-30T22:00:00Z">
+  <meta property="article:modified_time" content="2026-12-30T22:00:00Z">
+  <meta property="article:section" content="Coding agents">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Build an ADE From Scratch">
+  <meta name="twitter:description" content="Starting from 73 lines of code: a development environment where agents write the code and you decide. The parts it needs, and the trade-off at each step.">
+  <meta name="twitter:image" content="https://codenib.ai/assets/blogs/build-an-ade.png">
+  <meta name="twitter:image:alt" content="The CodeNib window: tasks on the left, a conversation with edits in the middle, contents and changed files on the right.">
+  <link rel="canonical" href="https://codenib.ai/blogs/build-an-ade/">
+  <link rel="alternate" hreflang="en" href="https://codenib.ai/blogs/build-an-ade/">
+  <link rel="alternate" hreflang="zh-CN" href="https://codenib.ai/blogs/build-an-ade/zh/">
+  <link rel="alternate" hreflang="x-default" href="https://codenib.ai/blogs/build-an-ade/">
+  <link rel="icon" href="/assets/codenib-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/blogs.css">
+  <link rel="stylesheet" href="/assets/blogs/post.css">
+  <link rel="stylesheet" href="/assets/blogs/build-an-ade.css">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "Build an ADE From Scratch",
+  "description": "Starting from 73 lines of code: a development environment where agents write the code and you decide. The parts it needs, and the trade-off at each step.",
+  "image": "https://codenib.ai/assets/blogs/build-an-ade.png",
+  "datePublished": "2026-12-30T22:00:00Z",
+  "dateModified": "2026-12-30T22:00:00Z",
+  "inLanguage": "en",
+  "mainEntityOfPage": "https://codenib.ai/blogs/build-an-ade/",
+  "author": {
+    "@type": "Organization",
+    "name": "CodeNib Team",
+    "url": "https://codenib.ai/"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "CodeNib",
+    "url": "https://codenib.ai/",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://codenib.ai/assets/codenib-icon.svg"
+    }
+  }
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap nav">
+      <a class="brand" href="/" aria-label="CodeNib home"><img src="/assets/codenib-logo-dark.svg" alt="CodeNib"></a>
+      <a class="nav-link" href="/blogs/" aria-current="page">Blog</a>
+      <a class="nav-link nav-docs" href="https://docs.codenib.ai/">Docs</a>
+      <a class="nav-link" href="/wiki/">Wiki</a>
+      <a class="nav-link nav-github" href="https://github.com/sysevol-ai/CodeNib" aria-label="Source on GitHub">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <article class="page" aria-labelledby="article-title">
+      <nav class="toc" aria-label="On this page"><ol>
+        <li><a href="#s1">One loop, different priorities</a></li>
+        <li><a href="#s2">The parts you need</a></li>
+        <li><a href="#s3">Step 0: 73 lines that close the loop</a></li>
+        <li><a href="#s4">Step 1: Connect an agent. Write your own, or use one?</a></li>
+        <li><a href="#s5">Step 2: What the back end keeps, and where</a></li>
+        <li><a href="#s6">Step 3: A copy of the code for each task</a></li>
+        <li><a href="#s7">Step 4: The background service</a></li>
+        <li><a href="#s8">Step 5: What draws the window</a></li>
+        <li><a href="#s9">Step 6: The conversation</a></li>
+        <li><a href="#s10">Step 7: The editor</a></li>
+        <li><a href="#s11">Step 8: Make it understand code</a></li>
+        <li><a href="#s12">Step 9: Review and merge</a></li>
+        <li><a href="#s13">Step 10: From one agent to many</a></li>
+        <li><a href="#s14">Build your own, in this order</a></li>
+        <li><a href="#s15">What comes next: an ADE for every field</a></li>
+        <li><a href="#s16">To finish</a></li>
+      </ol></nav>
+      <a class="back" href="/blogs/"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>All posts</a>
+      <h1 id="article-title">Build an ADE From Scratch</h1>
+      <p class="deck">Starting from 73 lines of code: a development environment where agents write the code and you decide. The parts it needs, and the trade-off at each step.</p>
+      <p class="byline"><span>CodeNib Team</span><time datetime="2026-12-30">December 30, 2026</time><span>27 min read</span><a href="/blogs/build-an-ade/zh/" hreflang="zh-CN" lang="zh-CN">阅读中文版</a><a href="https://github.com/sysevol-ai/CodeNib/tree/main/desktop">Code on GitHub</a></p>
+
+<p>An ADE, or agentic development environment, is a development environment with the agent at its centre. In an IDE you write the code and the tools help. In an ADE the agent writes the code, and you ask, watch and decide.</p>
+<p>So its core is not an editor but this loop:</p>
+<p><strong>Say something → give the agent a copy of the code → watch it work → see what it changed → merge or send back.</strong></p>
+<p>This article starts from 73 lines that already work and grows the loop, step by step, into a full desktop app: CodeNib. Each step says why it is needed, what the options are, what we chose, and what took us a few tries to get right. The last section is about why we believe <strong>every field will have an ADE of its own.</strong></p>
+
+<h2 id="s1">One loop, different priorities</h2>
+<p>Today's ADEs look alike: tasks on the left, a conversation in the middle, a copy of the code for each task. What really differs is what each one cares about most.</p>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>Product</th><th>Cares most about</th><th>So it is built as</th></tr></thead>
+<tbody>
+<tr><td><a href="https://delta.dev/docs/concepts/worktrees">Delta</a></td><td>People and agents editing together</td><td>Code and conversation in a synced database of its own</td></tr>
+<tr><td><a href="https://github.com/LodyAI/Lody">Lody</a></td><td>Many devices, handing work across a team</td><td>A resident service on each machine, with state synced between devices</td></tr>
+<tr><td><a href="https://github.com/getpaseo/paseo">Paseo</a></td><td>Directing your own machines from anywhere</td><td>One resident service; desktop, phone, web and command line are its clients</td></tr>
+<tr><td><a href="https://herdr.dev/core/">herdr</a></td><td>Running any agent at all</td><td>A very good terminal layer, where programs outlive the window</td></tr>
+<tr><td>CodeNib</td><td>Understanding what agents changed, and why</td><td>Code, conversations and git history tied together, with the records kept on your own machines</td></tr>
+</tbody></table></div>
+<p>Settle your own priority first, and the later choices have something to rest on. Ours is the last row: <strong>the faster agents write, the more a person needs help keeping up.</strong> That is why most of our effort below goes into storage, copies of the code, and understanding it.</p>
+
+<h2 id="s2">The parts you need</h2>
+<figure><div class="arch"><div class="lay"><b>Window</b><span>Conversation, editor, review, command palette. React + CodeMirror</span></div><div class="lay" data-by="calls inside the app"><b>Shell</b><span>Windows and menus, starting services, keeping keys, SSH, updates. Rust + Tauri</span></div><div class="lay" data-by="HTTP on this machine only, or an SSH tunnel"><b>Background service, one per project</b><span>Runs tasks, drives agents, keeps the log, runs tests, answers code navigation. Python</span></div><div class="two"><div class="lay" data-by=""><b>Agent process</b><span>The Claude Code or Codex you installed yourself</span></div><div class="lay"><b>On disk</b><span>A worktree and an event log for each task, and the code index</span></div></div></div><figcaption>CodeNib's four layers. Each can be replaced on its own.</figcaption></figure>
+<p>In rough numbers: about 31,000 lines of TypeScript and 13,500 of styles for the window, 8,000 of Rust for the shell, and 48,000 of Python behind it, which includes the code Wiki and session memory.</p>
+<p>Many people expect the editor to be the hard part. In practice, <strong>most of the work went into the conversation, the life of a task, and giving the agent the same environment as your terminal.</strong></p>
+
+<h2 id="s3">Step 0: 73 lines that close the loop</h2>
+<p>Do not start with the interface. The script below is already an ADE: it gives each task its own copy of the code, drives the real Claude Code, records each step, shows the change and merges it. You need Python 3 and a signed-in Claude Code.</p>
+<pre class="excerpt scroll-y" tabindex="0">"""The smallest ADE: a sentence, a copy of the code, an agent at work, its change, a merge."""
+import json, subprocess, sys, time, uuid
+from pathlib import Path
+
+repo = Path(sys.argv[1]).resolve()
+name = "task-" + uuid.uuid4().hex[:6]
+tree = repo.parent / f"{repo.name}-{name}"
+log = (repo.parent / f"{repo.name}-{name}.jsonl").open("a", encoding="utf-8")
+session = ""
+
+
+def git(*args, cwd=tree):
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    if done.returncode:
+        raise SystemExit(done.stderr)
+    return done.stdout
+
+
+def record(kind, **data):
+    """Everything goes in one log: what is shown, resumed or counted comes from it."""
+    log.write(json.dumps({"at": time.time(), "kind": kind, **data}, ensure_ascii=False) + "\n")
+    log.flush()
+    print(f"[{kind}]", str(next(iter(data.values()), ""))[:400])
+
+
+def events(line):
+    """Turn Claude Code's format into our own events. Another agent changes only this."""
+    if line.get("type") == "assistant":
+        for part in line["message"]["content"]:
+            if part["type"] == "text":
+                yield "text", {"text": part["text"]}
+            elif part["type"] == "tool_use":
+                what = part["input"]
+                yield part["name"].lower(), {"what": what.get("command") or what.get("file_path") or str(what)}
+    elif line.get("type") == "result":
+        yield "done", {"ok": not line.get("is_error"), "cost": line.get("total_cost_usd")}
+
+
+def say(words):
+    """One turn. With --resume the next one goes on from it."""
+    global session
+    record("you", text=words)
+    argv = ["claude", "-p", "--output-format", "stream-json", "--verbose",
+            "--permission-mode", "acceptEdits", "--allowedTools", "Bash(python3 *)"]
+    if session:
+        argv += ["--resume", session]
+    run = subprocess.Popen(argv, cwd=tree, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    run.stdin.write(words)
+    run.stdin.close()
+    for raw in run.stdout:
+        line = json.loads(raw)
+        session = line.get("session_id") or session
+        for kind, data in events(line):
+            record(kind, **data)
+    run.wait()
+    git("add", "-A")
+    if git("status", "--porcelain"):
+        git("commit", "-qm", words.splitlines()[0][:70])
+
+
+git("worktree", "add", "-q", "-b", name, str(tree), cwd=repo)
+base = git("rev-parse", "HEAD").strip()
+print("Say what to do. /diff shows the change, /merge merges it, /quit leaves")
+for words in map(str.strip, sys.stdin):
+    if words == "/diff":
+        print(git("diff", base))
+    elif words == "/merge":
+        print(git("merge", "--no-edit", name, cwd=repo))
+        break
+    elif words == "/quit":
+        break
+    elif words:
+        say(words)</pre>
+<p>Here it is on a project of two files, shortened:</p>
+<pre class="excerpt scroll-y" tabindex="0">$ python3 mini_ade.py demo
+[you]  10% off from 10 items on; add a test and run it
+[bash] cat shop.py; echo ---; cat test_shop.py
+[bash] cat &gt; shop.py &lt;&lt;'EOF' ...
+[text] I added the discount and the tests pass
+[done] True
+[you]  Which function did you change? Only its name
+[text] `price`
+[done] True
+/diff
+/merge</pre>
+<p>The second turn remembers the first because of <code>--resume</code>. But the very first merge had a small accident: <strong>cache files from <code>__pycache__</code> were merged too</strong>, because this little project has no <code>.gitignore</code> and the script runs <code>git add -A</code>.</p>
+<p>That is what building an ADE is like. The loop runs quickly; the rest of the time goes into things like this. Each step below fills one gap in these 73 lines.</p>
+
+<h2 id="s4">Step 1: Connect an agent. Write your own, or use one?</h2>
+<p>The program that makes a model do work is usually called a harness. It decides which tools the model has, what it is shown and when it stops. The first big decision is whether to write one.</p>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>Approach</th><th>Gain</th><th>Cost</th></tr></thead>
+<tbody>
+<tr><td>Write the loop and call the model's API</td><td>Full control</td><td>Finding code, editing files, compacting context, retries and subagents are all yours to build, and to keep up with</td></tr>
+<tr><td>Run the agent in a terminal</td><td>Works with any agent</td><td>The interface gets characters, not "this file changed"</td></tr>
+<tr><td>Use its structured interface</td><td>Every step has structure; you can interject and answer permissions</td><td>One adapter per agent</td></tr>
+</tbody></table></div>
+<p><strong>We chose the third and wrote no loop of our own.</strong> The teams behind Claude Code and Codex improve this layer every day, and people want to use the accounts they already pay for.</p>
+<p>How many agents to support is a choice as well:</p>
+<ul>
+<li><strong>herdr</strong> and <a href="https://github.com/stablyai/orca">Orca</a> connect at the terminal, so anything that runs in one works.</li>
+<li><strong>Paseo</strong> has its own integration for Claude, Codex, OpenCode and other common ones, and takes the rest through ACP, a shared protocol between agents and interfaces.</li>
+<li><strong>Lody</strong> has 11 built in and accepts any agent that speaks ACP.</li>
+<li><a href="https://delta.dev/docs/cli/build-a-plugin">Delta</a> opens a plugin interface, through which an agent hands over its steps by number.</li>
+<li><strong>CodeNib</strong> connects only Claude Code and Codex.</li>
+</ul>
+<p>Connecting fewer does not mean the others connect less deeply. Adding a word while the agent works, approving a permission, opening a subagent to follow its steps: most of the products above have these too. <strong>They have become the basics of an ADE.</strong></p>
+<p>We support two because some things depend on each agent's own session format: reading the history it left outside CodeNib, or going on from a given turn. Every agent added is one more adapter to maintain for years. With few hands, we would rather follow two closely. The price is plain: if you use another agent, you cannot use CodeNib today.</p>
+<h3>Who does what</h3>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>Left to the agent</th><th>Done by the ADE</th><th>Left out on purpose</th></tr></thead>
+<tbody>
+<tr><td>Find code, change it, run commands</td><td>Prepare the copy and its environment</td><td>An agent loop of our own</td></tr>
+<tr><td>Decide when the work is good enough</td><td>Record every step and resume after a break</td><td>Choosing which files it should read</td></tr>
+<tr><td>Compact context, start subagents</td><td>Deliver your messages and approvals</td><td>A long system prompt on how to write code</td></tr>
+<tr><td>Review a change</td><td>Show the change, merge or send back</td><td>Another reviewer</td></tr>
+</tbody></table></div>
+<p>The right column matters most. <strong>Whatever the agent already does, and keeps getting better at, use as it is.</strong> Spend your effort where it cannot help itself: it does not see your interface, does not know what another agent is doing, and cannot decide for you.</p>
+<p>So our system prompt is short. It only says what the agent cannot see from where it stands: you are in a copy; uncommitted edits are in it; do what is asked and no more; commit only when told to.</p>
+<h3>Details you cannot avoid</h3>
+<ul>
+<li><strong>Interjecting.</strong> You want to add something while the agent works. With streaming input, Claude Code keeps reading its standard input and hears a new line at its next step. The hard part is knowing whether it was heard. We have it print each message back; until then, you can still take the message back.</li>
+<li><strong>Permissions.</strong> When it needs your approval, the question belongs in the conversation, with the exact command or lines. If a subagent asks, say which one. If the task stops, its open questions must end with it.</li>
+<li><strong>Dropped connections.</strong> Claude Code retries by itself. When it gives up, we resume the same session after 5, 20 and 60 seconds.</li>
+<li><strong>Changing agents.</strong> Claude Code and Codex cannot read each other's sessions. The files stay as they are, and the newcomer is told what was said.</li>
+</ul>
+<figure class="shot"><img width="1336" height="940" loading="lazy" src="/assets/blogs/build-an-ade/ask.webp" alt="A permission request in a conversation, with the lines to change and three choices"><figcaption>The question appears in the conversation with the lines it would change. You can allow it once, or allow all like it.</figcaption></figure>
+
+<h2 id="s5">Step 2: What the back end keeps, and where</h2>
+<p>The back end of an ADE looks after four kinds of things. They behave so differently that they should not share one place:</p>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>What</th><th>Example</th><th>Where</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Every state of the code</td><td>The files at the end of turn 3</td><td>Commits and refs in git</td><td>Git is good at this, and stores equal content once</td></tr>
+<tr><td>What happened</td><td>Your words, commands, diffs</td><td>One append-only log per task</td><td>It only grows and is never edited</td></tr>
+<tr><td>How things stand</td><td>Running, waiting for review</td><td>One small JSON file per task</td><td>Small enough to replace whole</td></tr>
+<tr><td>What can be computed again</td><td>Code graph, search index</td><td>A cache folder of its own</td><td>If lost, rebuild it; no backup needed</td></tr>
+</tbody></table></div>
+<p>The agent's own session stays where the agent keeps it, and we store only its id. You can still pick it up in a terminal with <code>claude --resume</code>.</p>
+<p>On disk it looks like this:</p>
+<pre class="excerpt scroll-y" tabindex="0">your-repo/.codenib/tasks/&lt;task&gt;.json        how the task stands
+~/.codenib/repositories/&lt;project&gt;/          event logs, code index
+~/CodeNib/worktrees/&lt;project&gt;/&lt;task&gt;/       the task's own code
+refs/codenib/... in the repository's .git   the code after each turn</pre>
+<h3>The log: write once, use everywhere</h3>
+<p><code>record()</code> in the script looks minor, but it is the part most worth getting right early. One event looks like this:</p>
+<pre class="excerpt scroll-y" tabindex="0">{"seq": 3, "at": "2026-11-30T10:00:00Z", "kind": "edit", "path": "calc.py"}</pre>
+<p>The conversation, the subagent pages and the Gantt chart are all drawn from the same log, so they cannot disagree. A few rules:</p>
+<ul>
+<li><strong>Translate first, then store.</strong> The log holds only a dozen or so kinds of event that we defined. The interface knows nothing of Claude Code's or Codex's format, so a new agent needs no new interface.</li>
+<li><strong>The number is the progress.</strong> The window says "I have seen up to 120" and the service sends what follows. Reconnecting is the same sentence.</li>
+<li><strong>Answer when there is news.</strong> At first the window asked every half second, and steps always felt late. Now a request waits and returns the moment there is a new step.</li>
+<li><strong>Survive a crash halfway through a write.</strong> A broken line is skipped and everything before it is still there. State files are written to a temporary file and swapped in whole, so nobody reads half of one.</li>
+</ul>
+<h3>Every turn can be returned to</h3>
+<p>When a turn ends, we commit the code as it is, keep that commit alive with a hidden git ref, and note the matching message in the agent's session.</p>
+<p>That lets you <strong>fork from any reply</strong>: the code goes back to that moment, and so does Claude Code's memory. Roll back only the code, and the agent believes its edits are still there. Roll back only the conversation, and you get the opposite. The two must be kept together.</p>
+<p>Delta's forks bring code and conversation back together as well. According to the current docs of Lody and Orca, a fork from an earlier turn takes the conversation back, while the code stays as it is now. That is simpler and suits asking in another way. To go back and do it over, you need both. We manage this only with Claude Code so far; a fork to Codex carries the code and what was said.</p>
+<h3>Do you need a database?</h3>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>Approach</th><th>Used by</th><th>Suits</th></tr></thead>
+<tbody>
+<tr><td>A synced database</td><td>Delta's DeltaDB; Lody's public code uses Loro, a data structure that merges by itself</td><td>Many people and devices writing at once</td></tr>
+<tr><td>SQLite on the machine</td><td><a href="https://github.com/getpaseo/paseo/blob/main/docs/data-model.md">Paseo</a>: tasks, timelines and queues in one database</td><td>Many clients asking, many tasks</td></tr>
+<tr><td>Files and git</td><td>CodeNib</td><td>Data that belongs to one person, who can see it and take it along</td></tr>
+</tbody></table></div>
+<p>We chose files for a benefit that is hard to get otherwise: <strong>people can read their own data, and removing CodeNib loses no code.</strong> When something goes wrong, you open a text file. So can the agent.</p>
+<p>The price is that searching across tasks means reading each log, and there are no ready-made transactions. For a team product, or one service with tens of thousands of tasks, start with SQLite or a synced database.</p>
+<p>Whichever you choose, hold on to one rule: <strong>a task runs only once at a time.</strong> We missed this early on, and two starts would delete each other's files. Delta's receipts are worth copying: if someone else has taken over the turn, your write is refused and you are told.</p>
+
+<h2 id="s6">Step 3: A copy of the code for each task</h2>
+<p>Let an agent edit the folder you are using, and two tasks will fight, and you cannot tell which edits were its own. So each task needs a copy.</p>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>Approach</th><th>Used by</th><th>Character</th></tr></thead>
+<tbody>
+<tr><td>git worktree</td><td>Orca, Lody, Paseo, CodeNib</td><td>Ready-made, simple, fully compatible with git</td></tr>
+<tr><td>Copies you manage yourself</td><td>Delta</td><td>No limit of one worktree per branch, but syncing is yours to build</td></tr>
+<tr><td>Containers</td><td>Common for cloud agents</td><td>Strongest isolation, but the environment must be set up again</td></tr>
+</tbody></table></div>
+<p>With worktrees the real trouble starts afterwards: <strong><code>git worktree add</code> gives you only the files of the last commit.</strong> Uncommitted edits, <code>.env</code>, <code>node_modules</code>, virtual environments and submodules are all missing. Tests that pass in your terminal fail here.</p>
+<p>We make the copy match your folder:</p>
+<ol>
+<li>Uncommitted edits go into a temporary commit that no branch points to, and the task starts there. The final diff then holds only the agent's work.</li>
+<li>Files git ignores come along. On file systems with copy-on-write (APFS on macOS, XFS and Btrfs on Linux) a copy takes almost no space until something in it changes.</li>
+<li>If the agent changes an ignored file, the review lists it. Otherwise you would never know.</li>
+</ol>
+<p>Copy-on-write is worth the work. On XFS, a new task on CodeNib's own repository went from 164 MB to 18.5 MB.</p>
+<p><strong>Where a new task starts from is one of the largest differences between products:</strong></p>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>Product</th><th>Uncommitted edits</th><th>Ignored files</th></tr></thead>
+<tbody>
+<tr><td><a href="https://delta.dev/docs/concepts/worktrees">Delta</a></td><td>Not brought along</td><td>Files you list are linked to a shared place; a setup script</td></tr>
+<tr><td><a href="https://orca.dev/docs/model/worktrees">Orca</a></td><td>Starts from a clean checkout</td><td>You list what to copy or share</td></tr>
+<tr><td><a href="https://paseo.sh/docs/worktrees">Paseo</a></td><td>Not stated in its docs</td><td>You list what to copy; a setup script</td></tr>
+<tr><td><a href="https://lody.ai/docs/worktrees/">Lody</a></td><td>Not stated in its docs</td><td>Made again by a setup script</td></tr>
+<tr><td>CodeNib</td><td>Brought along</td><td>Brought along, with nothing to list</td></tr>
+</tbody></table></div>
+<p>A clean checkout is more predictable and suits teams. We chose "the same as what you see", because people often call the agent when they are halfway through something. The price is that files such as <code>.env</code> end up in every copy, and that copies take real space where the file system has no copy-on-write.</p>
+<h3>The environment: the part everyone underestimates</h3>
+<p>Early on we often heard "the same command works in my terminal and fails here". An app started from the Dock does not get the <code>PATH</code> and proxy you set in <code>.zshrc</code>. The agent picks the wrong Python, or cannot reach the network.</p>
+<p>The rule now is: <strong>the agent should get what you would get in your terminal.</strong> The project's own <code>.venv</code> comes first, the app's own Python is never used, and your network settings are put back. Nobody notices when this is right. When it is wrong, the whole product feels unreliable.</p>
+
+<h2 id="s7">Step 4: The background service</h2>
+<p>Closing the window should not stop the work, so whatever drives the agents must live apart from it.</p>
+<p>Paseo and Lody run one resident service per machine, which phones and browsers connect to. That suits directing work from anywhere. We start one service per project, listening only on the machine itself, with its key held by the shell. A project on a remote machine works the same way: the service runs there and we connect through an SSH tunnel. When your Mac sleeps, remote tasks keep going.</p>
+<p>The price is a cold start, because the service has to read the code before it can answer. Our approach is to <strong>let people start first and finish the index later.</strong> Opening a project of 2,000 files used to take 47 seconds. With search and the code graph built in the background, you can start after 12.</p>
+<p>One service per project still does not mean they cannot affect each other. All projects shared one pool of threads, and the window kept asking for their state. When one project stopped answering, its requests piled up until the pool was full, and a message to any other project waited for minutes. Now there are three rules:</p>
+<ul>
+<li>Each project has a limit on reads in flight.</li>
+<li>A question is not asked again until its answer is back.</li>
+<li>What you do never queues behind reads.</li>
+</ul>
+
+<h2 id="s8">Step 5: What draws the window</h2>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>Technology</th><th>Used by</th><th>Trade-off</th></tr></thead>
+<tbody>
+<tr><td>Your own GPU interface</td><td><a href="https://zed.dev/blog/videogame">Zed's GPUI</a></td><td>Built for 120 FPS and the smoothest; every control is yours to make</td></tr>
+<tr><td>Electron</td><td>Orca, Lody, Paseo</td><td>Ships its own browser, so it is the same everywhere, with the richest ecosystem; large</td></tr>
+<tr><td>Tauri</td><td>CodeNib</td><td><a href="https://v2.tauri.app/start/">Uses the system's web engine</a>, so the shell is small; you deal with differences between engines</td></tr>
+</tbody></table></div>
+<p>We chose Tauri because most of an ADE is rich text: conversation, Markdown, diffs, pictures, charts. The web is good at those, and quick to change. What we give up is the last bit of feel when typing and scrolling in very large files.</p>
+<p>If the editor is your product, the answer may well be the opposite. Zed wrote its own framework because <a href="https://zed.dev/blog/videogame">nothing else reached the performance it wanted</a>.</p>
+<p><strong>A web interface is smooth when it draws little.</strong> For a while we blamed slowness on not having a GPU interface. Measuring showed that most of the time went into waiting for data and drawing things nobody could see:</p>
+<ul>
+<li>A conversation of 150 questions and 4,500 steps, drawing only what is near the screen, opens in 1.1 seconds instead of 3.1.</li>
+<li>A review of 78 files, drawn as you scroll, opens in 0.2 seconds instead of 4.9.</li>
+<li>Dragging a divider lays out only what is near the screen, and the rest once you let go.</li>
+</ul>
+<p>(All measured on Linux.)</p>
+
+<h2 id="s9">Step 6: The conversation</h2>
+<p>This is where people spend most of their time. CodeNib began as a code Wiki, with tasks squeezed into a strip beside the file. We turned that around: a project opens on a box to type in, the conversation fills the middle, and files appear beside it when needed.</p>
+<p>We also tried glows, gradients and coloured bars, and removed them all. One principle was left: <strong>a conversation is a document, not a stack of cards.</strong></p>
+<ul>
+<li>Your words and the agent's run down one column, with few borders.</li>
+<li>Reads and commands in a row fold into one line, such as "Read 4 files, ran 2 commands". Edits always stay in view, because they are what you came to see.</li>
+<li>A command comes with its result and an edit with its diff, right where it happened.</li>
+<li>The last line always says what the agent is doing now and for how long. Without it, people decide after thirty seconds that it is dead.</li>
+<li>Text appears as it is written, but never takes over the scrollbar. When you scroll up, the page must stay where you are reading.</li>
+<li>A long conversation needs contents: jump by the questions you asked.</li>
+</ul>
+<figure class="shot wide"><img width="2480" height="1600" loading="lazy" src="/assets/blogs/build-an-ade/talk.webp" alt="The CodeNib window: tasks on the left, conversation and edits in the middle, contents, changed files and what uses them on the right"><figcaption>The same 10% discount, three turns into CodeNib. Reads and commands are folded, edits are open, and the right side lists the questions and the code affected.</figcaption></figure>
+<p>The input is more than a box: <code>@</code> names a file, <code>/</code> runs a command, pictures and files can be pasted, and a draft is never lost.</p>
+<p>Write these principles into a file, and let a program check what it can. The one who changes your interface is often an agent too. If it is not written down, the next agent brings the effects back.</p>
+
+<h2 id="s10">Step 7: The editor</h2>
+<p>In an ADE the editor moves from the lead to a supporting role, but you still need one. You will want to open the line the agent mentioned, fix two words, or jump to a definition.</p>
+<p>Do not write your own. On the web there are two main choices. Monaco is VS Code's editor, complete, and used by Orca. <a href="https://codemirror.net/docs/guide/">CodeMirror 6</a> is a set of parts you assemble, and draws only what is visible. We chose CodeMirror because we add a lot of our own: comments to the agent on a line, who wrote each line, where the agent is editing now.</p>
+<p>One trap catches nearly everyone: <strong>scroll fast and you see code without colour.</strong> The editor reads only a little of the grammar ahead. We now read the whole file in the background, in small slices, as soon as it opens. In fast scrolls through files of 9,000 to 40,000 lines, 56 to 82 of 90 frames used to have no colour. Now none do.</p>
+
+<h2 id="s11">Step 8: Make it understand code</h2>
+<p>At this point you have an ADE that works. This step decides whether it helps people <strong>understand</strong>. It is also where CodeNib comes from: we had a code index before we had a desktop app.</p>
+<h3>A graph of the code</h3>
+<p>A text search finds the same name. A graph tells you whether this <code>price</code> is that <code>price</code>. With it, the interface can answer where a function is defined, who uses it and which docs mention it.</p>
+<p>The hard part is that code keeps changing. Every task has its own copy, and an agent edits every few seconds. So there are two speeds: an answer by name at once, in about 30 milliseconds, and then the exact one, worked out from the old graph by looking only at the files that changed. Until that is ready, the interface says "matched by name".</p>
+<h3>From code back to your words</h3>
+<p>Select some code and press ⌘Y to see which request it was written for, what else was said in that conversation, who uses it now and which docs mention it.</p>
+<figure class="shot"><img width="1100" height="904" loading="lazy" src="/assets/blogs/build-an-ade/why.webp" alt="A card opened from a line of code: what it was written for, who uses it, which docs describe it"><figcaption>Starting from line 5: what it was written for, who uses it, and which document may be out of date. The graph is not ready yet here, so it says "matched by name".</figcaption></figure>
+<p>It works by lining up three records on the code. Git knows which commit wrote the line. The session records know what you said around that commit. The graph knows who depends on it. Sessions of both Claude Code and Codex count, including those run outside CodeNib.</p>
+<p>Delta's <a href="https://delta.dev/docs/agents/agent-blame">Agent Blame</a> also leads from a line back to a conversation, by recording every edit in its database. We infer it from git and the sessions you already have, so history from before you installed CodeNib works too. The price is that some code leads only to a commit: of our own latest 120 commits, 79 could be matched to words.</p>
+<h3>Let past conversations help the next one</h3>
+<p>The same records can serve the agent. Before it changes a function, it sees what was decided about that function before. In a test of ours with 49 tasks, corrections per task fell from 1.24 to 0.07. Plain text retrieval reached 0.16, and the difference between those two is not certain. What really helps is <strong>seeing the earlier decision before starting.</strong> Lining it up with the code makes what the agent reads shorter, at 24% less cost.</p>
+<h3>Point out, do not take over</h3>
+<p>A tool that knows a lot is tempted to do a lot. We once let CodeNib fix outdated docs by itself. It filled people's inboxes and spent their quota. Now it lists only references that certainly point at nothing, and fixes them when you click.</p>
+
+<h2 id="s12">Step 9: Review and merge</h2>
+<p>When the agent says it is done, your most important work begins. It has two parts.</p>
+<p><strong>To find problems, use what exists.</strong> Claude Code has <code>/code-review</code> and <a href="https://learn.chatgpt.com/docs/code-review">Codex has <code>/review</code></a>. Start a new session and give it your original request together with the change. Do not leave the request out, or it can judge whether the code is right but not whether it does more than you asked.</p>
+<p><strong>Helping a person read quickly is the ADE's job:</strong></p>
+<ul>
+<li>Read the diff file by file, and fold what you have seen. If it changes again, it opens again.</li>
+<li>Comment on lines, collect several comments, and send them together. The agent's answer appears under each.</li>
+<li>See the whole change, or only the last turn.</li>
+<li>Accept one part and send back another.</li>
+<li>Go from any part of a change to the step that wrote it.</li>
+</ul>
+<figure class="shot"><img width="1336" height="1080" loading="lazy" src="/assets/blogs/build-an-ade/review.webp" alt="The review page, one card per file, each part can be accepted or discarded"><figcaption>Each file can be marked as seen, and each part accepted, discarded or commented on.</figcaption></figure>
+<p>Tests are a trade-off as well. The agent runs them itself, and running them again only makes you wait. Our rule: if its last step ran the relevant tests on the final files and they passed, we take that result and say who ran it. Otherwise we run them.</p>
+<p>Merging stays as ordinary as possible. Each task is a git branch, and merging is <code>git merge</code>. If someone stops using your product, their code and history are still there.</p>
+
+<h2 id="s13">Step 10: From one agent to many</h2>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>Form</th><th>How it works</th><th>When to use it</th></tr></thead>
+<tbody>
+<tr><td>Subagent</td><td>The agent sends it out, in the same copy, and it reports back</td><td>Looking things up in parallel</td></tr>
+<tr><td>Fork</td><td>A new task from any reply, with the code of that moment</td><td>Trying another way</td></tr>
+<tr><td>Messages</td><td>One task leaves a note for another, which sees it at its next step</td><td>Two pieces of work that touch</td></tr>
+<tr><td>Crew</td><td>A goal split into parts, each with its own copy, joined into one change</td><td>Parts that are truly independent</td></tr>
+</tbody></table></div>
+<p>Handing work to another agent is close to standard: Lody passes the same conversation on, Paseo transfers a task with its background, and so do we. The more interesting question is <strong>who keeps several agents from stepping on each other.</strong></p>
+<p>Some decisions we made:</p>
+<ul>
+<li><strong>Messages are files.</strong> The agent writes a file in an agreed place and we deliver it. Any agent that can write a file can take part, without a protocol.</li>
+<li><strong>Limit the back and forth.</strong> Two agents can be polite to each other for ever. Without a person's word, they stop after 8 messages.</li>
+<li><strong>Let them know what the others are doing.</strong> The picture in step 6 is an example. CodeNib only told the agent which other tasks were under way, and it kept clear by itself: “The other thread has committed its rename on the line just below the one I need, so I'll leave that line alone.”</li>
+<li><strong>A message is not approval.</strong> The other side is told that an agent said this, not that you agreed to anything.</li>
+<li><strong>Conflicts go to whoever wrote the code.</strong> The agent that wrote a part resolves its conflict, because only it knows why it wrote it that way.</li>
+<li><strong>Look at dependencies before splitting.</strong> The graph helps again. Two parts that change the same function become one. A part that uses another's code waits for it, and the line is named. If the work cannot be split, we suggest a single agent.</li>
+</ul>
+<figure class="shot wide"><img width="1936" height="564" loading="lazy" src="/assets/blogs/build-an-ade/crew.webp" alt="A Gantt chart of four agents: three side by side, the fourth waiting for them"><figcaption>A real run: three parts at once and a fourth that waits for them, 4 minutes 9 seconds in all. A diamond is a merge; the arrow shows who waits for whom.</figcaption></figure>
+<p>If work cannot be split, do not split it; we have measured what it costs. On 103 coding problems, one agent solved 59% and a team only about 52%, at a higher cost. Each problem is a single piece of work and was never meant to be divided, so what this shows is that <strong>splitting one job among many agents does not make them smarter.</strong> They save time only when you really have several jobs that do not depend on each other.</p>
+<p>Finally, agents should be able to use the ADE itself. We made opening projects, starting tasks, handing over and checking progress into a command line and MCP tools, so that one sentence can have an agent direct others. It <strong>cannot merge, approve permissions or agree to a plan for you.</strong></p>
+
+<h2 id="s14">Build your own, in this order</h2>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>Stage</th><th>Build</th><th>Done when</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>The 73 lines above</td><td>You would fix a real small bug with it</td></tr>
+<tr><td>2</td><td>Copies with uncommitted edits and the environment</td><td>Tests that pass in your terminal pass in the copy</td></tr>
+<tr><td>3</td><td>The log, the code of each turn, the background service</td><td>You close the window, open it, and nothing is lost</td></tr>
+<tr><td>4</td><td>The conversation</td><td>You know what it is doing without a terminal</td></tr>
+<tr><td>5</td><td>Review and merge</td><td>You dare to merge what it wrote</td></tr>
+<tr><td>6</td><td>Interjecting, permissions, resuming</td><td>You can walk away for ten minutes</td></tr>
+<tr><td>7</td><td>Editor and navigation</td><td>A small fix needs no other program</td></tr>
+<tr><td>8</td><td>The code graph, from code back to words</td><td>Three weeks later you can still say why this code is here</td></tr>
+<tr><td>9</td><td>Many agents, remote machines</td><td>The first time you really need them</td></tr>
+</tbody></table></div>
+
+<h2 id="s15">What comes next: an ADE for every field</h2>
+<p>Start with an imagined picture. The three windows share one skeleton: you say something, the agent does it, shows its evidence and waits for you.</p>
+<figure><div class="wins">
+<div class="win"><h4>Software</h4><p class="q">“10% off from 10 items on”</p><div class="ev"><code class="del">- return n * unit</code><code class="add">+ total = n * unit</code><code class="add">+ if n >= 10: total *= 0.9</code><small>The tests pass</small></div><p class="gate">Waiting for you: <strong>merge</strong></p></div>
+<div class="win"><h4>GPU development</h4><p class="q">“Make this operator faster, without more error”</p><div class="ev"><ul><li>Half the <code>exp</code> calls: <strong>9% more time</strong></li><li>Row kept on the chip: <strong>12% less time</strong></li></ul><small>Both answers are within the error allowed</small></div><p class="gate">Waiting for you: <strong>pick a version</strong></p></div>
+<div class="win"><h4>Biology</h4><p class="q">“Does this treatment really work?”</p><div class="ev"><ul><li>What counts as an effect was locked before the data was opened</li><li>Every analysis tried is kept</li></ul><small>From a point in a plot to its sample, code and hypothesis</small></div><p class="gate">Waiting for you: <strong>approve the next experiment</strong></p></div>
+</div><figcaption>One loop, three fields. The windows are imagined; the two GPU results are ours, measured on an H100.</figcaption></figure>
+<p><strong>But the middle has nothing in common.</strong> Software shows a diff, GPU work how data moves through the chip and where it gets stuck, biology experimental data. What waits for your approval differs too: a wrong merge can be undone, spent compute is not refunded, and a used sample is gone.</p>
+<p>IDEs never had to be divided this finely. An editor only handles writing, and another field needed another plugin. An ADE covers the whole way from a sentence to a result you can trust, and "trust" means something different in each field.</p>
+<p>Building a dedicated environment for a small field used to be too expensive. Now agents can write most of that code, and the sums have changed. <strong>We think the era of the custom ADE is next.</strong></p>
+<p>It has already started. <a href="https://phylo.bio/blog/the-integrated-biology-environment-a-new-way-biologists-work">Phylo</a> calls its product an “integrated biology environment”. <a href="https://chipagents.ai/">ChipAgents</a> builds an agent environment for designing and verifying chips. <a href="https://marketplace.visualstudio.com/items?itemName=Wafer.wafer">Wafer</a> brings NVIDIA's profiler into VS Code and Cursor, and its command line can be used by agents. Each of them began with one field, not with a base for all of them.</p>
+<h3>A GPU engineer's afternoon</h3>
+<p>She says: "Make this operator faster on this card, without more error."</p>
+<p>A software engineer looks at the code first. She looks at <strong>how data moves through the chip</strong>. It starts in memory, passes L2 and L1 into registers, and only then reaches the compute units. Each stretch has its own capacity and bandwidth, and the most crowded one sets the speed.</p>
+<p>So the middle of the window is a map of that path, showing how much of each stretch is used. If memory is full while the compute units wait, improving the arithmetic will do nothing; the kernel has to read memory less. The map points into the code: this line reads the same block a second time.</p>
+<p>Only with that diagnosis does the agent start to change things, and each version must say <strong>which stretch of the path it means to change</strong>: merge two reads, lay the data out differently, keep a block in shared memory. Compiling happens on ordinary machines, and only measuring takes a card. Correctness is checked first, then speed, many times over.</p>
+<p>Comparison comes last. Beside each version stands how much faster it is and where the bottleneck went. Sometimes memory is free again and L2 is now the crowded part, and the next round starts there. On another architecture, cache sizes and bandwidth differ, and the same change may do the opposite. We tried this with a softmax over the rows of a matrix:</p>
+<div class="tbl"><table class="res words chips">
+<thead><tr><th>Version</th><th>Cloud CPU</th><th>H100</th></tr></thead>
+<tbody>
+<tr><td>Half the <code>exp</code> calls, one more trip to memory</td><td>46% less time</td><td>9% more time</td></tr>
+<tr><td>The row kept in the chip's shared memory</td><td>Does not apply</td><td>12% less time</td></tr>
+</tbody></table></div>
+<p>Read the code alone and the first version looks like the better one everywhere. So <strong>a conclusion must be kept together with the chip it was measured on.</strong></p>
+<p>A software ADE lacks four things for this:</p>
+<ul>
+<li><strong>A view that understands the hardware.</strong> Profilers have long been able to collect this, but as tools a person opens separately. An ADE should tie it to lines of code, the conversation and each version, and let the agent read it too.</li>
+<li><strong>A cloud that lends cards by model.</strong> Held only while measuring, returned afterwards, with the cost in plain sight.</li>
+<li><strong>Versions of the environment too.</strong> Change the driver, compiler or a dependency, and the same code gives another result.</li>
+<li><strong>Two names for each version.</strong> One for its origin: what it was made from and what it meant to change, to answer which idea helped. One for its content: if code and environment are the same, there is no need to compile again.</li>
+</ul>
+<h3>A piece of it you can try today</h3>
+<p>Before she measures anything, she has to know what to measure. A function in a shared header is compiled into many kernels. A change can speed up one and slow down another, and a profiler only shows the one she ran.</p>
+<p>So we made that one step into a command. In a checkout of <a href="https://github.com/Dao-AILab/flash-attention">FlashAttention</a>, ask about the function you are going to change:</p>
+<pre class="excerpt scroll-y" tabindex="0">$ export CODENIB_BUILD_WITHOUT_FRONTEND=1
+$ uvx --from git+https://github.com/sysevol-ai/CodeNib \
+    codenib kernels scale_apply_exp2
+
+scale_apply_exp2 runs in 3 kernels, 72 builds
+
+  flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel  (24 builds)
+  flash_fwd_kernel  (24 builds)
+  flash_fwd_splitkv_kernel  (24 builds)
+  flash_bwd_dq_dk_dv_loop_kernel  (not started)</pre>
+<p>The backward pass is on the list too, which is easy to forget while tuning the forward one. The command reads CUDA and Metal source, and needs no GPU and no compiler. It <strong>says what to measure, not how fast it is.</strong> Without a name it reads the edits you have not committed; <a href="https://docs.codenib.ai/guides/kernels/">the guide</a> has the rest.</p>
+<p>If you tune kernels, try it on yours and <a href="https://github.com/sysevol-ai/CodeNib/issues">tell us which one it missed</a>. That will teach us more than anything we could imagine here.</p>
+<h3>A biologist's week</h3>
+<p>He asks: "Does this treatment really work?"</p>
+<p>The greatest danger here is not wrong code but <strong>an agent that is too capable</strong>. It can try fifty analyses in an hour, and one of them will always look like success.</p>
+<p>So the most important feature of this ADE may be a rule: <strong>write down what would count as an effect, lock it, and only then look at the data.</strong> Every analysis tried is kept, and beside the conclusion it says which attempt this was.</p>
+<p>The middle of the window shows images, sequences and protein structures. Click a point in a plot, and follow it back to the sample, the code and the hypothesis of that moment. This is "from code back to your words" in step 8, starting from a data point instead of a line.</p>
+<p>Once the result holds, the agent can draft the next experiment. The step that uses samples and instruments is always pressed by a person.</p>
+<h3>Further out</h3>
+<p>Ask the same questions elsewhere, and each field grows something different:</p>
+<ul>
+<li><strong>Chip design:</strong> one verification runs all night, so the ADE must decide what runs first.</li>
+<li><strong>Robotics:</strong> try it in simulation first, where the gap between simulation and the real machine is itself the evidence.</li>
+<li><strong>Data analysis:</strong> the evidence is a report that can be traced to every raw row.</li>
+<li><strong>Games:</strong> no test can say whether it is fun, so the middle of the window should be the game itself.</li>
+</ul>
+<h3>Build the base once</h3>
+<p>If the skeleton is the same, nobody has to start from zero. Of the ten steps above, connecting agents, the log, forks, the conversation, remote machines and tracing a result back to words can all be shared. Each field only has to answer four questions. As a file, it might look like this:</p>
+<pre class="excerpt scroll-y" tabindex="0"># An idea; it does not exist yet
+environment:  one card of a given model, driver and compiler pinned
+evidence:     error within the baseline; 20 runs, compare medians
+view:         data path and bottleneck, down to the line; versions compared
+gate:         merge; any task over 5 card-hours</pre>
+<p>Parts of such a base exist. <a href="https://theia-ide.org/theia-platform/">Theia</a> is an open framework for building your own AI tools and IDEs, and <a href="https://paseo.sh/docs/plugins">Paseo's plugins</a> can add panels of their own. They let you change what the window shows. What counts as evidence is still up to you.</p>
+<p>That is the hard part: not the format but the second line. <strong>Only the people in a field know what counts as right.</strong> So the best author of a custom ADE is not the toolmaker but the person who does this work every day.</p>
+<h3>When dozens of agents share a room</h3>
+<p>Today everyone takes a branch and merges at the end. With more people and agents, a great deal of time goes into waiting and merging.</p>
+<p>A CRDT is a data structure that many can change at once and that ends up the same for everyone. <a href="https://zed.dev/blog/introducing-deltadb">Delta's DeltaDB</a> already uses this for copies of the code, so that people and agents on different machines can edit the same files at the same time. It may well become the base of ADEs for teams.</p>
+<p>But <strong>the same content is not the same meaning.</strong> One agent changes a function's parameters while another calls it the old way somewhere else. The text has no conflict, and the program is broken. It is the same on a GPU: two changes that are each faster may be slower together.</p>
+<p>So above "merge the text" there must be a layer that asks "is it still right together?" It knows who depends on whom, gathers the evidence again after a merge, and finds the two intentions when something breaks. Syncing will become infrastructure. <strong>Understanding is the part each ADE has to do well itself.</strong></p>
+
+<h2 id="s16">To finish</h2>
+<p><strong>What the agent can do, use. What it cannot do is your product.</strong></p>
+<p>It does not know what "right" means in your field or when you changed your mind, and it should not press the last button for you. Models will get stronger and agents will come and go, but <strong>only your environment can remember how things came to be this way.</strong></p>
+<p>General agents will grow more alike. What will differ is the environment you build for your own work. You can start with 73 lines.</p>
+<details><summary>Sources and numbers</summary><ul><li>What we say of other products comes from their official pages and public repositories, read on 27 December 2026. Electron and Monaco are from Orca's package.json, Electron and Loro from Lody's public code. Paseo was at version 0.22.4. Unless we say so, we have not tested them ourselves.</li><li>The 73-line script ran with Claude Code 2.1.358 on Linux. It is a demonstration: it does not handle dropped connections, permission requests or several tasks at once.</li><li>The 103 tasks are a sealed test of ours on DeepSWE problems: several agents 51.5%, with live conflict notes 53.4%, one agent 59%.</li><li>The section on what comes next is our opinion. The command in it exists; the windows and the file do not. What we say of DeltaDB comes from Zed's blog.</li><li>What we say of Phylo, ChipAgents, Wafer, Theia and Paseo's plugins is how their own pages describe them, as search results showed them on 29 December 2026. We have not used them.</li><li>The softmax versions were written by us, not by an agent. Times are medians of repeated runs that alternate with the original, and each gain was measured a second time. On the H100 the input was 16,384 rows of 4,096 numbers. The cloud CPU was noisy: there the gain lay between 27% and 53%. We did not read hardware counters, so we do not say why the first version is slower.</li><li>The kernels were counted in FlashAttention 2.8.3.post2. The output is shortened: the command also prints where each kernel is and the calls that lead to the function.</li><li>The 49 tasks are a sealed test of ours on sde-bench, comparing the same agent with and without session memory.</li><li>The screenshots are real Claude Code runs on small projects. The interface was opened in a browser on Linux, so "This Mac" in the status bar is only a fixed label.</li><li>The other numbers were measured while building CodeNib. Other machines and projects will give other results.</li></ul></details>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <a class="footer-brand" href="/" aria-label="CodeNib home"><img src="/assets/codenib-icon.svg" alt=""><span>codenib.ai</span></a>
+      <a href="/blogs/">Blog</a>
+      <a href="https://docs.codenib.ai/">Docs</a>
+      <a href="https://demo.codenib.ai/">Demo</a>
+      <a href="https://github.com/sysevol-ai/CodeNib">GitHub</a>
+      <span>© 2026 CodeNib</span>
+    </div>
+  </footer>
+  <script src="/assets/blogs/post.js" defer></script>
+</body>
+</html>

@@ -238,7 +238,7 @@
 
 .ag-head {
   flex: none;
-  height: 42px;
+  height: 36px;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -343,20 +343,13 @@
   display: block;
 }
 
-:is(.ag-log, .tv-log) code,
 :is(.ag-log, .tv-log) .tp-event .mono {
   cursor: pointer;
 }
 
-:is(.ag-log, .tv-log) code:hover,
 :is(.ag-log, .tv-log) .tp-event .mono:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-
-:is(.ag-log, .tv-log) pre code {
-  cursor: inherit;
-  text-decoration: none !important;
 }
 
 .ag-about {
@@ -732,7 +725,7 @@
   font-size: 13px;
 }
 
-/* ---------- the side panes: toggles and focus mode ---------- */
+/* ---------- the side panes: toggles ---------- */
 .toolbar > .pane-toggle:first-child {
   margin-left: -6px;
 }
