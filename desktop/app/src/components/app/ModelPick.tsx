@@ -1,4 +1,4 @@
-import { Bot, Brain, Check, ChevronDown, ChevronRight, ShieldAlert, ShieldCheck, Sparkle } from "lucide-react";
+import { Brain, Check, ChevronDown, ChevronRight, ShieldAlert, ShieldCheck, Sparkle } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -27,6 +27,7 @@ import {
   useTaskMode,
   useTaskModel,
 } from "@/lib/taskModel";
+import { AgentLogo } from "./AgentLogo";
 
 /** What an agent runs with, and how to change it. */
 export interface Settings {
@@ -146,10 +147,11 @@ function Pick({ name, title, icon, label, shown, onOpen, children }: { name: str
   );
 }
 
-function Choice({ on, label, says, onPick }: { on: boolean; label: string; says?: string; onPick: () => void }) {
+function Choice({ on, icon, label, says, onPick }: { on: boolean; icon?: ReactNode; label: string; says?: string; onPick: () => void }) {
   return (
     <DropdownMenuItem onSelect={onPick} className="mp-item" data-chosen={on ? "yes" : undefined}>
       <Check className="wb-check" data-on={on ? "yes" : "no"} />
+      {icon}
       <span className="mp-words">
         <span>{label}</span>
         {says && <span className="mp-says">{says}</span>}
@@ -173,11 +175,12 @@ export function SettingPicks({ repo, settings, plain = false }: { repo: string; 
   return (
     <span className="model-picks">
       {setAgent && (
-        <Pick name="Agent" title="Who goes on with this thread" icon={icon(<Bot />)} label={agentName(agent)}>
+        <Pick name="Agent" title="Who goes on with this thread" icon={<AgentLogo id={agent} />} label={agentName(agent)}>
           {AGENT_IDS.map((id) => (
             <Choice
               key={id}
               on={id === agent}
+              icon={<AgentLogo id={id} />}
               label={agentName(id)}
               says={id === agent ? "Goes on in its own session" : "Takes over in the same files, and is told what it has not heard"}
               onPick={() => id !== agent && setAgent(id)}

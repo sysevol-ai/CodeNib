@@ -191,6 +191,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Changed
 
+- Claude Code, Codex and Antigravity show their logos wherever the Mac app names
+  the agent to choose: under a new thread, at a thread's foot, when forking, in
+  a reply on a Wiki page, and in Accounts.
+- At a thread's foot, what you can click has a light ground: the mode, the model,
+  the effort, where it runs, and the agent once it can be changed.
 - The agent writes the commit message of what it changed, and the
   title and description of the change's pull request, after the project's own
   commits and pull request template. They were the words of your request
