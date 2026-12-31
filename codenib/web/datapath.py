@@ -30,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -636,17 +637,65 @@ def kernels(root: Path) -> List[str]:
     return sorted(line for line in listed.stdout.splitlines() if line)[:200]
 
 
+#: The sweep under way, or the last one, of each checkout: one at a time, since
+#: two on one GPU would time each other.
+_SWEEPS: Dict[str, Dict[str, Any]] = {}
+_SWEEPS_LOCK = threading.Lock()
+
+
+def sweeping(root: Path) -> Dict[str, Any]:
+    """How the checkout's sweep stands: the sizes it will measure, the points
+    it has, and how it ended if it has."""
+
+    with _SWEEPS_LOCK:
+        job = _SWEEPS.get(str(root))
+        return json.loads(json.dumps(job)) if job else {"state": "none"}
+
+
 def sweep(root: Path, file: str, name: str, parent: str) -> Dict[str, Any]:
-    """Run the size sweep on one of the project's kernels and keep the result."""
+    """Start the size sweep on one of the project's kernels. It runs on after
+    this returns; `sweeping` says how far it is, and the result is kept."""
 
     if file not in kernels(root):
         raise HTTPException(status_code=422, detail=f"{file} is not a kernel here.")
     try:
-        result = lens.run(root / file, name=name, parent=parent, cwd=root)
+        lens.program()
     except lens.CannotRun as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    result["file"] = file  # as the project names it, not as this machine does
-    return keep(root, f"{result['kernel']}-{name}-sweep", result)
+    job: Dict[str, Any] = {
+        "state": "running",
+        "file": file,
+        "name": name,
+        "sizes": [],
+        "points": [],
+    }
+    with _SWEEPS_LOCK:
+        if _SWEEPS.get(str(root), {}).get("state") == "running":
+            raise HTTPException(status_code=409, detail="A sweep is running here.")
+        _SWEEPS[str(root)] = job
+
+    def heard(word: str, value: Any) -> None:
+        with _SWEEPS_LOCK:
+            if word == "sizes" and isinstance(value, list):
+                job["sizes"] = value
+            elif word == "point" and isinstance(value, dict):
+                job["points"].append(value)
+
+    def work() -> None:
+        try:
+            result = lens.run(
+                root / file, name=name, parent=parent, cwd=root, heard=heard
+            )
+            result["file"] = file  # as the project names it, not this machine
+            kept = keep(root, f"{result['kernel']}-{name}-sweep", result)
+            ended = {"state": "done", "kept": kept["file"]}
+        except (lens.CannotRun, lens.Unreadable, HTTPException, ValueError) as exc:
+            ended = {"state": "failed", "error": str(getattr(exc, "detail", exc))}
+        with _SWEEPS_LOCK:
+            job.update(ended)
+
+    threading.Thread(target=work, daemon=True).start()
+    return sweeping(root)
 
 
 @router.get("/api/repos/{repo_id}/datapaths/kernels")
@@ -783,3 +832,11 @@ async def run_pipeline(repo_id: str, request: Request) -> dict:
             422, "Enable a trusted project containing the normalization pipeline."
         )
     return await asyncio.to_thread(_run_cuda, root, True, [])
+
+
+@router.get("/api/repos/{repo_id}/datapaths/sweep")
+async def sweep_stands(repo_id: str, request: Request) -> dict:
+    """How the sweep started here stands, with the points measured so far."""
+
+    wiki_annotations._authorize(request)
+    return sweeping(_checkout(repo_id))

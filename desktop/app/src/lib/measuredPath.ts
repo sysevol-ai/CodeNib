@@ -170,6 +170,62 @@ export function sweepSays(sweep: Sweep): string[] {
   return out;
 }
 
+/** The few numbers a sweep comes down to, each with what it is a number of. */
+export type Reading = { value: number; digits: number; unit: string; what: string; warn?: boolean };
+
+export function sweepReadings(sweep: Sweep): Reading[] {
+  const { found, element } = sweep;
+  const at = sweep.points.find((p) => p.ns.best === found.floor.ns);
+  const out: Reading[] = [{ value: found.floor.ns, digits: 3, unit: "ns", what: `a ${element} at its cheapest${at ? `, at ${bytesOf(at.bytes)}` : ""}` }];
+  if (found.step) out.push({ value: found.step.times, digits: 1, unit: "×", what: `as much past ${bytesOf(found.step.to)}`, warn: true });
+  const side = found.step ? found.large : found.small;
+  if (side) out.push({ value: side.over_copy, digits: 1, unit: "×", what: found.step ? "a plain copy's time, past the step" : "a plain copy's time" });
+  return out;
+}
+
+const middle = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+};
+
+/** The same few numbers for a range of sizes picked on the chart: what an
+ *  element costs there, beside a plain copy and beside each other version. */
+export function rangeReadings(sweep: Sweep, others: Sweep[], from: number, to: number): Reading[] {
+  const points = sweep.points.filter((p) => p.bytes >= from && p.bytes <= to);
+  if (!points.length) return [];
+  const out: Reading[] = [{ value: middle(points.map((p) => p.ns.best)), digits: 3, unit: "ns", what: `a ${sweep.element}, the middle of ${points.length} sizes` }];
+  const copied = points.filter((p) => p.copy_ns);
+  if (copied.length) out.push({ value: middle(copied.map((p) => p.ns.best / p.copy_ns!.best)), digits: 1, unit: "×", what: "a plain copy's time here" });
+  for (const other of others) {
+    const pairs = points.flatMap((p) => {
+      const same = other.points.find((q) => q.bytes === p.bytes);
+      return same ? [same.ns.best / p.ns.best] : [];
+    });
+    if (!pairs.length) continue;
+    const faster = middle(pairs);
+    const noise = Math.max(sweep.found.spread, other.found.spread, 0.03);
+    const same = Math.abs(faster - 1) <= noise;
+    out.push({ value: faster, digits: 2, unit: "×", what: same ? `the speed of ${other.name} here: no difference the runs can tell` : `the speed of ${other.name} here`, warn: !same && faster < 1 });
+  }
+  return out;
+}
+
+/** A sweep under way on this machine, as the service tells it. */
+export interface Sweeping {
+  state: "none" | "running" | "done" | "failed";
+  file?: string;
+  name?: string;
+  /** The data of every size it will measure. */
+  sizes?: number[];
+  points?: SweepPoint[];
+  error?: string;
+  kept?: string;
+}
+
+/** One side of a comparison, as a cell of the versions' table reads it. */
+export const sideSays = (side: SweepSide | undefined) =>
+  !side ? "" : side.same ? "no faster" : side.faster > 1 ? `${timesOf(side.faster)} faster` : `${timesOf(1 / side.faster)} slower`;
+
 /** A version beside the one it came from. */
 export function sweepAgainst(sweep: Sweep): string {
   const { against, small, large, all, noise } = sweep.against;

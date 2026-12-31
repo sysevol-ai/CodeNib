@@ -686,7 +686,11 @@ def main() -> int:
         hunk = {"oldStart": 15, "oldLines": 1, "newStart": 15, "newLines": 3}
         patch = [{**hunk, "lines": [*lines, "     return total"]}]
         came("Edit", "updated", {"structuredPatch": patch})
-        came("Bash", "Exit code 1\nE   assert 90 == 100\n1 failed, 3 passed", "", True)
+        # Long enough that the middle is put away and both ends are kept.
+        passed = "test/test_pricing.py::test_case_{} PASSED"
+        tests = "\n".join(passed.format(n) for n in range(60))
+        printed = f"Exit code 1\n{tests}\nE   assert 90 == 100\n1 failed, 3 passed"
+        came("Bash", printed, "", True)
         answer = (
             f"Added `{name}` beside `HALF` in `shop/pricing.py:17`: it takes ten percent "
             "off. `HALF` is unchanged, and `shop/checkout.py` needs no edit because it "
