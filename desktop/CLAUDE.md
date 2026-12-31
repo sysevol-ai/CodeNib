@@ -11,7 +11,10 @@ and where the app stands beside it is in
 The Desktop workflow runs these on macOS only, for any change under
 `desktop/`, `codenib/` or `web/`. Its macOS jobs are often cancelled after
 15 minutes with "The job was not acquired by Runner of type hosted": then the
-checks did not run, so run them yourself.
+checks did not run, so run them yourself. A person runs a cancelled job
+again from the run's page. A cloud session cannot: `rerun-failed-jobs`
+answers 403 to its token, so say that the job did not run and ask, or wait
+for the run that the branch's next change starts.
 
 - `npm run build` in `desktop/app` (`tsc -b`, then the Vite build)
 - `python3 desktop/app/tools/design-check.py`
@@ -43,8 +46,9 @@ Two of the checks above need care on Linux without a Mac:
   `ENGINES=webkit desktop/app/tools/window-check.sh <out-dir>`. It is
   WebKit's Linux port, so say that the Mac's was not run. That port's
   compositor crashes now and then, on an idle machine too, and the check
-  stops with `Page crashed` at a different step each time; `dmesg` then
-  shows `ThreadedCompositor … segfault … libWPEWebKit`. That is not a failed
+  stops with `Page crashed` at a different step each time, so far always
+  while a dialog or a menu was opening; `dmesg` then shows
+  `ThreadedCompositor … segfault … libWPEWebKit`. That is not a failed
   step and not the Mac's engine: run the check again, and say how far each
   run came.
 - `cargo test --locked` does not build without GTK (`gdk-3.0`). Say that it
