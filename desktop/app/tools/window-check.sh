@@ -1055,10 +1055,14 @@ print(json.dumps([
     # and opens all of them with what came of each.
     {"name": "14t8j2a-head", "run": "((l) => { const m = l.querySelectorAll(':scope > [data-turn]')[1]; l.scrollTop += m.getBoundingClientRect().bottom - l.getBoundingClientRect().top + 4; })(document.querySelector('.tp-events'))",
      "wait": ".tp-head-words", "settle": 200,
-     "expect": "/^2 of/.test(document.querySelector('.tp-head-all').textContent) && Math.abs(document.querySelector('.tp-head').getBoundingClientRect().top - document.querySelector('.tp-events').getBoundingClientRect().top) < 1"},
+     "expect": "/^2 of/.test(document.querySelector('.tp-head-all').textContent) && !document.querySelector('.tp-head-all').offsetParent && Math.abs(document.querySelector('.tp-head').getBoundingClientRect().top - document.querySelector('.tp-events').getBoundingClientRect().top) < 1"},
+    # The side pane lists them already; put away, the line has them.
+    {"name": "14t8j2b-away", "click": "[aria-label='Hide the docs and files']", "wait": ".tp-head-all", "settle": 300,
+     "expect": "!document.querySelector('.tv-contents')"},
     {"name": "14t8j2b-all", "click": ".tp-head-all", "wait": ".tp-head-menu", "settle": 200,
      "expect": "document.querySelectorAll('.tp-head-row').length === document.querySelectorAll('.tp-events > [data-turn]').length"},
     {"name": "14t8j2c-first", "click": ".tp-head-row", "settle": 400, "expect": "!document.querySelector('.tp-head') && !document.querySelector('.tp-head-menu')"},
+    {"name": "14t8j2d-back", "click": "[aria-label='Show the docs and files']", "wait": ".tv-contents", "settle": 300},
     {"name": "14t8j3-fold", "run": "window.__tall = document.querySelector('.tp-events').scrollHeight; document.querySelector('.tv-contents h3 button').click()",
      "wait": ".tp-rest", "settle": 300,
      "expect": "document.querySelector('.tp-events').scrollHeight < window.__tall && document.querySelectorAll('.tp-events > [data-turn]').length === document.querySelectorAll('.tv-contents li').length"},

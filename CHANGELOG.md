@@ -188,6 +188,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Changed
 
+- In the Mac app the line at the top of a long thread no longer counts and lists
+  your messages while the side pane shows them under *In this thread*.
 - The Mac app says what an agent is doing while you wait: waiting for the
   model, thinking, reading a file, running a command, starting a subagent or
   writing, with the time and tokens spent, as Claude Code does in a terminal.

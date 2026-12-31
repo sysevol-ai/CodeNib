@@ -3063,6 +3063,11 @@ input:is([type="radio"], [type="checkbox"]) {
   font-variant-numeric: tabular-nums;
 }
 
+/* The side pane lists the same messages under "In this thread". */
+.window-body:has(.tv-contents) .tp-head-all {
+  display: none;
+}
+
 .tp-head-all svg {
   width: 13px;
   height: 13px;
