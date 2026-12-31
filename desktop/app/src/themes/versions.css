@@ -1,80 +1,78 @@
-/* The versions of one piece of code that has to be fast. The rows are a
-   crew's: a neutral bar each, blue for the one in view, red for a wrong
-   answer, and words where a bar would tell less. */
+/* A kernel being made faster: one sheet of readings. Time is a length, the
+   same scale for every row: bright while it computes, dim while it waits for
+   memory. The dashed line is what moving its data alone would take. */
 
 .vs {
-  --vs-name: minmax(0, 46%);
-  margin: 18px 0 10px;
+  margin: 18px 0 14px;
   font-size: 13px;
   line-height: 20px;
 }
 
-.vs-head,
-.vs-row,
-.vs-lines {
-  width: 100%;
-  display: grid;
-  align-items: center;
-  column-gap: 8px;
-}
-
 .vs-head {
-  grid-template-columns: var(--vs-name) minmax(0, 1fr);
-  grid-template-areas: "said lane";
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
   height: 28px;
 }
 
 .vs-head h3 {
-  grid-area: said;
   font-size: 13px;
   font-weight: 500;
   color: var(--ink);
-  margin-left: 24px;
-}
-
-.vs-head .seg {
-  grid-area: said;
-  justify-self: end;
-}
-
-/* Named in full, it has a line of its own over the choice of size. */
-.vs-head.is-told {
-  grid-template-areas: "told told" "said lane";
-  grid-template-rows: 24px 28px;
-  height: auto;
-}
-
-.vs-head.is-told h3 {
-  grid-area: told;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.vs-head.is-told .seg {
-  justify-self: start;
-  margin-left: 14px;
+.vs-head code,
+.vs-why code,
+.vs-title code {
+  font-family: var(--font-mono);
+}
+
+.vs-input {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-ink);
 }
 
 .vs-rows {
-  position: relative;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
 }
 
 .vs-row {
-  grid-template-columns: calc(46% - 60px - 8px) 60px minmax(0, 1fr);
-  height: 32px;
+  position: relative;
   border-radius: 6px;
-  color: var(--ink-2);
+}
+
+.vs-row:hover {
+  background: var(--hover);
+}
+
+.vs-row[aria-current="true"] {
+  background: var(--plate);
+}
+
+.vs-pick {
+  width: 100%;
+  height: 30px;
+  display: grid;
+  grid-template-columns: 14px 16px minmax(0, 6fr) minmax(0, 5fr) 60px 56px;
+  align-items: center;
+  column-gap: 8px;
+  padding: 0 8px 0 6px;
   text-align: left;
+  color: var(--ink-2);
 }
 
-.vs-row > :is(.status-mark, .vs-idle, .vs-num, .vs-title) {
-  grid-row: 1;
-  grid-column: 1;
+.vs-row[aria-current="true"] .vs-pick {
+  color: var(--ink);
 }
 
-.vs-row > :is(.status-mark, .vs-idle) {
+.vs-pick > :is(.status-mark, .vs-idle) {
   width: 14px;
   height: 14px;
 }
@@ -92,35 +90,41 @@
   border-radius: 50%;
 }
 
-.vs-num {
-  margin-left: 24px;
-  color: var(--muted-ink);
+.vs-id {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
 }
 
 .vs-title {
-  margin-left: 42px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.vs-ms,
 .vs-saved {
   text-align: right;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.vs-ms {
   color: var(--ink);
 }
 
-.vs-row[data-state="measuring"] .vs-saved {
+.vs-saved {
   color: var(--muted-ink);
 }
 
-.vs-row:hover {
-  background: var(--hover);
+/* Green for the ones that were a step ahead of the best until then. */
+.vs-row[data-verdict="faster"]:not([data-over="same"], [data-over="slower"]) .vs-saved {
+  color: var(--ok);
 }
 
-.vs-row[aria-pressed="true"] {
-  background: var(--plate);
-  color: var(--ink);
+.vs-row[data-verdict="slower"] .vs-saved,
+.vs-row[data-state="wrong"] .vs-says {
+  color: var(--danger);
 }
 
 /* ---------- the lane ---------- */
@@ -129,119 +133,218 @@
   position: relative;
   height: 100%;
   min-width: 0;
-  margin-left: 8px;
 }
 
-.vs-lane > * {
+.vs-bar {
+  position: absolute;
+  top: 50%;
+  height: 10px;
+  translate: 0 -50%;
+  display: flex;
+  gap: 1px;
+  overflow: hidden;
+  border-radius: 2px;
+  transition: width 180ms ease-out;
+}
+
+.vs-bar > i {
+  flex-basis: 0;
+  min-width: 1px;
+  background: var(--ink-2);
+}
+
+.vs-bar > .is-waiting {
+  background: var(--line-strong);
+}
+
+.vs-row[data-state="measuring"] .vs-bar > i {
+  background: color-mix(in srgb, var(--nib) 55%, var(--desk));
+}
+
+.vs-least {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--muted-ink);
+}
+
+.vs-says {
+  line-height: 30px;
+  white-space: nowrap;
+  color: var(--muted-ink);
+}
+
+/* In the place of what it saves, for as long as the row is pointed at. */
+.vs-keep {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  opacity: 0;
+  background: var(--plate);
+}
+
+.vs-row:is(:hover, :focus-within, [aria-current="true"]) .vs-keep {
+  opacity: 1;
+}
+
+.vs-row:is(:hover, :focus-within, [aria-current="true"]):has(.vs-keep) .vs-saved {
+  visibility: hidden;
+}
+
+/* ---------- what was found of the one picked ---------- */
+
+.vs-why {
+  margin: 10px 0 8px;
+  max-width: 660px;
+  color: var(--ink-2);
+}
+
+.vs-held {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vs-held li {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+
+.vs-held li:hover {
+  background: var(--hover);
+}
+
+.vs-line {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  display: grid;
+  grid-template-columns: 40px 48px 32px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  text-align: left;
+}
+
+.vs-share {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.vs-part {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+.vs-part > i {
+  flex-basis: 0;
+  background: var(--ink-2);
+}
+
+.vs-part > .is-waiting {
+  background: var(--line-strong);
+}
+
+.vs-part > .is-rest {
+  background: none;
+}
+
+.vs-n,
+.vs-code {
+  font-family: var(--font-mono);
+  font-size: var(--code-font-size, 13px);
+  white-space: pre;
+}
+
+.vs-n {
+  text-align: right;
+  color: var(--faint);
+}
+
+.vs-code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vs-held .icon-button {
+  opacity: 0;
+}
+
+.vs-held li:is(:hover, :focus-within) .icon-button {
+  opacity: 1;
+}
+
+.review-page > .vs {
+  margin-top: 6px;
+}
+
+/* ---------- beside a line of a diff: its share of the time ---------- */
+
+.diff.has-share .diff-row {
+  grid-template-columns: 52px 20px minmax(max-content, 1fr) 96px;
+  padding-right: 0;
+}
+
+.lt {
+  position: sticky;
+  right: 0;
+  grid-column: 4;
+  align-self: stretch;
+  background: var(--code-bg);
+}
+
+.is-add > .lt {
+  background: var(--add-bg);
+}
+
+.is-del > .lt {
+  background: var(--del-bg);
+}
+
+.lt > * {
   position: absolute;
   top: 50%;
   translate: 0 -50%;
 }
 
-.vs-axis {
-  grid-area: lane;
-  color: var(--muted-ink);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.vs-axis > .is-limit {
-  translate: -100% -50%;
-}
-
-/* In a review the marks hang beside the column, as in a conversation. */
-.review-page > .vs {
-  width: calc(100% + 24px);
-  margin: 6px 0 0 -24px;
-}
-
-.vs-lines {
-  position: absolute;
-  inset: 0;
-  grid-template-columns: var(--vs-name) minmax(0, 1fr);
-  pointer-events: none;
-}
-
-.vs-lines > .vs-lane {
-  grid-column: 2;
-}
-
-.vs-lines i {
-  top: 0;
-  bottom: 0;
-  translate: none;
-  width: 1px;
-  background: var(--line-strong);
-}
-
-.vs-lines .is-limit {
-  width: 0;
-  background: none;
-  border-left: 1px dashed var(--faint);
-}
-
-.vs-bar {
-  box-sizing: border-box;
-  height: 18px;
-  min-width: 2px;
-  padding: 0 7px;
-  overflow: hidden;
-  white-space: nowrap;
-  border-radius: 3px;
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-2);
-  background: var(--line-strong);
-  transition: left 180ms ease-out, width 180ms ease-out;
-}
-
-.vs-bar.is-slower {
-  text-align: right;
-}
-
-.vs-bar:empty {
-  padding: 0;
-}
-
-.vs-row:is([aria-pressed="true"], [data-state="measuring"]) .vs-bar {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--nib) 38%, var(--desk));
-}
-
-/* Where the measurement may still put its end. */
-.vs-range {
-  height: 1px;
+.lt > i {
+  right: 46px;
+  max-width: 46px;
+  height: 8px;
+  border-radius: 2px;
   background: var(--ink-2);
 }
 
-.vs-range::before,
-.vs-range::after {
-  content: "";
-  position: absolute;
-  top: -3px;
-  width: 1px;
-  height: 7px;
-  background: var(--ink-2);
+.lt > b {
+  right: 10px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
-.vs-range::after {
-  right: 0;
-}
-
-.vs-says {
-  padding-left: 10px;
-  white-space: nowrap;
-  color: var(--muted-ink);
-}
-
-.vs-row[data-state="wrong"] .vs-says {
-  color: var(--danger);
+.is-del > .lt > * {
+  opacity: 0.6;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .vs-bar {
     transition: none;
   }
+}
+
+/* Both: how far its data goes, then the time it takes. */
+.diff.has-path.has-share .diff-row {
+  grid-template-columns: 52px 20px minmax(max-content, 1fr) calc(var(--step) * var(--stops, 3) + var(--dp-end) + 14px) 96px;
+}
+
+.has-path .lt {
+  grid-column: 5;
+}
+
+.has-share .dp {
+  right: 96px;
 }
 
 /* ---------- beside a line: how far its data goes ---------- */
@@ -388,12 +491,6 @@
 
 .dp > .dp-again.is-new {
   color: var(--warn);
-}
-
-/* Said of the version in view, between its bar and its code. */
-.vs-why {
-  margin: 0 0 6px;
-  max-width: 660px;
 }
 
 /* Below the versions, or in their place until one was measured. */

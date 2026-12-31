@@ -238,8 +238,7 @@ def test_change_round_trip(
     }
     assert client.get("/api/repos/calc/tasks/none/data-path").status_code == 404
     measured = f"/api/repos/calc/tasks/{done['id']}/measure"
-    monkeypatch.setenv("CODENIB_SWEEP_COMMAND", "true")
-    assert client.get(measured).json() == {"kernels": []}
+    assert client.get(measured).json() == {}
     nothing = client.post(measured, json={"title": "Add"})
     assert nothing.status_code == 404 and "no kernel" in nothing.json()["detail"]
     behind = client.get(f"/api/repos/calc/tasks/{done['id']}/docs")

@@ -11,8 +11,8 @@ while it works is printed back at its next step, and named in its answer; commen
 on lines of a change are answered one by one, by their marks. A request that
 says "add <CODE>" edits ``shop/pricing.py``; anything else is answered. With
 ``STUB_AGENT_PATCH`` it makes the change in that file, and says what stands
-above its first ``diff --git``. Asked to "Try two ways" with a kernel, it
-measures both and keeps neither.
+above its first ``diff --git``. Asked to make "the scale kernel faster" it
+measures versions of one, and told to "Unroll" it, writes another unmeasured.
 """
 
 import json
@@ -220,6 +220,57 @@ def hand_out(emit, pause, pricing, allowed):
     ]
     came("sub-1", told, tool_use_result={"status": "completed", "content": told})
     came("sub-2", "The notes agree with the code.")
+
+
+KERNEL = """\
+void scale(const float *x, float *y, int n) {
+  for (int i = 0; i < n; i++) {
+    float v = 0;
+    for (int k = 0; k < 48; k++) v += x[i] * 0.125f;
+    y[i] = v;
+  }
+}
+"""
+
+
+def make_faster(say, tool, came):
+    """A kernel, what holds it up, a wrong version and a faster one: CodeNib
+    measures them all, as it does for a real agent."""
+
+    cli = os.environ["STUB_AGENT_TUNE"]
+    source, launch = Path("fast/scale.c"), Path(".codenib/scale.json")
+    for path in (source, launch):
+        path.parent.mkdir(exist_ok=True)
+    source.write_text(KERNEL)
+    data = {"type": "float", "count": "n"}
+    given = {
+        "function": "scale",
+        "file": str(source),
+        "sizes": {"n": 400000},
+        "also": [{"n": 7}],
+        "args": [
+            {"name": "x", **data, "fill": {"uniform": [-1, 1]}},
+            {"name": "y", **data, "role": "out"},
+            {"name": "n", "type": "int", "value": "n"},
+        ],
+        "flags": ["-O2", "-ffp-contract=off"],
+        "tolerance": {"relative": 1e-4, "absolute": 1e-6},
+    }
+    launch.write_text(json.dumps(given))
+
+    def me(*words):
+        said = shlex.join(["tune", *words])
+        say(tool("Bash", command=said))
+        argv = [sys.executable, "-I", cli, *words]
+        done = subprocess.run(argv, capture_output=True, text=True, check=False)
+        came("Bash", done.stdout, {"stdout": done.stdout, "stderr": done.stderr})
+
+    me("start", str(launch))
+    source.write_text(KERNEL.replace("k++", "k += 6"))
+    me("try", "Skip five additions of six", "The loop adds the same number 48 times")
+    source.write_text(KERNEL.replace("k++", "k += 6").replace("0.125f", "0.75f"))
+    me("try", "Add six at once", "The same sum in 8 additions instead of 48")
+    return "`scale` adds six at once now, in `fast/scale.c:4`."
 
 
 def main() -> int:
@@ -469,29 +520,6 @@ def main() -> int:
         done = {"type": "result", "subtype": "success", "result": answer, **spent}
         emit({**done, "structured_output": {"results": results}})
         return 0
-    system = argv[argv.index("--append-system-prompt") + 1 :][:1]
-    command = re.search(r"^(.*measure_kernel\.py) '", "".join(system), re.M)
-    if command and "Try two ways" in prompt:
-        # Measures two versions of a kernel and keeps neither.
-        kernel = Path("blur.metal")
-        was = kernel.read_text()
-        say(text("I'll measure each way before I keep one."))
-        for title, old, new in (
-            ("Read `colour.a` once", "src.read(p).a;", "colour.a;"),
-            ("Read as `half4`", "float4 colour", "half4 colour"),
-        ):
-            kernel.write_text(was.replace(old, new))
-            say(tool("Bash", command=f"{command[1]} {shlex.quote(title)}"))
-            ran = subprocess.run(
-                [*shlex.split(command[1]), title], capture_output=True, text=True
-            )
-            said = ran.stdout or ran.stderr
-            came("Bash", said, {"stdout": said, "stderr": ""}, bool(ran.returncode))
-        kernel.write_text(was)
-        answer = "Neither way is faster, so the kernel is as it was."
-        say(text(answer))
-        emit({"type": "result", "subtype": "success", "result": answer, **spent})
-        return 0
     patch = os.environ.get("STUB_AGENT_PATCH")
     if patch and os.environ.get("CODENIB_TASK_EDIT") == "1":
         answer, _, diff = Path(patch).read_text().partition("diff --git ")
@@ -548,7 +576,16 @@ def main() -> int:
             )
         time.sleep(pause)
         think(pause * 4)
-    if code and os.environ.get("CODENIB_TASK_EDIT") == "1":
+    if "kernel faster" in prompt:
+        answer = make_faster(say, tool, came)
+    elif "Unroll this one" in prompt:
+        # Goes on with that kernel, and leaves measuring it to the person.
+        source = Path("fast/scale.c")
+        source.write_text(KERNEL.replace("k++", "k += 12").replace("0.125f", "1.5f"))
+        say(tool("Edit", file_path=str(source.resolve())))
+        came("Edit", "updated", {})
+        answer = "It adds twelve at once now, not measured yet."
+    elif code and os.environ.get("CODENIB_TASK_EDIT") == "1":
         name = code.group(1).upper()
         body = pricing.read_text()
         rule = '    if code == "NAME":\n        return total * 0.9\n'.replace(
