@@ -166,6 +166,9 @@ export interface Subagent {
   failed?: boolean;
   /** The subagent that started it, if one did. */
   within?: string;
+  /** Of a workflow: how many agents it started, and how many are done. */
+  agents?: number;
+  over?: number;
 }
 
 export interface Task {
@@ -241,11 +244,6 @@ export interface Task {
   asking?: string[];
   /** Ids of the messages its agent heard while it worked. */
   heard?: string[];
-  /** The crew it belongs to: the id of the crew's lead task. */
-  crew?: string;
-  /** A crew's lead: "planning", "ready" (waits for a go), "running" or
-   *  "joining"; "" once it is a change like any other. */
-  stage?: string;
 }
 
 /** A GitHub issue or pull request a ticket follows, with what is new. */
@@ -315,6 +313,8 @@ export interface TaskEvent {
   name?: string;
   /** Of a subagent's step: the `call` that started the subagent. */
   within?: string;
+  /** Of a workflow's agent: the phase of the workflow it works in. */
+  phase?: string;
   /** Wiki pages citing the file read or edited. */
   pages?: { id: string; title: string }[];
 }
@@ -557,7 +557,7 @@ export function taskNeed(task: Task, annotations: Annotation[]): Need {
   if (task.status === "queued" || task.status === "running") return "working";
   if (task.status === "failed") return "failed";
   if (task.status === "needs_review") return "needs";
-  if (planWaits(task) || task.stage === "ready") return "needs";
+  if (planWaits(task)) return "needs";
   if (task.status === "done" && isAnswer(task, annotations)) {
     // A new answer waits for the person until they resolve the question.
     // Resolving marks the thread's first question only, so a follow-up's
@@ -577,9 +577,7 @@ export function taskTitle(task: Task, annotations: Annotation[]): string {
 export function taskWords(task: Task, annotations: Annotation[]): string {
   const first = taskInput(task, annotations);
   // One from another machine is named by what it is for here.
-  const asked = task.away?.words || (first?.text ?? (task.kind === "change" ? "A change" : "A question"));
-  // A crew's part starts with its title, on a line of its own.
-  const said = task.crew && task.crew !== task.id ? asked.split("\n")[0] : asked;
+  const said = task.away?.words || (first?.text ?? (task.kind === "change" ? "A change" : "A question"));
   // A goal is named by what it asks for, a picture by the words with it.
   const text = wordsOnly(said).replace(/^\/goal\s+(?=\S)/, "") || addedName(said);
   return text.length > 90 ? `${text.slice(0, 88)}…` : text;

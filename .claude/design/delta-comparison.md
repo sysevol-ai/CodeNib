@@ -18,7 +18,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Middle of the window | The thread; files, diffs and terminals open beside it | The task; files, diffs and documents open on its right, and it keeps its place | Close |
 | Sending while the agent works | Steers: the agent hears it at its next step; ⌥⌘↩ interrupts and sends; ⌘↩ sends to a new fork | Steers Claude Code and Codex: heard at the next step; Claude Code gives a message back until then, Codex does not; ⌥⌘↩ interrupts and sends. ⌘↩ sends to a new fork | Closed |
 | Unit of work | Thread per task, own worktree; subthreads, fork, merge into parent, review subthread | Change task per request, own worktree; fork, merge back; forks listed under their parent | Close |
-| Several agents | Subagents: the agent delegates, each starts with a fresh conversation, its result goes to the parent by itself | Crew: a goal split into parts, the split checked against the code, each part in a worktree of its own, merged into one change; one track per agent on a shared clock | Different: CodeNib orders by who uses whose code and settles conflicts |
+| Several agents | Subagents: the agent delegates, each starts with a fresh conversation, its result goes to the parent by itself | The agent's own: subagents of Claude Code and Codex, and Claude Code's workflows by phase; a line each, which opens all that one did ([notes](agents-of-agents.md)) | Even, and no orchestrator of our own: Crew was dropped on 2026-12-31 |
 | Threads that talk | A subagent reports to its parent | Any two threads write to each other, also across machines; a resting one is woken, up to a limit | CodeNib does more |
 | What a fork carries | The whole conversation (or up to a message) and the worktrees; merging back takes files only | With Claude Code, the conversation and the parent's code, whole or up to a reply; its edit tools may not write in the parent's worktree. To another kind of agent, or another machine, the code and what was said | Even for Claude Code |
 | Where work is listed | Threads under each project in the sidebar; pins, bookmarks, tags, archive, unread dots | Threads under each project, at launch; pin, archive, tags (Inbox filter); forks nested | Close |
@@ -228,7 +228,7 @@ chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac ap
     for a task's own change (`desktop/app/src/lib/wrote.ts`). Lines of merged
     work still lead to their commit, not to the conversation.
 82. Greys and line widths follow Delta's own window on macOS, measured in
-    pixels. The nib, its blue, the `›` prompt and the Crew tracks stay ours.
+    pixels. The nib, its blue, the `›` prompt stay ours.
 
 83. The review shows one card per file, its name kept in sight. A file marked
     *Seen* (its box, or `v`) folds, and opens again if its change is edited.
@@ -630,8 +630,8 @@ Along with it, from the same look:
 - The bar under the box reads "Default model · Default effort".
 - A thread whose first line is long, or the same as another's, is named by the
   agent in a few words (its smallest model; `CODENIB_THREAD_TITLES=0` to stop).
-- Crew is an experiment, off until turned on from the palette: in the one test
-  it solved fewer tasks than a single agent.
+- Crew was made an experiment, off until turned on from the palette: in the one
+  test it solved fewer tasks than a single agent. Removed on 2026-12-31.
 
 **Decided for the prototype (2026-12-29):** no further work on signing,
 updates, SSH hosts, accounts, more kinds of agent, or matching t3code's

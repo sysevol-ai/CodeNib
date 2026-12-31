@@ -26,8 +26,8 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
-from .crew_plan import Uses
 from .reach import MAX_CHANGED, changed_lines
+from .uses import Uses
 
 #: Files a GPU compiler is given, each a build of the kernels it reaches.
 UNITS = (".cu", ".metal")

@@ -2,13 +2,38 @@ import type { Need, Subagent, Task, TaskEvent } from "./model";
 
 // A subagent's steps stand in the task's log among the agent's own, each
 // marked `within` the call that started it. The conversation shows one line
-// for it, and the line opens what it did.
+// for it, and the line opens what it did. A workflow is one too: a script that
+// starts subagents in phases, which are `within` it.
 
-const MARK = "subagent: ";
+const WORKFLOW = "workflow: ";
+const MARK = /^(?:subagent|workflow): /;
 
-export const isSubagent = (e: TaskEvent) => e.kind === "run" && !!e.command?.startsWith(MARK);
+export const isSubagent = (e: TaskEvent) => e.kind === "run" && MARK.test(e.command ?? "");
 
-export const subagentName = (e: TaskEvent) => e.command?.slice(MARK.length).trim() || "Part of the work";
+export const isWorkflow = (e: TaskEvent) => !!e.command?.startsWith(WORKFLOW);
+
+export const subagentName = (e: TaskEvent) => e.command?.replace(MARK, "").trim() || "Part of the work";
+
+/** The agents of a workflow by its phases, as each phase began. */
+export function byPhase(steps: TaskEvent[]): { phase: string; steps: TaskEvent[] }[] {
+  const phases = new Map<string, TaskEvent[]>();
+  for (const e of steps) phases.set(e.phase ?? "", [...(phases.get(e.phase ?? "") ?? []), e]);
+  return [...phases].map(([phase, steps]) => ({ phase, steps }));
+}
+
+/** How a workflow stands: what its latest agents are at, and how many of them
+ *  are done. It may start more, so there is no whole to count to. */
+export function workflowSays(own: TaskEvent[], live: boolean): string {
+  const agents = own.filter(isSubagent);
+  if (!agents.length) return live ? "Starting" : "Started no agents";
+  const over = new Map(own.filter((e) => e.kind === "out").map((e) => [e.call, e]));
+  const failed = agents.filter((e) => over.get(e.call)?.exit).length;
+  const at = agents.filter((e) => !over.has(e.call));
+  const said = live
+    ? [at[at.length - 1]?.phase, at.length && `${at.length} at work`, agents.length > at.length && `${agents.length - at.length} done`]
+    : [`${agents.length} ${agents.length === 1 ? "agent" : "agents"}`];
+  return [...said, failed && `${failed} failed`].filter(Boolean).join(" · ");
+}
 
 /** The agent's own steps, without its subagents'. What one of them asks the
  *  person stays: nothing goes on until it is answered. */

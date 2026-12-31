@@ -517,8 +517,6 @@ def hand_over(repo: Path, task_id: str) -> str:
         return ""
     if task.error == STOPPED:
         return "waits: you stopped that thread"
-    if task.crew and task.crew != task.id:
-        return ""  # its crew carries it on
     if min(hops) > MAX_HOPS:
         return (
             f"{HELD}: the two threads wrote to each other {MAX_HOPS} times "
