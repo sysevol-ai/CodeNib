@@ -184,6 +184,10 @@ All notable user-facing changes are recorded here. CodeNib follows
   model, thinking, reading a file, running a command, starting a subagent or
   writing, with the time and tokens spent, as Claude Code does in a terminal.
   Before the first step it says what is being prepared.
+- When an agent asks for your OK, in Manual for example, the Mac app puts the
+  request in the reply box's place, in sight wherever you scroll. ← and →
+  choose an answer, ↩ gives it and Esc says no, which used to stop the agent.
+  Several requests come one at a time. What you were writing is kept.
 - An agent's subagents are listed under its thread in the Mac app's sidebar
   while the thread works, each with its state, and open from there.
 - A Mac no longer falls asleep by itself while an agent works on it, which cut
@@ -253,6 +257,9 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- Bold words that end in Chinese, Japanese or Korean punctuation, such as
+  `**完成。**接着`, show as bold in the Mac app and the web Wiki. The asterisks
+  showed instead.
 - Two files the service read at the same moment could leave one of them without
   its functions, so that a change in it did not say what it reaches.
 - The Mac app opens a project whose symbol graph cannot be built, such as C++,

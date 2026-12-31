@@ -24,7 +24,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Where work is listed | Threads under each project in the sidebar; pins, bookmarks, tags, archive, unread dots | Threads under each project, at launch; pin, archive, tags (Inbox filter); forks nested | Close |
 | Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N or a project's plus adds a thread to the sidebar at once, and its words are kept until they are sent; @files, /commands, ! in a change's reply box, model, effort and permission mode pickers | Close |
 | Pictures in a message | Shown at full width, as thumbnails or folded, whichever is chosen | Pasted or dropped, sent to Claude Code and Codex as pictures; shown small, a click shows one whole, as with those the agent looked at | Close; one size only |
-| What an agent may do | Permission requests answered in the thread; permission profiles, and a sandbox for its commands | Claude Code's modes for each task; in Manual and Accept edits it asks in the conversation, with the lines or the command. Codex keeps its own sandbox | Close; no profiles to share between tasks |
+| What an agent may do | Permission requests answered in the thread; permission profiles, and a sandbox for its commands | Claude Code's modes for each task; in Manual and Accept edits it asks in the reply box's place, with the lines or the command, answered from the keyboard. Codex keeps its own sandbox | Close; no profiles to share between tasks |
 | Watching work | Transcript as a document, live tool calls | Task view: each command with its output and each edit with its diff, in place; the words show as they are written | Close |
 | Files beside the work | File pane splits next to the thread, tabs, breadcrumb; the thread rewraps as an edge is dragged | The conversation, the file (changes or an editor) and the docs and files stand side by side; every edge drags and the conversation rewraps at each move, its reading place kept | Close |
 | Review | Changes panel: uncommitted, last turn, vs default branch, since cursor | Review view: whole change, hunk accept/discard; last turn; your own uncommitted edits, with tree marks; the branch vs the default branch | Close |
@@ -593,6 +593,24 @@ it was not opened again for this.
   the next.
 - Not tried on a Mac, nor beside a measured run. A profiler's counters per line
   would go on the same marks.
+
+### An agent's request in the box's place (2026-12-30)
+
+Prompted by reading how Lody (an open-source app for running agents) sets its
+permission requests. Delta answers them in the thread; it was not opened again
+for this.
+
+- **It stands where the reply is written.** As a card in the conversation it
+  scrolled away, while the box under it went on saying that the agent works. It
+  is the last line now, and stays at the page's foot while one reads further up.
+- **No answer by accident.** ↩ does nothing until an arrow or Tab has chosen an
+  answer, so one meant for a message never says yes. It does not take the keys
+  from a box with words in it, a menu or a dialog.
+- **Esc says no to the one request** instead of stopping the agent; the square
+  beside the answers stops it.
+- **One at a time**, with "1 of 2", where each used to have its own card.
+- Taken away: the card's border and the box that could not be used meanwhile.
+- Not tried on a Mac, nor with a real agent.
 
 ### Making a kernel faster (2026-12-30)
 
