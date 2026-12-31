@@ -1195,3 +1195,17 @@ button.dp-cell:hover,
 .sw-readings + .sw-says {
   color: var(--ink-2);
 }
+
+/* What happened here lately, in one sentence above what waits. */
+.start-lately {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.start-lately-when {
+  margin-right: 10px;
+  color: var(--muted-ink);
+}
