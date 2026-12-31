@@ -540,7 +540,7 @@ export function FileEditor({
     onPick?.({ start: a, end: b, quote: v.state.sliceDoc(sel.from, sel.to) });
     // What find has put the selection on is not lines the person chose: the
     // keys would lie over the code that is being looked through.
-    if (v.dom.querySelector(".fe-find")?.contains(document.activeElement)) return setChosen(null);
+    if (v.dom.querySelector(".fe-finds")?.contains(document.activeElement)) return setChosen(null);
     const head = v.coordsAtPos(sel.head);
     const box = host.current?.getBoundingClientRect();
     if (!head || !box) return setChosen(null);

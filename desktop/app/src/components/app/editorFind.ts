@@ -210,6 +210,12 @@ export function findLine(view: EditorView): Panel {
   let timer = 0;
   let going = false;
   const soon = (go: boolean) => {
+    // A look that waits may move the selection, which cannot be done while
+    // the editor takes a change in. So it goes on waiting, whatever asks in
+    // between: a long file that a change from outside has just left short
+    // was looked through inside that change, and the editor then took the
+    // find line away for good.
+    const waits = going;
     going ||= go;
     window.clearTimeout(timer);
     const pass = () => {
@@ -217,7 +223,7 @@ export function findLine(view: EditorView): Panel {
       going = false;
       look(go);
     };
-    if (view.state.doc.length <= LARGE) pass();
+    if (view.state.doc.length <= LARGE && !waits) pass();
     else timer = window.setTimeout(pass, 150);
   };
 

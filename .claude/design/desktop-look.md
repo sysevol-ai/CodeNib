@@ -183,7 +183,10 @@ changing this list.
     still being composed, as pinyin on its way to a Chinese word, is looked
     for when it is ended and not letter by letter, and the Enter that ends
     it is not a step. A file of more than 256 KB is looked through once the
-    typing pauses: a pass over a megabyte takes some 40 ms.
+    typing pauses: a pass over a megabyte takes some 40 ms. A look that
+    waits goes on waiting whatever asks in between: the line may not move
+    the selection while the editor takes a change in, and an editor that is
+    asked to takes the line away until the file is opened again.
     Replacing stays, and comes when it is asked for (⌥⌘F, or *Replace…* in
     the file's menu, for a file that can be written): a second line under
     the first. Taken away with the panel: its *All* key, which selected
@@ -296,7 +299,9 @@ build in the container the round was done in.
   field and three keys, that it counts and steps, and that replacing is a
   second line that replaces one and all; on a page (`3-0-find`) that it
   stands under the tabs and ends where the files beside the page begin.
-  Main's box and main's panel fail them.
+  Main's box and main's panel fail them. `1c9i2-end` to `1c9i6-as-it-was`
+  hold that a look which waits on a long file comes after a change that
+  leaves the file short, and not inside it.
 
 ## What follows when the look is confirmed
 

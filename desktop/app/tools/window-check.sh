@@ -554,16 +554,50 @@ print(json.dumps([
     {"name": "1c9e-with", "type": "plum", "settle": 100,
      "expect": "[...document.querySelectorAll('.fe-replace button')].every((k) => !k.disabled)"},
     # Enter replaces the one find is on; ⌘↩ all of them, here put back as they were.
+    # The keys beside a selection stay away from what replacing selects, too.
     {"name": "1c9f-one", "press": "Enter", "settle": 200,
      "expect": f"{code}.includes('\"plum\"') && !{code}.includes('\"pear\"')"
-               " && document.querySelector('.fe-find .find-count').textContent === 'No results'"},
+               " && document.querySelector('.fe-find .find-count').textContent === 'No results'"
+               " && !document.querySelector('.fe-ask')"},
     {"name": "1c9g-back", "run": "((f) => (f.focus(), f.select()))(document.querySelector('.fe-find input'))", "type": "plum", "settle": 100},
     {"name": "1c9h-with", "run": "((f) => (f.focus(), f.select()))(document.querySelector('.fe-replace input'))", "type": "pear", "settle": 100},
     {"name": "1c9i-all", "press": "Meta+Enter", "settle": 200,
      "expect": f"{code}.includes('\"pear\"') && !{code}.includes('\"plum\"')"},
+    # A long file is looked through once the typing pauses. While such a look
+    # waits, a change that is not typed into the code can leave the file
+    # short: all of them replaced, as here, or an agent writing the file. The
+    # look still comes after that change. It came inside it, which the editor
+    # does not allow, and the editor then took the find line away for good.
+    # Here 75,000 lines of three dots are pasted at the file's end, and each
+    # is replaced by an ellipsis while a look waits. An ellipsis is found as
+    # three dots, so the look has one to go to. Both changes are taken back.
+    {"name": "1c9i2-end", "run": "document.querySelector('.file-editor .cm-content').focus()",
+     "press": "ControlOrMeta+End", "settle": 100},
+    {"name": "1c9i3-long",
+     "run": "((find, code, pasted) => { find.value = '...'; find.dispatchEvent(new InputEvent('input', { bubbles: true }));"
+            " pasted.setData('text/plain', '...\\n'.repeat(75000));"
+            " code.dispatchEvent(new ClipboardEvent('paste', { clipboardData: pasted, bubbles: true, cancelable: true }));"
+            " })(document.querySelector('.fe-find input'), document.querySelector('.file-editor .cm-content'), new DataTransfer())",
+     "settle": 1200,
+     "expect": "document.querySelector('.fe-find .find-count').textContent === '2000+ found'"},
+    {"name": "1c9i4-short",
+     "run": "((find, put) => { find.dispatchEvent(new InputEvent('input', { bubbles: true }));"
+            " put.value = '\u2026'; put.dispatchEvent(new InputEvent('input', { bubbles: true }));"
+            " put.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }));"
+            " })(document.querySelector('.fe-find input'), document.querySelector('.fe-replace input'))",
+     "settle": 1200,
+     "expect": "document.querySelector('.fe-find .find-count')?.textContent === '1 of 2000+'"
+               " && document.querySelectorAll('.fe-finds .find-bar').length === 2"},
+    {"name": "1c9i5-back", "run": "document.querySelector('.file-editor .cm-content').focus()",
+     "press": "ControlOrMeta+z", "settle": 1200,
+     "expect": "/2000\\+/.test(document.querySelector('.fe-find .find-count')?.textContent)"},
+    {"name": "1c9i6-as-it-was", "press": "ControlOrMeta+z", "settle": 600,
+     "expect": f"{code}.includes('\"pear\"') && !{code}.includes('...') && !document.querySelector('.fe-ask')"
+               " && document.querySelector('.fe-find .find-count')?.textContent === 'No results'"},
     # Both lines go together, and find comes back as one. The draft the two
     # changes left is taken away again, as after the words typed above.
-    {"name": "1c9j-closed", "press": "Escape", "settle": 900, "expect": "!document.querySelector('.fe-finds')"},
+    {"name": "1c9j-closed", "run": "document.querySelector('.fe-replace input')?.focus()",
+     "press": "Escape", "settle": 900, "expect": "!document.querySelector('.fe-finds')"},
     {"name": "1c9k-alone", "run": "Object.keys(localStorage).filter((k) => k.startsWith('codenib.draft')).forEach((k) => localStorage.removeItem(k))",
      "click": "[aria-label='Find in this file']", "wait": ".fe-find input", "settle": 200,
      "expect": "document.querySelectorAll('.fe-finds .find-bar').length === 1"},
