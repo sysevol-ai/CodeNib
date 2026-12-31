@@ -88,6 +88,7 @@ export const mb = (v: number) => fmt(v / 1e6) + " MB";
 export const us = (v: number) => v.toFixed(v >= 100 ? 1 : 2);
 export const delta = (v: number) => (v < 0 ? "−" : "+") + us(Math.abs(v));
 export const short = (v: string, len = 28) => (v.length > len ? v.slice(0, len - 10) + "…" + v.slice(-9) : v);
+const sizes = (n: number) => n + (n === 1 ? " size" : " sizes");
 export const time = (e: Experiment) => (isNaN(Date.parse(e.measured)) ? e.measured : new Date(e.measured).toISOString().slice(11, 16) + " UTC");
 
 export function occupancy(chip: Chip, l: Launch) {
@@ -165,14 +166,14 @@ export function compare(e: Experiment, targetIndex: number, base: string, timing
         : same
           ? "Same SASS. This run is an A/A check."
           : wins === count
-            ? "Yes. " + label + " wins at all " + count + " sizes" + suffix + "."
+            ? "Yes. " + label + (count === 1 ? " wins at the one size" : " wins at all " + count + " sizes") + suffix + "."
             : wins && !losses
-              ? "Yes at " + wins + " of " + count + " sizes" + suffix + "."
+              ? "Yes at " + wins + " of " + sizes(count) + suffix + "."
               : !wins && losses
                 ? "No. " + label + " never wins" + suffix + "."
                 : !wins
-                  ? "Inconclusive at all " + count + " sizes" + suffix + "."
-                  : "Mixed" + suffix + ". Faster at " + wins + " sizes, slower at " + losses + ".";
+                  ? "Inconclusive at " + (count === 1 ? "the one size" : "all " + count + " sizes") + suffix + "."
+                  : "Mixed" + suffix + ". Faster at " + sizes(wins) + ", slower at " + losses + ".";
   const prefix = e.targets ? "targets[" + targetIndex + "]." : "";
   const ref = (path: string, formula = "") => [formula, e.source + " → experiment.json · $." + path].filter(Boolean).join("\n");
   const field = (path: string, formula = "") => ref(prefix + path, formula);

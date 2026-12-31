@@ -257,6 +257,35 @@ try {
         return report.at(-1);
       };
       const first = await capture(name, true);
+      if (state === "normal") {
+        // Another version or timing changes the answer's length; the evidence under it must not move.
+        const steady = await page.evaluate(async () => {
+          const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const below = () => Math.round(document.querySelector(".ade-summary").getBoundingClientRect().bottom);
+          const tops = new Set(),
+            answers = new Set();
+          const pick = async (el) => {
+            el.click();
+            await frame();
+            tops.add(below());
+            answers.add(document.querySelector(".ade-summary h1").textContent);
+          };
+          const versions = () => document.querySelectorAll(".ade-rail button");
+          for (let i = 0; i < versions().length; i++) {
+            await pick(versions()[i]);
+            for (const group of ["Against", "Timing", "Kernel"])
+              for (let j = 0; j < document.querySelectorAll('[aria-label="' + group + '"] button').length; j++)
+                await pick(document.querySelectorAll('[aria-label="' + group + '"] button')[j]);
+          }
+          await pick(versions()[0]);
+          return { tops: [...tops], answers: [...answers] };
+        });
+        if (steady.tops.length !== 1) errors.push("Summary height moves between answers " + steady.tops.join(", "));
+        for (const a of steady.answers) if (/\b1 sizes\b/.test(a)) errors.push("Plural for one size: " + a);
+        first.answers = steady.answers;
+        await page.reload();
+        await page.waitForSelector(".ade-summary");
+      }
 
       if (state === "measuring") {
         const n = await page.locator(".ade-bars button").count();
