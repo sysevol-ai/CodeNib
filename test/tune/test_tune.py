@@ -8,11 +8,13 @@ version doing a third of the work is found faster and a wrong one is caught.
 """
 
 import contextlib
+import contextvars
 import json
 import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -398,6 +400,31 @@ def test_the_agents_command_is_answered_while_its_turn_lasts(project, tune):
     assert not (project / cli.FOLDER).exists()
 
 
+def test_a_compiler_ends_with_the_turn_that_asked(tmp_path):
+    asked = []
+    here = contextvars.copy_context()
+    here.run(build.STOPPED.set, lambda: asked.append(1) or len(asked) > 1)
+    # It has started another that would hold its output open.
+    slow = ["sh", "-c", "sleep 60 & sleep 60"]
+    began = time.monotonic()
+    with pytest.raises(build.BuildError, match="sh was stopped"):
+        here.run(build._run, slow, tmp_path)
+    assert time.monotonic() - began < 20
+
+
+def test_infinity_is_near_to_nothing_but_itself(project, tmp_path):
+    asked, inf = launch.read(LAUNCH, project), np.inf
+
+    def said(want, got):
+        for name, values in (("want", want), ("got", got)):
+            np.savez(tmp_path / name, **{"y@0": np.array(values, np.float32)})
+        return judge.differs(asked, tmp_path / "want.npz", tmp_path / "got.npz")
+
+    assert said([1, inf, -inf], [1, inf, -inf]) == ""
+    assert said([1, inf], [1, 0]).startswith("y[1] is 0, was inf")
+    assert said([1, inf], [1, -inf]).startswith("y[1] is -inf, was inf")
+
+
 # ---------- the person's pick ----------
 
 
@@ -432,6 +459,24 @@ def test_a_version_found_wrong_when_measured_again_does_not_go_in(
         versions.keep(project, tune.id, "1")
     assert "v = 0.0f;" in source.read_text() and tune.trials["now"] == ""
     assert source.stat().st_mode & 0o777 == 0o755
+
+
+@needs_compiler
+def test_going_back_leaves_no_change_to_review(project, tune, monkeypatch):
+    tune.start(project, LAUNCH)
+    (project / "src" / "scale.c").write_text(QUICK)
+    tune.attempt(project, "Fewer additions")
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=project, capture_output=True, text=True
+    ).stdout.strip()
+    patch = tune.tasks.run_dir(tune.id) / "diff.patch"
+    patch.write_text("what version 1 was")
+    tune.tasks.update(tune.id, status="needs_review", base=base)
+    monkeypatch.setattr(versions, "own_worktree", lambda *_: project)
+    monkeypatch.setattr(versions, "_awake", lambda repo, task, state: task)
+    monkeypatch.setattr(versions, "_checkout_of", lambda *_: project)
+    done = versions.keep(project, tune.id, "0")
+    assert (done.status, done.diff, patch.exists()) == ("done", {}, False)
 
 
 def test_what_was_not_measured_is_not_kept_while_the_agent_works(project, tune):

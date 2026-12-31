@@ -134,6 +134,8 @@ def _commit(
         write_patch(run_dir / "diff.patch", patch)
         same = {k: v for k, v in task.diff.items() if k in ("commits", "on_edits")}
         diff = {**same, "branch": branch_name(task.id), "base": base, **found}
+    else:  # back at the code before: the review reads what is on disk
+        (run_dir / "diff.patch").unlink(missing_ok=True)
     _commit_staged(worktree, f"{title}\n\nCodeNib task {task.id}")
     _leave(worktree, task.id, run_dir, left)
     status = "needs_review" if diff else "done"
