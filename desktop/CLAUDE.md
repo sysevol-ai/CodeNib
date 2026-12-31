@@ -34,6 +34,17 @@ or a workflow, which ends before its thread does. To wait for the thread, use
 `.tv-events[data-live=no]`; a fixed pause passed here and failed on the Mac
 (#1319).
 
+A thread is at rest before its turn begins as well as after it. A step that
+needs the turn to be over waits for what the turn leaves, together with the
+rest: `.tv-events[data-live=no] >> text=Added SUMMER`. The key to send was
+there before a late turn began, the next step read the menu of a thread at
+work, which has two rows and not five, and failed on the Mac one run in three
+(#1328).
+
+A step holds many rules in one expectation. When it fails, the check names
+the parts that were not met, under `not met:`. Read those first: the picture
+is a download away, and from a cloud session out of reach.
+
 A new check goes into `.github/workflows/desktop.yml` in the same change, or
 nothing runs it: `inbox-check` crashed unnoticed from #1271 on.
 

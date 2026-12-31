@@ -24,6 +24,42 @@ const standing = () => {
     toasts: [...document.querySelectorAll("[data-sonner-toast]")].map((t) => t.innerText),
   };
 };
+/** The parts of an expectation that `&&` joins at its top level. One step
+ *  holds a dozen rules in one expectation, and in CI the picture is a
+ *  download away: a step that fails names the parts that were not met. */
+const parts = (script) => {
+  const found = [];
+  let [depth, from, before] = [0, 0, ""];
+  for (let i = 0; i < script.length; i++) {
+    const c = script[i];
+    if (c === "'" || c === '"' || c === "`") {
+      // To the quote that closes it.
+      for (i++; i < script.length && script[i] !== c; i++) if (script[i] === "\\") i++;
+    } else if (c === "/" && !/[\w)\]$]/.test(before)) {
+      // A pattern and not a division: to the slash that closes it.
+      for (i++; i < script.length && script[i] !== "/"; i++) {
+        if (script[i] === "\\") i++;
+        else if (script[i] === "[") while (i < script.length && script[i] !== "]") i += script[i] === "\\" ? 2 : 1;
+      }
+    } else if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+    else if (c === "&" && script[i + 1] === "&" && depth === 0) {
+      found.push(script.slice(from, i));
+      from = i + 2;
+      i++;
+    }
+    if (script[i]?.trim()) before = script[i];
+  }
+  return [...found, script.slice(from)].map((part) => part.trim()).filter(Boolean);
+};
+/** Which parts of a failed expectation are false. A part that cannot be read
+ *  alone, as one that an earlier part guards, is left out. */
+const unmet = async (page, script) => {
+  const all = parts(script);
+  const no = [];
+  if (all.length > 1) for (const part of all) if (!(await page.evaluate(part).catch(() => true))) no.push(part);
+  return no.map((part) => `\n    not met: ${part}`).join("");
+};
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Playwright comes from the repository's web/ dev dependencies.
 const require = createRequire(process.env.PLAYWRIGHT_FROM || path.join(here, "../../../web/package.json"));
@@ -240,7 +276,7 @@ for (const name of engines) {
           await page.waitForTimeout(100);
           met = await page.evaluate(step.expect);
         }
-        if (!met) problems.push(`${label}: expected ${step.expect} (read ${await page.evaluate("JSON.stringify([window.__read, window.__now])")})`);
+        if (!met) problems.push(`${label}: expected ${step.expect} (read ${await page.evaluate("JSON.stringify([window.__read, window.__now])")})${await unmet(page, step.expect)}`);
       }
       // allowErrors: this step breaks something on purpose.
       if (step.allowErrors) errors.length = 0;

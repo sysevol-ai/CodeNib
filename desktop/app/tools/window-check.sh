@@ -1254,7 +1254,12 @@ print(json.dumps([
      "expect": "!document.querySelector('.tp-letter[data-held]') && !!document.querySelector('.tp-letter-text em') && new Set([...document.querySelectorAll('.sb-task[data-task]')].map((x) => x.dataset.task)).size === document.querySelectorAll('.sb-task[data-task]').length"},
     {"name": "14t11-back", "click": ".tp-letter .sb-link", "wait": ".tp-letter[data-way=heard]", "timeout": 60000, "settle": 300,
      "expect": "/SUMMER/.test(document.querySelector('.tp-letter .sb-link').textContent)"},
-    {"name": "14t11a-answered", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 1500},
+    # The parent answers and comes to rest. The key to send is there before
+    # its turn has begun as well as after it, so the wait is for the answer: a
+    # thread at work has two rows in its menu and not the five that the next
+    # step counts, and a turn that began late failed that step on the Mac.
+    {"name": "14t11a-answered", "wait": ".tv-events[data-live=no] >> text=Added SUMMER", "timeout": 60000, "settle": 1500,
+     "expect": "!!document.querySelector('.tv-box .ag-send[aria-label=Send]')"},
     # A fork can go to both kinds of agent; the other kind is handed the talk.
     # A menu holds the focus until a row does, and is not ringed for it.
     {"name": "14t11b-forks", "click": "[aria-label=\"More for this thread\"]", "wait": "[role=menu]", "settle": 250,
