@@ -18,6 +18,12 @@ checks did not run, so run them yourself.
 - `node --experimental-strip-types desktop/app/tools/<name>-check.mts` for
   each of `comments`, `reads`, `inbox`, `markdown` and `trials`. A `.mts` check
   imports `.ts` files with their extension and must not import the store.
+- `node desktop/app/tools/ade-check.mjs <out-dir>`, after `npm run build`: the
+  System ADE's board from `desktop/examples/transpose`, in Chromium. It starts
+  `python`, or the one `PYTHON` names, which must have CodeNib's dependencies;
+  `PLAYWRIGHT_FROM` names a `package.json` whose `node_modules` has Playwright.
+  Without `<out-dir>` the frames go to `runs/` in the current folder, which
+  git does not ignore.
 - `cargo test --locked` in `desktop/src-tauri`.
 - `desktop/app/tools/window-check.sh` with the stub agent, in WebKit as well as
   Chromium: the app's window is WebKit, and a Chromium-only pass is not the

@@ -193,6 +193,26 @@ jobs:
       - name: Check how an agent's words are set
         run: node --experimental-strip-types desktop/app/tools/markdown-check.mts
 
+      # The System ADE's board, drawn offline in Chromium from the measurements
+      # in desktop/examples/transpose by the app's components and built styles.
+      # The app's own Python reads them with this checkout's CodeNib.
+      - name: Check the System ADE's board
+        run: |
+          npx --prefix web playwright install chromium
+          APP=desktop/src-tauri/target/release/bundle/macos/CodeNib.app
+          PYTHON="$PWD/$APP/Contents/Resources/python/bin/python3.12" \
+            PLAYWRIGHT_FROM="$PWD/web/package.json" \
+            node desktop/app/tools/ade-check.mjs "$RUNNER_TEMP/ade"
+
+      - name: Upload the board's frames and findings
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: CodeNib-system-ade
+          path: ${{ runner.temp }}/ade
+          if-no-files-found: ignore
+          retention-days: 14
+
       # The app's window is a WKWebView; Playwright's WebKit on macOS is that
       # engine. The window runs against the app's own CodeNib on a small
       # repository with a changed worktree.

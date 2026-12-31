@@ -828,6 +828,17 @@ build the frontend (`npm --prefix app run build`), start
 `app/tools/bridge-mock.js` stands in for the app process and forwards `api`
 calls to that service, and the check opens each step in Chromium and WebKit.
 
+`node app/tools/ade-check.mjs <out-dir>` checks the System ADE's board without
+a service or a GPU. It draws the measurements in `examples/transpose` with the
+app's own components and built styles, at three window sizes and in the empty,
+measuring and failed states, and fails on text that overlaps, is cut off or is
+smaller than 13 pixels, on a colour that is not one of the tokens, and on a
+number that is not linked to the measurement it came from. Build the frontend
+first. It starts `python`, which must be able to import CodeNib's dependencies;
+`PYTHON` names another one, and `PLAYWRIGHT_FROM` a `package.json` whose
+`node_modules` has Playwright. The Desktop workflow runs it in Chromium with
+the app's own Python and keeps the frames.
+
 ## Sign and notarize
 
 A build signed with a Developer ID and notarized by Apple opens with a
