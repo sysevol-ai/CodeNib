@@ -52,6 +52,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
       { keys: ["⌥", "⌘", "↩"], what: "Stop the agent and send it now" },
       { keys: ["@"], what: "Name a file; / runs one of the agent's commands" },
       { keys: ["⇧", "⌘", "↑"], what: "Go to your message before (⇧⌘↓ after)" },
+      { keys: ["←", "→"], what: "Choose an answer when the agent asks for your OK (↩ gives it, Esc says no)" },
       { keys: ["Esc"], what: "Close the file, or stop the agent" },
       { keys: ["⌃", "Tab"], what: "Next file beside the task (⌃⇧Tab previous)" },
     ],

@@ -185,6 +185,9 @@ jobs:
       - name: Check where the Inbox's rows lead
         run: node --experimental-strip-types desktop/app/tools/inbox-check.mts
 
+      - name: Check how an agent's words are set
+        run: node --experimental-strip-types desktop/app/tools/markdown-check.mts
+
       # The app's window is a WKWebView; Playwright's WebKit on macOS is that
       # engine. The window runs against the app's own CodeNib on a small
       # repository with a changed worktree.
