@@ -866,6 +866,13 @@ print(json.dumps([
     # A dropped connection is said while it lasts, then only in passing.
     # The review stands in the very column its conversation has.
     {"name": "14t8c1-column", "run": "window.__col = [...document.querySelectorAll('.tv-events > .tp-say .tp-say-text')].at(-1).getBoundingClientRect().left", "settle": 50},
+    # The thread's own menu opens the same window, and closing it leaves the page
+    # to be clicked again.
+    {"name": "14t8c2-more", "click": "[aria-label=\"More for this thread\"]", "wait": "[role=menuitem] >> text=Push and open a pull request", "settle": 200},
+    {"name": "14t8c3-pull", "click": "[role=menuitem] >> text=Push and open a pull request", "wait": "[role=dialog] input:not([disabled])", "settle": 300,
+     "expect": "/^Add [A-Z]+$/.test(document.querySelector('[role=dialog] input').value)"},
+    {"name": "14t8c4-back", "press": "Escape", "settle": 500,
+     "expect": "!document.querySelector('[role=dialog]') && getComputedStyle(document.body).pointerEvents !== 'none'"},
     {"name": "14t8d-review", "press": "Meta+Shift+r", "wait": ".rv-hunk .diff-n-pick", "timeout": 20000, "settle": 300,
      # What is done with the whole change is in the title bar, as in the task.
      "expect": "/Merge/.test(document.querySelector('.toolbar').textContent) && !document.querySelector('.review-page .tv-actions')"},

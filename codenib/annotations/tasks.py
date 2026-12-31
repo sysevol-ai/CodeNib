@@ -128,6 +128,8 @@ class Task:
     stage: str = ""
     #: The name the person gave it; "" to go by its first request's words.
     title: str = ""
+    #: The name ``titles.py`` gave it; ``title`` is the person's when it differs.
+    auto_title: str = ""
     #: What its agent calls the whole change, and says of it, for a pull request.
     change_title: str = ""
     change_body: str = ""

@@ -8,8 +8,9 @@ A thread is listed by the first line of what was asked. That is the best name
 for most: the person's own words, there at once and costing nothing. It fails
 in two cases, and only then is the person's agent asked for a name: when the
 line is too long to read in a list, and when another thread of the project
-begins with the very same words. The name is a label in the window only; the
-commit a change makes still carries the first line as it was written.
+begins with the very same words. The name is a label in the window only: a
+change's commit and pull request are named by what was done (see
+``runner._pull_title``).
 
 One question to the agent, on its smallest model, per such thread; an answer
 that is empty, late or unusable leaves the thread named as before.
@@ -155,7 +156,7 @@ def name(
     title = cleaned(ask(task.agent, prompt))
     if not title or title.casefold() == line.casefold():
         return ""
-    tasks.update(task_id, title=title)
+    tasks.update(task_id, title=title, auto_title=title)
     return title
 
 

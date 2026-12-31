@@ -392,6 +392,8 @@ def test_a_pull_request_without_a_title_is_named_by_its_files(
     assert _pull_title(git_repo, done, done.base, tip) == "fix: mine"
     done.change_title = "fix: the agent's"
     assert _pull_title(git_repo, done, done.base, tip) == "fix: the agent's"
+    done.title = done.auto_title = "Named by its request"
+    assert _pull_title(git_repo, done, done.base, tip) == "fix: the agent's"
     done.title = "The person's"
     assert _pull_title(git_repo, done, done.base, tip) == "The person's"
 

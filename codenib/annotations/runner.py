@@ -1274,8 +1274,9 @@ def _pull_title(repo: Path, task: Task, base: str, tip: str) -> str:
     """What the change's pull request is called."""
 
     commits = task.diff.get("commits") or []
+    named = task.title if task.title != task.auto_title else ""
     title = (
-        task.title
+        named
         or task.change_title
         or (str(commits[0].get("subject") or "") if commits else "")
         or _names_files(_changed_names(repo, f"{base}...{tip}"))
