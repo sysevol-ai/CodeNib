@@ -18,8 +18,22 @@ const fmt = new Intl.NumberFormat("en-US");
  * colours as the demo home, with one point per recorded symbol. The canvas
  * spans the whole hero; the areas sit beside the headline.
  */
-export default function FieldHero({ maps, demo }: { maps: CapturedMap[]; demo: string }) {
+export default function FieldHero({
+  maps,
+  demo,
+  pausable = false,
+}: {
+  maps: CapturedMap[];
+  demo: string;
+  /** Offer a Pause control: the field moves on its own, and a reader who
+   *  cannot point at it (a phone) or wants it still stops it here. */
+  pausable?: boolean;
+}) {
   const [selected, setSelected] = useState(maps[0]?.id);
+  const [held, setHeld] = useState(false);
+  const [still] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
   const current = maps.find((item) => item.id === selected) ?? maps[0];
 
   const scene = useMemo<FieldScene | null>(() => {
@@ -60,6 +74,7 @@ export default function FieldHero({ maps, demo }: { maps: CapturedMap[]; demo: s
     <WikiField
       layout="hero"
       scene={scene}
+      held={held}
       areaHref={(area) => `${wiki}?p=${encodeURIComponent(area)}`}
       top={
         <>
@@ -79,13 +94,21 @@ export default function FieldHero({ maps, demo }: { maps: CapturedMap[]; demo: s
                 </button>
               ))}
             </div>
+            {pausable && !still ? (
+              <button type="button" className="nf-hold" onClick={() => setHeld((on) => !on)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  {held ? <path d="M7 4.5v15l12-7.5z" /> : <path d="M8 5v14M16 5v14" />}
+                </svg>
+                <span>{held ? "Play the map" : "Pause the map"}</span>
+              </button>
+            ) : null}
             <a className="nf-all" href={`${demo}/browse`}>
-              All Wikis <span aria-hidden="true">→</span>
+              All Wikis <svg className="nf-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ marginLeft: 2, verticalAlign: "-2px" }}><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>
             </a>
           </div>
           <div className="nf-head">
             <a className="nf-repo" href={wiki}>
-              {current.repo.repo} <span aria-hidden="true">→</span>
+              {current.repo.repo} <svg className="nf-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ marginLeft: 2, verticalAlign: "-2px" }}><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>
             </a>
             <span className="nf-count">
               {current.map.areas.length}&nbsp;areas · {fmt.format(totalSymbols)}&nbsp;symbols · {fmt.format(totalRefs)}

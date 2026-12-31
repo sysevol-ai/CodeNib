@@ -277,9 +277,9 @@ export function Share({ share }: { share?: number }) {
 /** Over the lines of a diff: where the marks beside them end. */
 export function DataPathHead({ stops, again }: { stops: string[]; again?: boolean }) {
   return (
-    <span className="diff-row dp-head" aria-hidden="true">
-      <span className="dp">
-        {again && <span className="dp-again">first at</span>}
+    <span className="diff-row mv-head" aria-hidden="true">
+      <span className="mv">
+        {again && <span className="mv-again">first at</span>}
         {stops.map((s, i) => (
           <span key={s} style={{ "--to": i + 1 } as React.CSSProperties}>
             {s}
@@ -295,9 +295,9 @@ export function DataPathHead({ stops, again }: { stops: string[]; again?: boolea
  *  time names the line that had it. */
 export function DataPath({ moves, stops }: { moves: Move[]; stops: string[] }) {
   return (
-    <span className="dp" data-moves={moves.length || undefined}>
+    <span className="mv" data-moves={moves.length || undefined}>
       {stops.map((s, i) => (
-        <i key={s} className="dp-stop" style={{ "--to": i + 1 } as React.CSSProperties} />
+        <i key={s} className="mv-stop" style={{ "--to": i + 1 } as React.CSSProperties} />
       ))}
       {moves.map((m, i) => {
         const sure = m.sure ?? m.to;
@@ -305,18 +305,18 @@ export function DataPath({ moves, stops }: { moves: Move[]; stops: string[] }) {
         return (
           <i
             key={i}
-            className={cn("dp-move", m.lost ? "is-lost" : m.way === "out" ? "is-out" : "is-in", m.to === 1 && "is-near")}
+            className={cn("mv-move", m.lost ? "is-lost" : m.way === "out" ? "is-out" : "is-in", m.to === 1 && "is-near")}
             style={{ "--sure": sure, "--to": m.to } as React.CSSProperties}
             role="img"
             aria-label={said}
             title={said}
           >
-            {sure < m.to && <i className="dp-maybe" />}
+            {sure < m.to && <i className="mv-maybe" />}
           </i>
         );
       })}
       {moves.map((m) => m.again && (
-        <span key="again" className={cn("dp-again", m.again.new && "is-new")} title={m.said}>
+        <span key="again" className={cn("mv-again", m.again.new && "is-new")} title={m.said}>
           {m.again.at}
         </span>
       ))}

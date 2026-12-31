@@ -363,9 +363,18 @@ PIDS+=($!)
 disown
 for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.5; done
 
+# What a project's first page lists under the box: a part of its own, with its
+# words on the line of what is written in the box and its marks under the ›.
+export BELOW='((q, left) => {
+  const words = left(q(".start textarea")), lists = [...document.querySelectorAll(".start-tasks section")];
+  const text = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+  return lists.length > 0 && text(lists[0].querySelector("h2")).top - q(".where-bar").getBoundingClientRect().bottom >= 24
+    && lists.every((l) => [...l.querySelectorAll("h2, .start-row-title, .start-more")].every((e) => Math.abs(text(e).left - words) < 1)
+      && [...l.querySelectorAll(".status-mark")].every((m) => Math.abs(left(m) - left(q(".nt-box"))) < 1));
+})((s) => document.querySelector(s), (e) => e.getBoundingClientRect().left)'
 # Through a file: the bash of macOS (3.2) misreads quotes inside "$(... <<PY)".
 python3 - "$REPO" "$TREE" "$NOTES" > "$WORK/steps.json" <<'PY'
-import json, sys
+import json, os, sys
 repo, tree, notes = sys.argv[1:]
 code = "(document.querySelector('.file-editor .cm-content')?.textContent || '')"
 # Where words stand and how they are set, kept to compare after a step: the
@@ -377,6 +386,20 @@ def place(name, at):
     return f"window.__{name} = {words % at}"
 def still(name, at):
     return f"((now) => {{ window.__now = now; return now.every((x, i) => Math.abs(x - window.__{name}[i]) < 1); }})({words % at})"
+# The tools of a bar stand in one row, 26px each with 2px between, and the last
+# ends where the text of the column under it does.
+def fork(name):
+    """A thread's menu, and its entry that forks it."""
+    entry = "[role=menuitem] >> text=Fork into a new thread"
+    return [
+        {"name": f"{name}-more", "click": "[aria-label=\"More for this thread\"]", "wait": entry, "timeout": 30000, "settle": 200},
+        {"name": f"{name}-fork", "click": entry, "wait": ".new-task .wb-pick", "settle": 300},
+    ]
+
+bar = ("[...document.querySelectorAll('.toolbar-tools, .file-tools')].every((b) => {"
+       " const all = [...b.querySelectorAll('button:not(.seg *)')].map((x) => x.getBoundingClientRect()).filter((r) => r.width);"
+       " const end = b.closest('.toolbar, .file-tabs').getBoundingClientRect().right;"
+       " return all.every((r, i) => Math.abs(r.height - 26) < 1 && Math.abs((all[i + 1]?.left ?? end - 12) - r.right - 2) < 1); })")
 # A page in a small window has the docs and files put away; its button brings
 # them back, in the sidebar's place.
 # The docs and files stand beside the code: neither covers the other.
@@ -484,7 +507,7 @@ print(json.dumps([
      "expect": "document.querySelector('.dh-what').getBoundingClientRect().width > 180"},
     # A document has the tools a code file has; those about lines show them.
     {"name": "3-0-tools", "wait": ".file-tabs [aria-label='Who wrote each line']", "settle": 100,
-     "expect": "['Edit the source', 'Find in this file', 'Comment on lines', 'More for this file'].every((x) => document.querySelector(`.file-tabs [aria-label='${x}']`)) && !document.querySelector('.toolbar [aria-label=\\'Find in this file\\']')"},
+     "expect": "['Edit the source', 'Find in this file', 'Comment on lines', 'More for this file'].every((x) => document.querySelector(`.file-tabs [aria-label='${x}']`)) && !document.querySelector('.toolbar [aria-label=\\'Find in this file\\']') && " + bar},
     {"name": "3-0-find", "click": "[aria-label='Find in this file']", "wait": ".find-bar input", "settle": 100},
     {"name": "3-0-found", "press": "Escape", "settle": 100, "expect": "!document.querySelector('.find-bar')"},
     {"name": "3-0-who", "click": "[aria-label='Who wrote each line']", "wait": ".cm-who-row > span", "timeout": 20000, "settle": 200},
@@ -868,7 +891,7 @@ print(json.dumps([
     {"name": "14t8c1-column", "run": "window.__col = [...document.querySelectorAll('.tv-events > .tp-say .tp-say-text')].at(-1).getBoundingClientRect().left", "settle": 50},
     {"name": "14t8d-review", "press": "Meta+Shift+r", "wait": ".rv-hunk .diff-n-pick", "timeout": 20000, "settle": 300,
      # What is done with the whole change is in the title bar, as in the task.
-     "expect": "/Merge/.test(document.querySelector('.toolbar').textContent) && !document.querySelector('.review-page .tv-actions')"},
+     "expect": "/Merge/.test(document.querySelector('.toolbar').textContent) && !document.querySelector('.review-page .tv-actions') && " + bar},
     {"name": "14t8d1-same", "wait": ".review-title", "settle": 100,
      "expect": "Math.abs(document.querySelector('.review-title').getBoundingClientRect().left - window.__col) < 2"},
     {"name": "14t8e-comment", "click": ".diff-row.is-add .diff-n-pick", "wait": ".rv-note textarea", "settle": 100},
@@ -1055,7 +1078,9 @@ print(json.dumps([
      "expect": "/SUMMER/.test(document.querySelector('.tp-letter .sb-link').textContent)"},
     {"name": "14t11a-answered", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 1500},
     # A fork can go to both kinds of agent; the other kind is handed the talk.
-    {"name": "14t11b-forks", "click": "[aria-label=\"More for this thread\"]", "settle": 250},
+    # A menu holds the focus until a row does, and is not ringed for it.
+    {"name": "14t11b-forks", "click": "[aria-label=\"More for this thread\"]", "wait": "[role=menu]", "settle": 250,
+     "expect": "getComputedStyle(document.querySelector('[role=menu]')).outlineStyle === 'none' && " + bar},
     {"name": "14t11b1-fork", "click": "[role=menuitem] >> text=Fork into a new thread", "wait": ".new-task .fork-takers", "settle": 200},
     {"name": "14t11c-both", "click": ".fork-takers >> text=Codex", "settle": 200,
      "expect": "document.querySelectorAll('.fork-takers [aria-pressed=true]').length === 2 && /hands\\s+over/.test(document.querySelector('.new-task').textContent)"},
@@ -1200,11 +1225,13 @@ print(json.dumps([
     # Several agents on one goal: the split is shown with its reasons, starts
     # on a go, runs where the code allows it, and ends as one change.
     # A crew is an experiment: not offered until it is turned on from the palette.
-    {"name": "14x0-not-offered", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "settle": 500,
-     "expect": "!document.querySelector('.crew-pick')"},
+    {"name": "14x0-not-offered", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start-row .status-mark", "settle": 500,
+     "expect": "!document.querySelector('.crew-pick') && " + os.environ["BELOW"]},
     {"name": "14x0a-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
     {"name": "14x0b-palette", "type": "experiment crew", "wait": "[cmdk-item] >> text=Experiments: offer Crew", "settle": 200},
-    {"name": "14x-crew", "press": "Enter", "wait": ".crew-pick", "settle": 500},
+    # The edge of the docs and files ends above the bar: it takes no click there.
+    {"name": "14x-crew", "press": "Enter", "wait": ".crew-pick", "settle": 500,
+     "expect": "((edge, bar) => edge.bottom <= bar.top + 1)(document.querySelector('.side-edge').getBoundingClientRect(), document.querySelector('.crew-pick').getBoundingClientRect())"},
     {"name": "14x1-goal", "click": ".crew-pick", "type": "Add a TENOFF code, show the saving at checkout, and print receipts", "settle": 200,
      "expect": "document.activeElement.matches('.start textarea')"},
     {"name": "14x2-planning", "press": "Enter", "wait": ".cw-tracks[data-stage=planning] .cw-now", "timeout": 20000, "settle": 900},
@@ -1394,23 +1421,23 @@ print(json.dumps([
      "expect": "window.__STARTED__.length === 1 && /example.shop/.test(document.querySelector('.start h1').textContent) && !document.querySelector('[data-sonner-toast]')"},
     # A change continued on the other machine stands under the one it came from,
     # and so does one that comes back, which says that it is on this Mac.
-    {"name": "16hn1-change", "click": ".start textarea", "type": "Add NINEOFF for nine percent off", "press": "Enter", "wait": "[aria-label=Fork]", "timeout": 30000, "settle": 300},
-    {"name": "16hn2-fork", "click": "[aria-label=Fork]", "wait": ".new-task .wb-pick", "settle": 300},
+    {"name": "16hn1-change", "click": ".start textarea", "type": "Add NINEOFF for nine percent off", "press": "Enter", "wait": "[aria-label=\"More for this thread\"]", "timeout": 30000, "settle": 300},
+    *fork("16hn2"),
     {"name": "16hn3-where", "click": ".new-task .wb-pick", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200},
     {"name": "16hn4-there", "click": "[role=menuitem] >> text=gpu-01", "wait": ".new-task .wb-pick:has-text('gpu-01')", "settle": 200},
     {"name": "16hn5-sent", "click": ".new-task textarea", "type": "Add SIXOFF too", "press": "Enter", "wait": ".app-sidebar .sb-task[data-repo^='gpu-01:'][data-depth='1'][data-current]:has-text('SIXOFF') >> .co-host >> text=gpu-01", "timeout": 30000, "settle": 300},
-    {"name": "16hn6-back", "click": "[aria-label=Fork]", "wait": ".new-task .wb-pick", "settle": 300},
+    *fork("16hn6"),
     {"name": "16hn7-where", "click": ".new-task .wb-pick", "wait": "[role=menuitem] >> text=This Mac", "settle": 200},
     {"name": "16hn8-here", "click": "[role=menuitem] >> text=This Mac", "wait": ".new-task .wb-pick:has-text('This Mac')", "settle": 200},
     {"name": "16hn9-sent", "click": ".new-task textarea", "type": "Add FIVEOFF as well", "press": "Enter", "wait": ".app-sidebar .sb-task[data-depth='2'][data-current]:not([data-repo^='gpu-01:']):has-text('FIVEOFF') >> .co-host >> text=This Mac", "timeout": 30000, "settle": 300,
      "expect": "((first) => !!first && !first.querySelector('.co-host'))([...document.querySelectorAll('.app-sidebar .sb-task')].find((x) => /NINEOFF/.test(x.textContent) && !x.dataset.depth))"},
     # There and back again: past the third step in, the next stand level with it.
-    {"name": "16hn9a1-fork", "click": "[aria-label=Fork]", "wait": ".new-task .wb-pick", "settle": 200},
+    *fork("16hn9a1"),
     {"name": "16hn9a2-where", "click": ".new-task .wb-pick", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200},
     {"name": "16hn9a3-pick", "click": "[role=menuitem] >> text=gpu-01", "wait": ".new-task .wb-pick:has-text('gpu-01')", "settle": 200},
     {"name": "16hn9a4-sent", "click": ".new-task textarea", "type": "Add FOUROFF next", "press": "Enter", "wait": "text=Add FOUROFF next", "timeout": 30000, "settle": 600,
      "expect": "((row) => !!row && row.dataset.depth === '3' && row.dataset.current === 'yes' && row.querySelector('.co-host').textContent === 'gpu-01')([...document.querySelectorAll('.app-sidebar .sb-task')].find((x) => /FOUROFF/.test(x.textContent)))"},
-    {"name": "16hn9b1-fork", "click": "[aria-label=Fork]", "wait": ".new-task .wb-pick", "settle": 200},
+    *fork("16hn9b1"),
     {"name": "16hn9b2-where", "click": ".new-task .wb-pick", "wait": "[role=menuitem] >> text=This Mac", "settle": 200},
     {"name": "16hn9b3-pick", "click": "[role=menuitem] >> text=This Mac", "wait": ".new-task .wb-pick:has-text('This Mac')", "settle": 200},
     {"name": "16hn9b4-sent", "click": ".new-task textarea", "type": "Add TWOOFF next", "press": "Enter", "wait": "text=Add TWOOFF next", "timeout": 30000, "settle": 600,
@@ -1625,14 +1652,14 @@ fits = ("[...document.querySelectorAll('.tp-far .tp-impact-row')].every((r) => r
 # where it was read first, in the colour of what to look at. A line that was not
 # followed has a mark too, before the change and after it.
 beside = """((pres) => pres.length === 4 && pres.every((pre) => {
-  const words = [...pre.querySelectorAll('.dp-head .dp > span')].map((w) => w.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+  const words = [...pre.querySelectorAll('.mv-head .mv > span')].map((w) => w.getBoundingClientRect()).sort((a, b) => a.left - b.left);
   return words.length >= 2 && words.every((w, i) => !i || w.left >= words[i - 1].right + 4);
 }))([...document.querySelectorAll('.diff.has-path')])
- && [...document.querySelectorAll('.is-add .dp-again.is-new')].map((a) => a.textContent).join() === 'line 14'
- && [...document.querySelectorAll('.is-add .dp-move')].some((m) => m.title === 'Reads src[k] from device memory, also read on line 14')
- && [...document.querySelectorAll('.is-del .dp-move:not(.is-lost)')].length === 5
- && ['.is-del', '.is-add'].every((side) => document.querySelector(`${side} .dp-move.is-lost`)?.title === 'May go to memory: it was not followed')"""
-review = {"name": "18b-beside", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": beside}
+ && [...document.querySelectorAll('.is-add .mv-again.is-new')].map((a) => a.textContent).join() === 'line 14'
+ && [...document.querySelectorAll('.is-add .mv-move')].some((m) => m.title === 'Reads src[k] from device memory, also read on line 14')
+ && [...document.querySelectorAll('.is-del .mv-move:not(.is-lost)')].length === 5
+ && ['.is-del', '.is-add'].every((side) => document.querySelector(`${side} .mv-move.is-lost`)?.title === 'May go to memory: it was not followed')"""
+review = {"name": "18b-beside", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .mv-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": beside}
 large = [
     {"name": "18-kernel", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": ".start textarea", "timeout": 60000, "settle": 500},
     {"name": "18a-again", "click": ".start textarea", "type": "Write each result once", "press": "Enter", "wait": ".tp-far", "timeout": 60000, "settle": 500, "expect": f"{says} && {fits}"},
@@ -1700,7 +1727,12 @@ one["path"][4]["at"] = [{"file": "kernels/blur.metal", "line": 16, "end": 17, "w
 (root.parent / "blur/measurements/wrong.json").write_text('{"schema": "codenib.datapath/1", "kernel": "blur 3x3", "chip": "Apple M3 Max", "path": [{"name": "L2", "used": 81}]}')
 PY
 KERNELS_LOG="$WORK/kernels.log"
-"${SERVE[@]}" "$KERNELS" --no-open --port 0 --api-port 0 --preset fast >"$KERNELS_LOG" 2>&1 &
+# No sweep runs in a check. Off a Mac CodeNib refuses one by itself. On a Mac it
+# would take the GPU for a minute, so its `swift` is one that refuses.
+mkdir -p "$WORK/no-gpu"
+printf '#!/bin/sh\necho "this Mac has no Metal device" >&2\nexit 2\n' >"$WORK/no-gpu/swift"
+chmod +x "$WORK/no-gpu/swift"
+"${SERVE[@]/#PATH=/PATH=$WORK/no-gpu:}" "$KERNELS" --no-open --port 0 --api-port 0 --preset fast >"$KERNELS_LOG" 2>&1 &
 PIDS+=($!)
 disown
 for _ in $(seq 1 180); do
@@ -1712,12 +1744,12 @@ KERNELS_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$KERNEL
 KERNELS_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$KERNELS_LOG" | head -1 | cut -d= -f2)"
 [[ -n "$KERNELS_API" && -n "$KERNELS_KEY" ]] || { cat "$KERNELS_LOG"; echo "no API port or session key" >&2; exit 1; }
 python3 - "$KERNELS" > "$WORK/kernel-steps.json" <<'PY'
-import json, sys
+import json, os, sys
 repo = sys.argv[1]
 print(json.dumps([
     # Its first page says where each chip is held up, a click from the screen.
     {"name": "18-start", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start-row-tight", "timeout": 40000, "settle": 500,
-     "expect": "[...document.querySelectorAll('.start-row')].map((r) => r.textContent).join('|').match(/Apple M3 Max.*Compute 77%.*NVIDIA H100.*L2 88%/)"},
+     "expect": "[...document.querySelectorAll('.start-row')].map((r) => r.textContent).join('|').match(/Apple M3 Max.*Compute 77%.*NVIDIA H100.*L2 88%/) && " + os.environ["BELOW"]},
     {"name": "18a-path", "click": ".start-row >> nth=0", "wait": ".dp-path", "timeout": 20000, "settle": 800,
      # Both chips, the worktree's version beside the others, and the newest of
      # the first chip drawn large with its fullest part chosen.
@@ -1753,10 +1785,11 @@ print(json.dumps([
      "expect": "/plain copy: 0\\.\\d+ ns/.test(document.querySelector('.sw-tip').textContent)"},
     {"name": "18d4-other", "click": ".sw-version >> nth=0", "wait": ".sw-version.is-on >> text=baseline", "settle": 300,
      "expect": "/Where it started/.test(document.querySelector('.sw-version.is-on').textContent)"},
-    # Off a Mac the sweep says why it cannot run, and nothing is kept.
+    # A sweep that cannot run says why, and nothing is kept.
     {"name": "18d5-run", "click": "text=Sweep a kernel", "wait": ".sw-run select", "settle": 200,
      "expect": "[...document.querySelectorAll('.sw-run option')].map((o) => o.textContent).join() === 'kernels/blur-one-read.metal,kernels/blur.metal'"},
-    {"name": "18d6-refused", "click": "text=Run on this Mac", "wait": "[data-sonner-toast] >> text=on a Mac only", "timeout": 20000, "settle": 300, "allowErrors": True},
+    {"name": "18d6-refused", "click": "text=Run on this Mac", "wait": "[data-sonner-toast] >> text=/on a Mac only|this Mac has no Metal device/", "timeout": 20000, "settle": 300, "allowErrors": True,
+     "expect": "document.querySelectorAll('.sw-version').length === 2"},
     {"name": "18e-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
     {"name": "18e1-palette", "type": "data path", "wait": "[cmdk-item] >> text=Data path", "settle": 200},
     {"name": "18f-back", "press": "Enter", "wait": ".dp-path", "settle": 400},
@@ -1775,14 +1808,14 @@ import json, sys
 repo = sys.argv[1]
 print(json.dumps([
     {"name": "18f1-pipeline", "local": {"kind":"datapath", "repo": repo}, "reload": True, "wait": ".ade-lane",
-     "expect":"document.querySelector('.ade-summary').textContent.includes('0.83×') && document.querySelectorAll('.ade-tabs button').length === 4"},
+     "expect":"document.querySelector('.ade-summary').textContent.includes('0.83×') && document.querySelectorAll('.ade-rail [data-recorded=true]').length === 4"},
     {"name": "18f1a-runs", "click": ".ade-footer button:text-is('Runs')", "wait": ".ade-record"},
     {"name": "18f1b-earlier", "click": ".ade-record >> nth=1",
      "expect":"document.querySelector('.ade-footer').textContent.includes('07:23 UTC')"},
     {"name": "18f2-capped", "click": "[aria-label=Against] button >> nth=2", "expect":"document.querySelector('.ade-question').textContent.includes('Capped')"},
-    {"name": "18f3-pair", "click": ".ade-tabs button >> nth=1", "wait":"[aria-label=Kernel]"},
+    {"name": "18f3-pair", "click": ".ade-rail [data-recorded=true] >> nth=1", "wait":"[aria-label=Kernel]"},
     {"name": "18f4-second", "click": "[aria-label=Kernel] button >> nth=1", "expect":"document.querySelector('.ade-device').textContent.includes('transpose_scaled')"},
-    {"name": "18f5-overview", "click": ".ade-tabs button >> nth=0", "wait":"[aria-label=Against]"},
+    {"name": "18f5-overview", "click": ".ade-rail [data-recorded=true] >> nth=0", "wait":"[aria-label=Against]"},
     {"name": "18g-regression", "click": ".ade-footer button:text-is('Kernel pairs')", "wait": ".ka-matrix-row", "timeout": 20000,
      "expect": "document.querySelectorAll('.ka-matrix-row').length === 3 && document.querySelector('.ka-history strong').textContent === 'regression' && document.querySelectorAll('.ka-strip [data-verdict=slower]').length === 7"},
     {"name": "18h-padded", "click": ".ka-matrix-row >> nth=1 >> .ka-strip button >> nth=4",

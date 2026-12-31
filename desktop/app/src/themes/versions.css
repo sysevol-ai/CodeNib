@@ -365,14 +365,14 @@
 
 /* Both: how far its data goes, then the time it takes. */
 .diff.has-path.has-share .diff-row {
-  grid-template-columns: 52px 20px minmax(max-content, 1fr) calc(var(--step) * var(--stops, 3) + var(--dp-end) + 14px) 96px;
+  grid-template-columns: 52px 20px minmax(max-content, 1fr) calc(var(--step) * var(--stops, 3) + var(--mv-end) + 14px) 96px;
 }
 
 .has-path .lt {
   grid-column: 5;
 }
 
-.has-share .dp {
+.has-share .mv {
   right: 96px;
 }
 
@@ -380,20 +380,20 @@
 
 .diff.has-path {
   --step: clamp(calc(var(--word) * 8px + 8px), calc((100cqi - 560px) / 3), 72px);
-  --dp-end: 10px;
+  --mv-end: 10px;
 }
 
 /* Room for the line that had it first. */
 .diff.has-again {
-  --dp-end: calc(min(var(--again), 20) * 7px + 26px);
+  --mv-end: calc(min(var(--again), 20) * 7px + 26px);
 }
 
 .diff.has-path .diff-row {
-  grid-template-columns: 52px 20px minmax(max-content, 1fr) calc(var(--step) * var(--stops, 3) + var(--dp-end) + 14px);
+  grid-template-columns: 52px 20px minmax(max-content, 1fr) calc(var(--step) * var(--stops, 3) + var(--mv-end) + 14px);
   padding-right: 0;
 }
 
-.dp {
+.mv {
   position: sticky;
   right: 0;
   grid-column: 4;
@@ -402,24 +402,24 @@
 }
 
 /* Long code goes under it, not through it. */
-.dp {
+.mv {
   background: var(--code-bg);
 }
 
-.is-add > .dp {
+.is-add > .mv {
   background: var(--add-bg);
 }
 
-.is-del > .dp {
+.is-del > .mv {
   background: var(--del-bg);
 }
 
-.dp > * {
+.mv > * {
   position: absolute;
   left: 14px;
 }
 
-.dp-stop {
+.mv-stop {
   top: 0;
   bottom: 0;
   margin-left: calc(var(--to) * var(--step));
@@ -427,24 +427,24 @@
   background: var(--line);
 }
 
-.is-add .dp-stop,
-.is-del .dp-stop {
+.is-add .mv-stop,
+.is-del .mv-stop {
   background: color-mix(in srgb, var(--ink) 12%, transparent);
 }
 
-.dp-head {
+.mv-head {
   height: 24px;
   font-family: var(--font-sans);
   font-size: 13px;
   color: var(--muted-ink);
 }
 
-.dp-head .dp > span:not(.dp-again) {
+.mv-head .mv > span:not(.mv-again) {
   margin-left: calc(var(--to) * var(--step));
   translate: -100% 0;
 }
 
-.dp-move {
+.mv-move {
   top: 50%;
   width: calc(var(--sure) * var(--step));
   border-top: 2px solid currentColor;
@@ -453,23 +453,23 @@
 }
 
 /* What stays near, was not followed or is gone is not what to look at. */
-.dp-move.is-near,
-.dp-move.is-lost,
-.is-del .dp-move {
+.mv-move.is-near,
+.mv-move.is-lost,
+.is-del .mv-move {
   color: var(--muted-ink);
 }
 
 /* Two on one line: in above, out below. */
-.dp-move:has(+ .dp-move) {
+.mv-move:has(+ .mv-move) {
   top: calc(50% - 4px);
 }
 
-.dp-move + .dp-move {
+.mv-move + .mv-move {
   top: calc(50% + 4px);
 }
 
 /* The way it goes: a point at the end it comes to. */
-.dp-move::after {
+.mv-move::after {
   content: "";
   position: absolute;
   top: -5px;
@@ -479,21 +479,21 @@
 }
 
 /* Not followed: it may go anywhere, either way. */
-.dp-move.is-lost::after {
+.mv-move.is-lost::after {
   content: none;
 }
 
-.dp-move.is-in::after {
+.mv-move.is-in::after {
   left: -1px;
   clip-path: polygon(0 50%, 100% 0, 100% 100%);
 }
 
-.dp-move.is-out::after {
+.mv-move.is-out::after {
   right: 0;
   clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
 
-.dp-maybe {
+.mv-maybe {
   position: absolute;
   top: -2px;
   left: 100%;
@@ -501,11 +501,11 @@
   border-top: 2px dotted currentColor;
 }
 
-.dp-move.is-out:has(.dp-maybe)::after {
+.mv-move.is-out:has(.mv-maybe)::after {
   right: calc((var(--to) - var(--sure)) * var(--step) * -1);
 }
 
-.dp > .dp-again {
+.mv > .mv-again {
   left: calc(14px + var(--step) * var(--stops, 3) + 14px);
   right: 8px;
   margin: 0;
@@ -518,7 +518,7 @@
   font-size: 13px;
 }
 
-.dp > .dp-again.is-new {
+.mv > .mv-again.is-new {
   color: var(--warn);
 }
 

@@ -3,13 +3,16 @@
 """Pack captures into README images: ``capture-readme.mjs`` calls this.
 
 ``still SRC OUT WIDTH`` writes one PNG; ``loop FRAMES OUT WIDTH MS`` writes an
-endless animated WebP showing each frame for ``MS`` milliseconds. Both are
+endless animated WebP showing each frame for ``MS`` milliseconds; ``film FRAMES
+OUT WIDTH`` writes one showing each frame for as long as ``shown.json`` in
+FRAMES says it was on screen, losslessly, with repeated frames merged. All are
 scaled to ``WIDTH`` pixels and given rounded, transparent corners, so a dark
 capture sits on a light page.
 """
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -36,6 +39,29 @@ def main() -> None:
     mode, source, out, width, *rest = sys.argv[1:]
     if mode == "still":
         rounded(Path(source), int(width)).save(out, optimize=True)
+    elif mode == "film":
+        paths = sorted(Path(source).glob("[0-9]*.png"))
+        shown = json.loads((Path(source) / "shown.json").read_text(encoding="utf-8"))
+        frames: list[Image.Image] = []
+        durations: list[int] = []
+        # A frame taken as the page moved on has no entry in shown.json.
+        for path, ms in zip(paths, shown, strict=False):
+            frame = rounded(path, int(width))
+            if frames and frame.tobytes() == frames[-1].tobytes():
+                durations[-1] += ms
+                continue
+            frames.append(frame)
+            durations.append(ms)
+        # Text and flat colour: lossless is sharp and still small.
+        frames[0].save(
+            out,
+            save_all=True,
+            append_images=frames[1:],
+            duration=durations,
+            loop=0,
+            lossless=True,
+            method=6,
+        )
     else:
         paths = sorted(Path(source).glob("[0-9]*.png"))
         frames = [rounded(path, int(width)) for path in paths]
