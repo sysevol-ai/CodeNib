@@ -22,6 +22,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   to send to someone who was not there: where it stands, why, what fails, the
   change with each review comment under its line, and what was said. The file
   needs no account, runs no script and loads nothing.
+- *Pull request* on a change in the Mac app first shows the title and the
+  description, to read and correct. The branch is pushed once you confirm. For a
+  change that has its pull request already, it says which one the push updates.
 - Make a kernel faster in a thread (C, C++, CUDA or Metal). CodeNib measures why
   it is slow, on which lines, and how little it could take; what it still takes
   with a part of it left out, as an experiment of the agent's; then each version
@@ -193,6 +196,11 @@ All notable user-facing changes are recorded here. CodeNib follows
   a reply on a Wiki page, and in Accounts.
 - At a thread's foot, what you can click has a light ground: the mode, the model,
   the effort, where it runs, and the agent once it can be changed.
+- The agent writes the commit message of what it changed, and the
+  title and description of the change's pull request, after the project's own
+  commits and pull request template. They were the words of your request
+  before. A name you gave the thread is still the title. When the agent writes
+  nothing, the commit names the files that changed.
 - The Mac app says what an agent is doing while you wait: waiting for the
   model, thinking, reading a file, running a command, starting a subagent or
   writing, with the time and tokens spent, as Claude Code does in a terminal.
@@ -270,6 +278,10 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- *Ask CodeNib* in the Mac app can start and follow threads with Claude Code and
+  Codex: the app came without what its tools run on, so they never connected.
+- A Swift or Lua file no longer costs a repository its symbol graph (Map and
+  Impact). The graph has neither language, and failed for the others too.
 - Agents that Codex starts in a thread are no longer stopped when Codex answers
   before they are done. The thread waits for them, and Codex then takes up what
   they did. Tokens they used are counted too.

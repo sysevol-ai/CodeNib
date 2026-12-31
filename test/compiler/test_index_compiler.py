@@ -2793,6 +2793,22 @@ class TestRegisterDefaultBuilders:
         assert symbol_graph.allow_partial_index is False
         assert symbol_graph.source_coverage_fallback is False
 
+    @pytest.mark.parametrize(
+        "languages, graphed",
+        [
+            (["swift", "python", "lua", "rust"], ["python", "rust"]),
+            (["swift"], ["swift"]),  # its build fails and says why
+        ],
+    )
+    def test_the_graph_leaves_out_languages_that_have_none(self, languages, graphed):
+        registry = IndexBuilderRegistry()
+        register_default_builders(registry, languages=languages)
+
+        assert registry.get("bm25").languages == languages
+        symbol_graph = registry.get("symbol_graph")
+        assert symbol_graph.languages == graphed
+        assert symbol_graph.language == graphed[0]
+
     def test_source_selection_is_snapshotted_for_in_process_builders(self):
         registry = IndexBuilderRegistry()
         selection = RepositorySourceSelection(["generated/private"])

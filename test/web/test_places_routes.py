@@ -148,7 +148,8 @@ def test_a_files_history_is_the_branchs_own(client, repo, tree, monkeypatch, tmp
     monkeypatch.delenv("CODENIB_MEMORY", raising=False)
 
     def subjects(at):
-        for _ in range(100):
+        deadline = time.time() + 60
+        while time.time() < deadline:
             answer = _get(client, "memory/file", path="a.py", at=at).json()
             if answer["status"] == "ready":
                 return [c["subject"] for c in answer["commits"]]

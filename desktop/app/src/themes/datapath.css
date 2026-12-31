@@ -510,9 +510,24 @@ button.dp-cell:hover,
 
 /* ---------- over sizes: the sweep ---------- */
 .sw {
-  margin-top: 36px;
+  margin-top: 20px;
+}
+
+.dp-section {
+  margin-top: 44px;
   padding-top: 24px;
   border-top: 1px solid var(--line-soft);
+}
+
+.dp-section h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.dp-section p {
+  margin: 4px 0 0;
 }
 
 .sw-head {
@@ -682,27 +697,37 @@ button.dp-cell:hover,
   margin-top: 4px;
 }
 
+/* The versions of a kernel, one a row, each beside the one it came from. */
 .sw-versions {
-  margin: 14px 0 0;
-  padding: 0;
+  width: 100%;
+  margin: 18px 0 0;
   border-top: 1px solid var(--line-soft);
-  list-style: none;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.sw-versions th {
+  padding: 6px 24px 4px 10px;
+  color: var(--muted-ink);
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.sw-versions td {
+  padding: 6px 24px 6px 10px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.sw-versions .is-n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .sw-version {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 12px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 0;
-  border-bottom: 1px solid var(--line-soft);
-  background: none;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
   cursor: pointer;
 }
 
@@ -710,18 +735,31 @@ button.dp-cell:hover,
   background: var(--hover);
 }
 
-.sw-version-name {
+.sw-version:focus-visible {
+  outline: 1px solid var(--nib);
+  outline-offset: -1px;
+}
+
+.sw-versions .sw-version-name {
   color: var(--ink);
   font-size: 14px;
   font-weight: 500;
 }
 
-.sw-version.is-on .sw-version-name {
+.sw-versions .sw-version.is-on .sw-version-name {
   color: var(--nib);
 }
 
-.sw-version-says.is-same {
+.sw-versions td.is-same {
   color: var(--warn);
+}
+
+.sw-versions td.is-slower {
+  color: var(--danger);
+}
+
+.sw-versions tbody tr:last-child td {
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .sw-facts {
@@ -1161,4 +1199,211 @@ button.dp-cell:hover,
 .ka-model {
   display: block;
   margin: 0 0 8px;
+}
+
+/* The sweep's few numbers, read before its sentences. */
+.sw-readings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 44px;
+  margin: 18px 0 0;
+}
+
+.sw-readings dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 34px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-readings [data-warn] dd {
+  color: var(--warn);
+}
+
+.sw-unit {
+  margin-left: 4px;
+  color: var(--muted-ink);
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.sw-readings dt {
+  margin-top: 2px;
+  color: var(--muted-ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.sw-readings + .sw-says {
+  color: var(--ink-2);
+}
+
+/* What happened here lately, in one sentence above what waits. */
+.start-lately {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.start-lately-when {
+  margin-right: 10px;
+  color: var(--muted-ink);
+}
+
+/* A range of sizes picked on the chart, and what was measured in it. */
+.sw-chart[data-picks] svg {
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.sw-picked {
+  fill: var(--nib);
+  opacity: 0.12;
+}
+
+.sw-range {
+  margin-top: 14px;
+}
+
+.sw-range-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 6px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.sw-range-head strong {
+  font-weight: 600;
+}
+
+.sw-range-clear {
+  margin-left: auto;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.sw-range-clear:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.sw-table {
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-table th {
+  padding: 0 28px 2px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted-ink);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.sw-table td {
+  padding: 0 28px 0 0;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.sw-table td.is-own {
+  color: var(--ink);
+}
+
+/* A sweep under way: the sizes still to come are ticks on the axis, and each
+   point stands where it was measured. */
+.sw-ahead {
+  stroke: var(--line-strong);
+}
+
+.sw-came {
+  stroke-width: 1.5;
+}
+
+.sw-busy {
+  font-size: 13px;
+}
+
+/* The instrument: readings in a row above the plot, parted by hairlines, and
+   a plot read off both of its axes. */
+.sw-one > .sw-readings {
+  gap: 10px 0;
+  margin: 14px 0 4px;
+}
+
+.sw-one > .sw-readings > div {
+  padding: 0 32px;
+  border-left: 1px solid var(--line-soft);
+}
+
+.sw-one > .sw-readings > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.sw-tick,
+.sw-read-words {
+  font-family: var(--code-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-axis {
+  stroke: var(--line-strong);
+}
+
+.sw-mark {
+  fill: var(--nib);
+}
+
+.sw-read {
+  fill: var(--raised);
+  stroke: var(--line);
+}
+
+.sw-read-words {
+  fill: var(--ink);
+  font-size: 13px;
+}
+
+.sw-chart:focus-visible {
+  outline: 1px solid var(--nib);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.sw-chart:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Beside a sweep measured here, the path's numbers are what a file reports:
+   a size smaller, with who reported them said. */
+.dp-section ~ .dp-body .dp-part-used {
+  font-size: 22px;
+  line-height: 28px;
+}
+
+.dp-by {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

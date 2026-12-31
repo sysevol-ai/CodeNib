@@ -479,6 +479,15 @@ export function DataPathView({ repo }: { repo: string }) {
         </Add>
       </header>
       {problems}
+      {sweeps}
+      {sweeps && (
+        <header className="dp-section">
+          <h2>Through the chip</h2>
+          <p className="dp-quiet">
+            How full each part of the path was, as the files in <span className="mono">{told.folder}/</span> report it.
+          </p>
+        </header>
+      )}
       <div className="dp-body">
         <div className="dp-chips">
           {kernel.chips.map((c) => {
@@ -491,6 +500,7 @@ export function DataPathView({ repo }: { repo: string }) {
                     {shown.name}
                     {shown.speed ? ` · ${speedOf(shown.speed)}` : ""}
                   </span>
+                  {sweeps && shown.tool && <span className="dp-quiet dp-by">Reported by: {shown.tool}</span>}
                 </h2>
                 <Path chip={c} version={shown} chosen={c === chip ? part.id : ""} onChoose={(id) => setChosen({ chip: c.chip, version: shown.name, part: id })} />
                 <Versions chip={c} chosen={shown} part={c === chip ? part.id : ""} onChoose={(v, id) => setChosen({ chip: c.chip, version: v.name, part: id ?? v.tightest })} />
@@ -500,7 +510,6 @@ export function DataPathView({ repo }: { repo: string }) {
         </div>
         <About repo={repo} kernel={kernel.name} chip={chip} version={version} part={part} folder={told.folder} />
       </div>
-      {sweeps}
     </div>
   );
 }

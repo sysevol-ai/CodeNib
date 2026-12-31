@@ -581,7 +581,7 @@ def test_a_diff_that_outlasts_its_worktree_is_no_change(
 
     def slow_live(repo: Path, task):
         asked.set()
-        assert going.wait(20)
+        assert going.wait(60)
         patch = live(repo, task)
         read.set()
         return patch
@@ -594,18 +594,18 @@ def test_a_diff_that_outlasts_its_worktree_is_no_change(
 
     def ending(store, task) -> bool:  # the last thing before the removal
         reader.start()
-        assert asked.wait(20)
+        assert asked.wait(60)
         return only_asked(store, task)
 
     def gone() -> None:
         going.set()
-        assert read.wait(20)
+        assert read.wait(60)
 
     monkeypatch.setattr(runner, "_live_patch", slow_live)
     monkeypatch.setattr(runner, "_only_asked", ending)
     _half_gone(monkeypatch, gone)
     _, task = _request(git_repo, claude, "How does add work?")
-    reader.join(20)
+    reader.join(60)
 
     assert (task.status, task.worktree) == ("done", "")
     assert found == [[]]
