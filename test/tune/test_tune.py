@@ -80,6 +80,8 @@ def tune(project, monkeypatch):
     few = {"FIRST": 2, "ENOUGH": 4, "ALL": 4, "CLEAR_TURNS": 3}
     for name, turns in {**few, "MAY_LOSE": 0, "MAY_LOSE_AT_ALL": 0}.items():
         monkeypatch.setattr(judge, name, turns)
+    # A quarter of the real size stays worth timing when the machine is busy.
+    monkeypatch.setattr(loop, "WORTH_TIMING", 0.02)
     tasks = TaskStore(project)
     return loop.Tune(tasks, tasks.create(["01mavezrphh9abyn9ttjn7rd1b"], "change").id)
 
@@ -498,7 +500,7 @@ def test_one_found_wrong_as_it_is_kept_leads_no_more(project, tune, monkeypatch,
     trials = tune.trials
     second = trials["versions"][1]["on"]["cpu"]
     second.pop("at", None)
-    second["over"] = {**second["over"], "verdict": "faster"}
+    second["over"] = {"id": "1", "verdict": "faster"}
     tune._save({**trials, "best": "2"})
 
     wrong = judge.Verdict("wrong", note="y[3] is 1, not 2")
