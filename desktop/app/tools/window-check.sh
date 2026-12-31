@@ -1627,14 +1627,14 @@ fits = ("[...document.querySelectorAll('.tp-far .tp-impact-row')].every((r) => r
 # where it was read first, in the colour of what to look at. A line that was not
 # followed has a mark too, before the change and after it.
 beside = """((pres) => pres.length === 4 && pres.every((pre) => {
-  const words = [...pre.querySelectorAll('.dp-head .dp > span')].map((w) => w.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+  const words = [...pre.querySelectorAll('.mv-head .mv > span')].map((w) => w.getBoundingClientRect()).sort((a, b) => a.left - b.left);
   return words.length >= 2 && words.every((w, i) => !i || w.left >= words[i - 1].right + 4);
 }))([...document.querySelectorAll('.diff.has-path')])
- && [...document.querySelectorAll('.is-add .dp-again.is-new')].map((a) => a.textContent).join() === 'line 14'
- && [...document.querySelectorAll('.is-add .dp-move')].some((m) => m.title === 'Reads src[k] from device memory, also read on line 14')
- && [...document.querySelectorAll('.is-del .dp-move:not(.is-lost)')].length === 5
- && ['.is-del', '.is-add'].every((side) => document.querySelector(`${side} .dp-move.is-lost`)?.title === 'May go to memory: it was not followed')"""
-review = {"name": "18b-beside", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": beside}
+ && [...document.querySelectorAll('.is-add .mv-again.is-new')].map((a) => a.textContent).join() === 'line 14'
+ && [...document.querySelectorAll('.is-add .mv-move')].some((m) => m.title === 'Reads src[k] from device memory, also read on line 14')
+ && [...document.querySelectorAll('.is-del .mv-move:not(.is-lost)')].length === 5
+ && ['.is-del', '.is-add'].every((side) => document.querySelector(`${side} .mv-move.is-lost`)?.title === 'May go to memory: it was not followed')"""
+review = {"name": "18b-beside", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .mv-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": beside}
 large = [
     {"name": "18-kernel", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": ".start textarea", "timeout": 60000, "settle": 500},
     {"name": "18a-again", "click": ".start textarea", "type": "Write each result once", "press": "Enter", "wait": ".tp-far", "timeout": 60000, "settle": 500, "expect": f"{says} && {fits}"},
