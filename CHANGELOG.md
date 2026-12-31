@@ -273,6 +273,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- *Ask CodeNib* in the Mac app can start and follow threads with Claude Code and
+  Codex: the app came without what its tools run on, so they never connected.
 - A Swift or Lua file no longer costs a repository its symbol graph (Map and
   Impact). The graph has neither language, and failed for the others too.
 - Agents that Codex starts in a thread are no longer stopped when Codex answers
