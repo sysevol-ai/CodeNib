@@ -1,4 +1,4 @@
-import { AlertTriangle, FileText, FolderGit2, Github, ListChecks, Play, Plus } from "lucide-react";
+import { AlertTriangle, CircleDashed, FileText, FolderGit2, Github, ListChecks, Play, Plus } from "lucide-react";
 import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { message, type WriterId } from "@/lib/backend";
-import { beyondLimits, whatFailed } from "@/lib/failed";
+import { beyondLimits, notVerified, whatFailed } from "@/lib/failed";
 import { agentName, isChecking, planWaits, taskInput, threadRoot, type Annotation, type Card, type DocUpdate, type Need, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
@@ -252,6 +252,7 @@ export function Board({ rows, items, words, open }: {
               }
               const { row } = one;
               const wrong = key === "review" ? [beyondLimits(row.task), whatFailed(row.task)].filter((w) => !!w) : [];
+              const unsure = row.task.status === "needs_review" ? notVerified(row.task) : null;
               return (
                 <Item
                   key={`${row.repo}:${row.task.id}`}
@@ -273,6 +274,12 @@ export function Board({ rows, items, words, open }: {
                     )
                   }
                 >
+                  {unsure && (
+                    <span className="board-unsure" title={unsure}>
+                      <CircleDashed aria-hidden="true" />
+                      Not verified
+                    </span>
+                  )}
                   {wrong.map((w) => (
                     <span key={w.words} className="board-wrong" title={w.detail}>
                       <AlertTriangle aria-hidden="true" />

@@ -10,6 +10,14 @@ export function beyondLimits(task: Pick<Task, "limits">): { words: string; detai
   };
 }
 
+/** Why nothing says whether a change works: no test or command was run on it.
+ *  Null when one was, whichever way it ended. */
+export function notVerified(task: Pick<Task, "checks">): string | null {
+  const { status, command, summary } = task.checks ?? {};
+  if (status && status !== "none" && status !== "error") return null;
+  return summary ? [command, summary].filter(Boolean).join(": ") : "CodeNib found no tests to run";
+}
+
 /** What went wrong that the person should know before they review a change,
  *  in a few words; null when nothing is known to have. Two things can say so:
  *  the project's tests, run after the agent, and the last command the agent

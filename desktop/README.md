@@ -580,7 +580,8 @@ branch it runs, and a change still at work opens on its worktree.
 
 Drag a card to *In progress*, or press its play button, and its agent starts.
 The thread then moves by itself: to *Review* when it needs you, and to *Done*
-once you have settled it. While CodeNib runs its tests and checks its limits, the
+once you have settled it. A card can ask a question too: when its agent changes no
+file, the card shows a new answer to read, with nothing to merge. While CodeNib runs its tests and checks its limits, the
 card says *Checking*. A thread dragged to *Done* opens its review, where you
 merge it or open a pull request; nothing is merged by dragging.
 
@@ -601,6 +602,10 @@ CodeNib checks both when the agent is done. A change that breaks one goes back
 to the agent once; if it still does, the card and the review say which. The
 limits are checked after the work: they do not stop the agent from writing
 another file in its worktree.
+
+Both can stay empty. Any file may change then, and CodeNib runs the project's own
+tests: `pytest`, `go test`, `cargo test`, or the `test` script of `package.json`.
+A change with no tests to run says *Not verified* on its card and in its review.
 
 ## Repository docs and the Wiki
 

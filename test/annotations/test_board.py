@@ -33,7 +33,7 @@ def test_cards_keep_their_order_and_are_no_tasks(git_repo: Path) -> None:
     assert TaskStore(git_repo).list() == []
 
 
-def test_a_started_card_is_a_change_once(git_repo: Path) -> None:
+def test_a_started_card_is_a_thread_once(git_repo: Path) -> None:
     held = limits.clean(["calc.py"], "true")
     card = board.add(git_repo, "Fix add", model="opus", limits=held)
 
@@ -41,7 +41,9 @@ def test_a_started_card_is_a_change_once(git_repo: Path) -> None:
 
     assert (task.kind, task.status, task.model) == ("change", "queued", "opus")
     assert TaskStore(git_repo).get(task.id).limits == held
-    assert AnnotationStore(git_repo).get(task.inputs[0]).text == "Fix add"
+    asked = AnnotationStore(git_repo).get(task.inputs[0])
+    # Its agent finds out whether it is a question or a change.
+    assert (asked.kind, asked.text) == ("request", "Fix add")
     assert board.cards(git_repo) == []
     with pytest.raises(AnnotationError, match="that card is gone"):
         board.start(git_repo, card.id)

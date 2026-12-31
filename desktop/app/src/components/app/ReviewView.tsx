@@ -33,7 +33,7 @@ import { PullRequest } from "./PullRequest";
 import { StatusMark } from "./StatusMark";
 import { Impact } from "./Impact";
 import { useReach, useTaskEvents } from "./TaskPane";
-import { beyondLimits, whatFailed } from "@/lib/failed";
+import { beyondLimits, notVerified, whatFailed } from "@/lib/failed";
 import { DataPath, DataPathHead, Share, Versions } from "./Versions";
 
 export interface Hunk {
@@ -175,6 +175,7 @@ export function ReviewView({
   const { events } = useTaskEvents(repo, taskId);
   const failed = useMemo(() => (task ? whatFailed(task, events) : null), [task, events]);
   const beyond = task ? beyondLimits(task) : null;
+  const unsure = task?.status === "needs_review" ? notVerified(task) : null;
   const reach = useReach(repo, task?.kind === "change" && task.worktree && task.status === "needs_review" ? repoPath(d, `/tasks/${task.id}`) : null, 0);
   const asked = annotations.find((a) => task?.inputs.includes(a.id));
   const summary = annotations.find((a) => a.kind === "summary" && a.task === taskId);
@@ -478,6 +479,11 @@ export function ReviewView({
                 </span>
               </p>
             ),
+        )}
+        {unsure && (
+          <p className="review-sub">
+            Not verified: {unsure}.
+          </p>
         )}
         {designs.length > 0 && (
           <p className="review-sub review-builds">

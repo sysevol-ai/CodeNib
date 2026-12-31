@@ -16,10 +16,14 @@ All notable user-facing changes are recorded here. CodeNib follows
 - Plan work on a board in the Mac app. It takes the Inbox's place and keeps its
   list as a second tab. Write cards, drag one to *In progress* to start its agent,
   and see each thread move to *Review* and *Done*. Edits to your docs and GitHub
-  replies wait in *Review* too, each with a coloured label.
+  replies wait in *Review* too, each with a coloured label. A card whose agent
+  changes no file ends as an answer.
   A card can say which files the change may touch and which command has to pass;
   CodeNib checks both and marks a change that breaks them. See
   [The board](desktop/README.md#the-board).
+- CodeNib runs the `test` script of `package.json` after a change to a JavaScript
+  or TypeScript project, as it runs pytest, `go test` and `cargo test`. A change
+  that no test was run on says *Not verified* in its review.
 - Threads in the Mac app can run on Google's Antigravity (`agy`), beside Claude
   Code and Codex: pick it under a new thread, or hand a thread over to it. It
   uses your own sign-in, takes messages while it works, and can plan first or

@@ -1415,13 +1415,19 @@ mark.anchor.is-focus {
   white-space: nowrap;
 }
 
-.board-wrong {
+.board-wrong,
+.board-unsure {
   display: flex;
   gap: 6px;
+  color: var(--muted-ink);
+}
+
+.board-wrong {
   color: var(--warn);
 }
 
-.board-wrong svg {
+.board-wrong svg,
+.board-unsure svg {
   flex: none;
   width: 14px;
   height: 14px;

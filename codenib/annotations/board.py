@@ -123,13 +123,16 @@ def remove(repo: Path, card_id: str) -> None:
 
 
 def start(repo: Path, card_id: str) -> Task:
-    """Make the card a change of its own, queued for the caller to run."""
+    """Make the card a thread of its own, queued for the caller to run.
+
+    It is a request: its agent finds out whether files have to change. A card
+    that led to no change was a question, and ends with its answer."""
 
     store = AnnotationStore(repo)
     with repo_lock(repo):
         found = cards(repo)
         card = found.pop(_at(found, card_id))
-        asked = store.create(kind="change", text=card.text)
+        asked = store.create(kind="request", text=card.text)
         try:
             task = dispatch(
                 repo,
