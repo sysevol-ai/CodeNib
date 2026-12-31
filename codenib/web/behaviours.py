@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
 
+from ..annotations.agents import reader_for
 from ..annotations.model import AnnotationError, AnnotationStore
 from ..annotations.reach import _is_test
 from ..annotations.runner import review
@@ -333,7 +334,7 @@ async def tell_behaviours(repo_id: str, task_id: str, request: Request) -> dict:
                 _working[key] = task_id
                 threading.Thread(
                     target=_write,
-                    args=(repo, task_id, state, task.agent),
+                    args=(repo, task_id, state, reader_for(task.agent)),
                     name="codenib-behaviours",
                     daemon=True,
                 ).start()

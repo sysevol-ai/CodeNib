@@ -37,6 +37,7 @@ classifiers = [
 dependencies = [
     "fastapi>=0.100.0",
     "filelock>=3.0.0",
+    "markdown-it-py>=3.0.0",
     "pydantic>=2.0.0",
     "pyyaml>=6.0",
     "rank_bm25>=0.2.2",
@@ -211,6 +212,7 @@ exclude = ["eval*"]  # exclude packages matching these glob patterns
 "codenib.agent" = ["*.cjs"]
 "codenib.agent.skills" = ["*/config.yaml", "*/skill.md"]
 "codenib.eval" = ["pricing/*.json"]
+"codenib.tune" = ["device/*"]
 "codenib.scip_interface" = ["*.proto", "*.yml", "*.sh", "README.md"]
 
 [tool.pytest.ini_options]

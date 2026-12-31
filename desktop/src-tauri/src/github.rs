@@ -464,6 +464,22 @@ fn basic_auth(token: &str) -> String {
     out
 }
 
+/// The environment that signs one git command of this Mac in to GitHub. Only
+/// that process sees it; it is not saved anywhere.
+pub fn sign_in(token: &str) -> [(&'static str, String); 3] {
+    [
+        ("GIT_CONFIG_COUNT", "1".to_owned()),
+        (
+            "GIT_CONFIG_KEY_0",
+            "http.https://github.com/.extraheader".to_owned(),
+        ),
+        (
+            "GIT_CONFIG_VALUE_0",
+            format!("AUTHORIZATION: basic {}", basic_auth(token)),
+        ),
+    ]
+}
+
 /// Clone `slug` into `destination`, reporting git's progress lines.
 ///
 /// A folder that already holds this repository is reused as it is.
@@ -513,14 +529,7 @@ pub fn clone(
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     if let Some(token) = token {
-        // Only this process sees the header; it is not saved anywhere.
-        command
-            .env("GIT_CONFIG_COUNT", "1")
-            .env("GIT_CONFIG_KEY_0", "http.https://github.com/.extraheader")
-            .env(
-                "GIT_CONFIG_VALUE_0",
-                format!("AUTHORIZATION: basic {}", basic_auth(token)),
-            );
+        command.envs(sign_in(token));
     }
     let mut child = command
         .spawn()

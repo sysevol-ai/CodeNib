@@ -22,6 +22,7 @@ import {
   type TaskPlace,
   type ThreadDraft,
 } from "@/lib/model";
+import { projectsOnce } from "@/lib/machines";
 import { checkoutOf } from "@/lib/places";
 import { repoPath, useStore, type RepoData } from "@/lib/store";
 import { StepList, useTaskEvents } from "./TaskPane";
@@ -138,6 +139,7 @@ function DocRow({ repo, repoName, update }: { repo: string; repoName: string; up
 
 export function InboxView() {
   const { repos, projects, data, go, checkouts, call, reload, refreshDocs, taskAgent } = useStore();
+  const several = projectsOnce(projects, "").length;
   // A running repository whose tasks have not arrived yet: say nothing
   // rather than "nothing".
   const loading = repos.some((r) => r.status === "ready" && !r.no_git && !data[r.path]?.notes);
@@ -193,7 +195,9 @@ export function InboxView() {
     if (!path) return;
     try {
       await call(repo, "POST", path, { thread: thread.key, agent: taskAgent });
-      toast(`${agentName(taskAgent)} is reading “${thread.title.slice(0, 50)}”`);
+      // Antigravity's threads are read by Claude Code or Codex.
+      const who = taskAgent === "antigravity" ? "An agent" : agentName(taskAgent);
+      toast(`${who} is reading “${thread.title.slice(0, 50)}”`);
       await refreshDocs(repo);
     } catch (e) {
       toast.error(message(e));
@@ -334,7 +338,7 @@ export function InboxView() {
             ? ""
             : rows.length === 0
             ? "Ask about a paragraph or request a change on any page; your agent's answers and changes land here."
-            : `Tasks from ${projects.length === 1 ? "your project" : `your ${projects.length} projects`} on this Mac, newest first.`}
+            : `Tasks from ${several > 1 ? `your ${several} projects` : "your project"}${projects.some((r) => r.alias) ? "" : " on this Mac"}, newest first.`}
         </p>
 
         {(everyRow.length > 0 || find) && (

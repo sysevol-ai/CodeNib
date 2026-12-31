@@ -311,6 +311,47 @@ def _run_context(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_page(args: argparse.Namespace) -> int:
+    from .github_source import default_api_url
+    from .page import fetch_page, page_name, parse_target, render_page, web_root
+
+    try:
+        host, repo, number = parse_target(args.thread)
+        web = web_root(args.api_url or default_api_url(), host)
+    except ValueError as exc:
+        raise _error(str(exc)) from exc
+    if repo and args.repo and repo.lower() != args.repo.lower():
+        raise _error(f"the link is to {repo}, but --repo says {args.repo}")
+    if not repo:
+        repo = _repo_name(args, _checkout(args.checkout))
+
+    def progress(message: str) -> None:
+        print(f"  {message}", file=sys.stderr)
+
+    try:
+        page = fetch_page(_client(args), repo, number, web, on_progress=progress)
+    except (RuntimeError, OSError) as exc:
+        raise _error(f"could not read {repo}#{number}: {exc}") from exc
+    if page is None:
+        raise _error(f"{repo}#{number} was not found, or your token cannot read it")
+    # A lone surrogate in someone's post cannot be written as UTF-8.
+    data = render_page(page).encode("utf-8", "replace")
+    if args.output == "-":
+        sys.stdout.write(data.decode("utf-8"))
+    else:
+        target = Path(args.output or page_name(page)).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        print(f"Wrote {target} ({max(1, len(data) // 1024):,} KB)")
+    if page.private:
+        print(
+            f"{page.repo} is private, and the page holds its code and comments: "
+            "send it only to people who may read them.",
+            file=sys.stderr,
+        )
+    return 0
+
+
 def _run_events(args: argparse.Namespace) -> int:
     from .mailbox import Mailbox
     from .serve import short
@@ -807,6 +848,29 @@ def add_threads_parser(subparsers, formatter) -> None:
     _serving(context)
     context.add_argument("--output", default="THREAD_CONTEXT.md")
     context.set_defaults(handler=_run_context)
+
+    paging = commands.add_parser(
+        "page",
+        help="write a pull request or issue as one HTML file to send to someone",
+        formatter_class=formatter,
+    )
+    paging.add_argument(
+        "thread", help="its link, owner/name#number, or its number in this repository"
+    )
+    paging.add_argument(
+        "--output",
+        help="file to write, '-' for stdout (default: NAME-pr-NUMBER.html here)",
+    )
+    paging.add_argument("--repo", help="owner/name; default: the origin remote")
+    paging.add_argument(
+        "--checkout", help="local clone whose origin names the repository (default: .)"
+    )
+    paging.add_argument(
+        "--api-url",
+        help="GitHub REST API root, for GitHub Enterprise "
+        "(default: $GITHUB_API_URL, else https://api.github.com)",
+    )
+    paging.set_defaults(handler=_run_page)
 
     opened = commands.add_parser(
         "open",

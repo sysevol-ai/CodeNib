@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { aboutLines, anchorOf, closeAgent, pick, screenKey, screenLabel, talkTo, useAgent } from "@/lib/agent";
 import { message, type WriterId } from "@/lib/backend";
+import { isKernelCode } from "@/lib/dataPath";
 import { draftOf, hearsAtOnce, keepDraft, sendLater, sendNow, takeBack, useWaiting, workingHint } from "@/lib/followUp";
 import {
   agentName,
@@ -18,7 +19,7 @@ import {
 import { useContextPane } from "@/lib/panes";
 import { repoPath, useStore } from "@/lib/store";
 import { IconButton } from "./IconButton";
-import { useAnswer } from "./AskCard";
+import { refuse, useAnswer } from "./AskBox";
 import { AgentPick } from "./WhereBar";
 import { ModelPick, useNextSettings, useTaskSettings } from "./ModelPick";
 import { StatusMark } from "./StatusMark";
@@ -27,6 +28,8 @@ import { TalkPlace } from "./Pictures";
 import { SessionBar, useSession } from "./SessionBar";
 import { TaskSwitch, taskEnv } from "./TaskList";
 import { Checks, FirstWords, StepList, clickedFile, useFindFile, useReadAnswer, useTaskEvents } from "./TaskPane";
+import { FarReads, useDataPaths } from "./FarReads";
+import { Kernels, useKernels } from "./Kernels";
 import { Composer } from "./Composer";
 import { NoteThread, threadsOf, useAnnotate } from "./WikiView";
 
@@ -92,7 +95,7 @@ export function AgentPanel({ repo, wide = false }: {
   const along = screen && (screen.file || screen.page) && (picked || left !== here) ? screen : null;
 
   const talk = talks[repo] ?? null;
-  const { task, events, missing, running, reading, saying, doing } = useTaskEvents(repo, talk ?? undefined);
+  const { task, events, missing, running, asks, reading, saying, doing } = useTaskEvents(repo, talk ?? undefined);
   const session = useSession(repo, task, events.length);
   const talkAt = checkouts[repo]?.find((c) => c.task === talk)?.key;
   const talkPlace = useMemo(() => ({ repo, task: talk ?? undefined, worktree: task?.worktree, at: talkAt }), [repo, talk, task?.worktree, talkAt]);
@@ -219,14 +222,19 @@ export function AgentPanel({ repo, wide = false }: {
     if (waiting) void takeWaiting();
   };
 
+  const open = (file: string, line?: number) => {
+    const checkout = task?.worktree ? checkouts[repo]?.find((c) => c.task === task.id)?.key : undefined;
+    go({ kind: "files", repo, page: "", file, line, checkout: checkout && task?.diff?.files?.length ? checkout : undefined });
+  };
   // A path the agent names opens that file, at the lines it names.
   const openNamed = (e: React.MouseEvent) => {
-    const changed = task?.diff?.files ?? [];
     const named = clickedFile(e, findFile);
-    if (!named) return;
-    const checkout = task?.worktree ? checkouts[repo]?.find((c) => c.task === task.id)?.key : undefined;
-    go({ kind: "files", repo, page: "", ...named, checkout: checkout && changed.length ? checkout : undefined });
+    if (named) open(named.file, named.line);
   };
+  // What a change to kernel code is told of stays, to step through its lines.
+  const kernelBase = wide && !running && task?.status === "needs_review" && task.worktree && changedPaths(task).some(isKernelCode) ? base : null;
+  const kernels = useKernels(repo, kernelBase, events.filter((e) => e.kind === "edit").length);
+  const paths = useDataPaths(repo, kernelBase, task?.finished);
 
   const onPage = (e: React.MouseEvent) => {
     const blank = (e.target as HTMLElement).matches(".ag-log, .ag-steps, .tv-tail");
@@ -296,7 +304,8 @@ export function AgentPanel({ repo, wide = false }: {
         onSend={() => submit()}
         onSendNow={task?.kind === "change" ? () => submit(true) : undefined}
         onStop={task?.kind === "change" ? stop : undefined}
-        onEscape={running ? stop : undefined}
+        onEscape={running ? () => void (refuse(box.current) || stop()) : undefined}
+        asks={asks}
         waiting={waiting}
         onTakeBack={takeWaiting}
         chips={
@@ -322,7 +331,7 @@ export function AgentPanel({ repo, wide = false }: {
         foot={
           !task && (
             <>
-              <AgentPick />
+              <AgentPick repo={repo} />
               <IconButton label="Model, effort and mode" on={options} onClick={() => setOptions((x) => !x)}>
                 <SlidersHorizontal />
               </IconButton>
@@ -367,12 +376,15 @@ export function AgentPanel({ repo, wide = false }: {
             findFile={findFile}
             agent={task.agent}
             onAnswer={onAnswer}
+            onStop={task.kind === "change" ? stop : undefined}
             first={first?.text}
             lead={<FirstWords first={first} />}
             onPage={(page) => go({ kind: "page", repo, page })}
             tail={
               <>
                 {task.checks && !running && <Checks checks={task.checks} />}
+                {kernelBase && <Kernels reach={kernels} onOpen={open} />}
+                {kernelBase && <FarReads paths={paths} onOpen={open} />}
                 {last}
               </>
             }

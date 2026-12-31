@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { percent, speedOf, partOf, type Kernel } from "@/lib/dataPath";
+import { percent, speedOf, partOf, type Kernel } from "@/lib/measuredPath";
 import { ago, recentThreads } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { useDataPaths } from "./DataPathView";

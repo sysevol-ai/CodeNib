@@ -10,12 +10,15 @@
 
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::placing;
 use crate::workbench::{self, Exec, Host, Location};
 use crate::{
     accounts, announce, find_repo, free_port, search_path, session_key, RepoConfig, State, Status,
@@ -29,7 +32,7 @@ const REMOTE_START: Duration = Duration::from_secs(45 * 60);
 /// host whose `codenib --api-level` prints less, or nothing (CodeNib from
 /// before the flag), lacks endpoints the window calls: the Hosts list says so
 /// and offers to update it. Raise both together.
-pub const CODENIB_API: u32 = 5;
+pub const CODENIB_API: u32 = 8;
 
 /// A host the person added, as it is saved between launches.
 #[derive(Clone, Serialize, Deserialize)]
@@ -483,6 +486,19 @@ pub fn read_probe(
         problem: None,
         version: None,
     });
+    let agy = section(out, "agy");
+    let agy_ok = section(out, "agy-ok").is_some();
+    let (signed_in, detail) = agy
+        .map(|text| accounts::antigravity_detail(agy_ok, text))
+        .unwrap_or((false, None));
+    view.agents.push(HostAgent {
+        id: "antigravity",
+        installed: agy.is_some(),
+        signed_in,
+        detail,
+        problem: None,
+        version: None,
+    });
     view
 }
 
@@ -494,6 +510,7 @@ echo '#cn:herdr'; command -v herdr; \
 if command -v {p} >/dev/null 2>&1; then echo '#cn:codenib'; {p} --version 2>/dev/null; echo '#cn:codenib-api'; {p} --api-level 2>/dev/null; fi; \
 if command -v claude >/dev/null 2>&1; then echo '#cn:claude'; claude auth status --json 2>&1 </dev/null; echo '#cn:claude-version'; claude --version 2>/dev/null </dev/null; fi; \
 if command -v codex >/dev/null 2>&1; then echo '#cn:codex'; if codex login status 2>&1; then echo '#cn:codex-ok'; fi; fi; \
+if command -v agy >/dev/null 2>&1; then echo '#cn:agy'; if agy login --status 2>&1 </dev/null; then echo '#cn:agy-ok'; fi; fi; \
 echo '#cn:end'",
         p = program
     )
@@ -854,6 +871,8 @@ pub fn agent_on_host(alias: String, agent: String, action: String) -> Result<(),
         ("claude-code", "update") => "claude update",
         ("codex", "sign-in") => "codex login --device-auth || codex login",
         ("codex", "update") => "npm install -g @openai/codex@latest",
+        ("antigravity", "sign-in") => "agy login --no-browser",
+        ("antigravity", "update") => "agy update",
         _ => return Err(format!("nothing to do for {agent} {action}")),
     };
     accounts::run_in_terminal(&format!(
@@ -861,6 +880,263 @@ pub fn agent_on_host(alias: String, agent: String, action: String) -> Result<(),
         workbench::quote(&alias),
         workbench::quote(&format!("{}{line}", workbench::USER_PATH))
     ))
+}
+
+// ---- Putting a project on a machine -----------------------------------------------
+
+#[derive(Clone, Serialize)]
+struct PlaceProgress {
+    run: String,
+    #[serde(flatten)]
+    progress: placing::Progress,
+}
+
+/// How putting a project on a machine ended. With neither a project nor a
+/// refusal, the person stopped it.
+#[derive(Serialize)]
+pub struct PlacedView {
+    /// The project as it is open there now.
+    project: Option<crate::RepoView>,
+    /// Why the machine could not get it by itself: "access" or "network".
+    refused: Option<&'static str>,
+    /// This Mac has a copy that it can send instead.
+    copy: bool,
+}
+
+/// One time a project is put on a machine, for the window to stop by its name.
+pub struct Placing {
+    name: String,
+    target: String,
+    stop: Arc<AtomicBool>,
+}
+
+/// Keeps it in the list while it goes on.
+struct Run {
+    app: AppHandle,
+    stop: Arc<AtomicBool>,
+}
+
+impl Run {
+    /// Start one for `target`; the flag stops it.
+    fn start(
+        app: &AppHandle,
+        name: &str,
+        target: String,
+    ) -> Result<(Self, Arc<AtomicBool>), String> {
+        let state = app.state::<State>();
+        let mut runs = state
+            .placing
+            .lock()
+            .map_err(|_| "app state is unavailable")?;
+        // One that was stopped may still clear up there. It puts nothing in
+        // the folder any more, so it is not in the way.
+        let busy = |run: &Placing| run.target == target && !run.stop.load(Ordering::Relaxed);
+        if runs.iter().any(busy) {
+            return Err("It is on its way there already".to_owned());
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        runs.push(Placing {
+            name: name.to_owned(),
+            target,
+            stop: stop.clone(),
+        });
+        let run = Run {
+            app: app.clone(),
+            stop: stop.clone(),
+        };
+        Ok((run, stop))
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        if let Ok(mut runs) = self.app.state::<State>().placing.lock() {
+            runs.retain(|run| !Arc::ptr_eq(&run.stop, &self.stop));
+        }
+    }
+}
+
+/// The projects saved here that are this one, whichever checkout they are.
+fn same_project(app: &AppHandle, id: &str) -> Vec<RepoConfig> {
+    app.state::<State>()
+        .repos
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|repo| repo.id.as_deref() == Some(id))
+        .cloned()
+        .collect()
+}
+
+/// Put a project on a machine that does not have it, and open it there. The
+/// machine clones it into `folder` with its own access or, with `copy`, gets
+/// the copy that is on this Mac. A folder that holds the project already is
+/// used as it is. No `alias` means this Mac. `fresh` asks for a new, empty
+/// project in place of one that is somewhere.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn place_project(
+    app: AppHandle,
+    run: String,
+    alias: Option<String>,
+    folder: String,
+    repo: Option<String>,
+    slug: Option<String>,
+    copy: bool,
+    fresh: bool,
+) -> Result<PlacedView, String> {
+    let host = match alias {
+        Some(alias) if !workbench::valid_alias(&alias) => {
+            return Err(format!("{alias} is not a host name"))
+        }
+        Some(alias) => Host::Ssh(alias),
+        None => Host::Local,
+    };
+    let known = repo.map(|path| find_repo(&app, &path)).transpose()?;
+    let slug = slug
+        .map(|input| {
+            crate::github::parse_slug(&input)
+                .ok_or("Enter a GitHub repository as owner/repo or its github.com address")
+        })
+        .transpose()?;
+    let (id, from) = match (&known, slug) {
+        (Some(known), _) => {
+            let at = location(&known.path)?;
+            let id = match known.id.clone() {
+                Some(id) => id,
+                None => {
+                    let at = at.clone();
+                    blocking(move || Ok(workbench::identity(&exec(), &at))).await?
+                }
+            };
+            (id, Some(at))
+        }
+        (None, Some(slug)) => (format!("github.com/{}", slug.to_ascii_lowercase()), None),
+        // It is no other project: a folder that holds one is not taken for it.
+        (None, None) if fresh => (String::new(), None),
+        (None, None) => return Err("There is no project to put there".to_owned()),
+    };
+    if id.starts_with("path:") {
+        return Err(format!(
+            "It has no commit yet, so there is nothing to put on {}. Commit something first",
+            host.label()
+        ));
+    }
+    // Only a host can be sent a copy, and only the one this Mac has.
+    let here = (host != Host::Local)
+        .then(|| {
+            known
+                .clone()
+                .into_iter()
+                .chain(same_project(&app, &id))
+                .flat_map(|repo| std::iter::once(repo.path).chain(repo.clones))
+                .find(|key| std::path::Path::new(key).join(".git").exists())
+        })
+        .flatten();
+    let has_copy = here.is_some();
+    let (guard, stop) = Run::start(&app, &run, format!("{}:{}", host.label(), folder.trim()))?;
+    let token = (host == Host::Local && id.starts_with("github.com/"))
+        .then(|| app.state::<State>().github.token(&search_path()))
+        .flatten()
+        .map(|(token, _)| token);
+    let events = app.clone();
+    let (wanted, project) = (host.clone(), id.clone());
+    let placed = blocking(move || {
+        let exec = exec();
+        let folder = match placing::look(&exec, &wanted, &folder, &project)? {
+            placing::Spot::Taken(path) => return Ok(placing::Placed::There(path)),
+            placing::Spot::Free(folder) => folder,
+        };
+        let mut progress = |progress| {
+            let run = run.clone();
+            let _ = events.emit("codenib://placing", PlaceProgress { run, progress });
+        };
+        if project.is_empty() {
+            return placing::begin(&exec, &wanted, &folder, &stop, &mut progress);
+        }
+        let origin = from.and_then(|at| workbench::origin(&exec, &at));
+        let urls = placing::sources(&project, origin.as_deref());
+        if copy || urls.is_empty() {
+            let here = here.ok_or("This Mac has no copy of it to send")?;
+            return placing::copy(&exec, &here, &wanted, &folder, &stop, &mut progress);
+        }
+        let env = token.map(|t| crate::github::sign_in(&t).to_vec());
+        let env = env.unwrap_or_default();
+        placing::clone(&exec, &wanted, &urls, &folder, &env, &stop, &mut progress)
+    })
+    .await
+    .map_err(|error| match &host {
+        Host::Ssh(alias) => plain_ssh(alias, &error),
+        Host::Local => error,
+    })?;
+    drop(guard);
+    let ended = |project, refused| PlacedView {
+        project,
+        refused,
+        copy: has_copy,
+    };
+    let path = match placed {
+        placing::Placed::There(path) => path,
+        placing::Placed::NoAccess => return Ok(ended(None, Some("access"))),
+        placing::Placed::NoNetwork => return Ok(ended(None, Some("network"))),
+        placing::Placed::Stopped => return Ok(ended(None, None)),
+    };
+    // By the name it is saved under, where it is open or known already.
+    let made = workbench::key(&host, &path);
+    let key = same_project(&app, &id)
+        .into_iter()
+        .flat_map(|repo| std::iter::once(repo.path).chain(repo.clones))
+        .find(|key| workbench::same_checkout(key, &made))
+        .unwrap_or(made);
+    remember_host(&app, &host);
+    let main = known.or_else(|| same_project(&app, &id).into_iter().next());
+    let project = match main {
+        Some(main) => {
+            remember_clone(&app, &main.path, &key);
+            let _ = app.emit("codenib://checkouts", &main.path);
+            crate::open_clone(app, main.path, key).await?
+        }
+        None => crate::add_repository(app, key, None).await?.project,
+    };
+    Ok(ended(Some(project), None))
+}
+
+/// Stop putting a project on a machine. What was made there is removed.
+#[tauri::command]
+pub fn stop_placing(app: AppHandle, run: String) {
+    if let Ok(runs) = app.state::<State>().placing.lock() {
+        for one in runs.iter().filter(|one| one.name == run) {
+            one.stop.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// A host that has a project of the person's is one they use.
+fn remember_host(app: &AppHandle, host: &Host) {
+    let Some(alias) = host.alias() else { return };
+    let state = app.state::<State>();
+    let mut hosts = state.hosts.lock().unwrap_or_else(|e| e.into_inner());
+    if hosts.iter().any(|h| h.alias == alias) {
+        return;
+    }
+    hosts.push(HostConfig {
+        alias: alias.to_owned(),
+        codenib: None,
+    });
+    save_hosts(app, &hosts);
+}
+
+fn remember_clone(app: &AppHandle, project: &str, key: &str) {
+    let state = app.state::<State>();
+    let mut repos = state.repos.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(saved) = repos.iter_mut().find(|repo| repo.path == project) else {
+        return;
+    };
+    if workbench::same_checkout(&saved.path, key) || saved.clones.iter().any(|clone| clone == key) {
+        return;
+    }
+    saved.clones.push(key.to_owned());
+    crate::save_repos(app, &repos);
 }
 
 // ---- A Wiki whose source is on a host --------------------------------------------
@@ -1250,7 +1526,7 @@ mod tests {
 
     #[test]
     fn reads_what_a_host_has() {
-        let out = "#cn:hello\n#cn:git\n/usr/bin/git\n#cn:herdr\n/home/me/.local/bin/herdr\n#cn:codenib\ncodenib 0.2.7\n#cn:claude\n{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"subscriptionType\": \"max\"}\n#cn:codex\nNot logged in\n#cn:end\n";
+        let out = "#cn:hello\n#cn:git\n/usr/bin/git\n#cn:herdr\n/home/me/.local/bin/herdr\n#cn:codenib\ncodenib 0.2.7\n#cn:claude\n{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"subscriptionType\": \"max\"}\n#cn:codex\nNot logged in\n#cn:agy\nSigned in as me@example.com (Google OAuth).\n#cn:agy-ok\n#cn:end\n";
         let view = read_probe("box", None, true, out, "");
         assert!(view.reachable && view.git && view.probed && view.herdr);
         assert_eq!(view.version.as_deref(), Some("codenib 0.2.7"));
@@ -1259,6 +1535,9 @@ mod tests {
         assert_eq!(view.agents[1].id, "codex");
         assert!(view.agents[1].installed);
         assert!(!view.agents[1].signed_in);
+        assert_eq!(view.agents[2].id, "antigravity");
+        assert!(view.agents[2].installed && view.agents[2].signed_in);
+        assert_eq!(view.agents[2].detail.as_deref(), Some("Google OAuth"));
     }
 
     #[test]

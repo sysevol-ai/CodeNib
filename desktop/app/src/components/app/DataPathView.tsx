@@ -4,7 +4,7 @@ import { ArrowRight, CornerDownRight, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { message } from "@/lib/backend";
-import { askAbout, fasterOf, partOf, percent, speedOf, type Chip, type DataPaths, type Kernel, type Part, type Place, type Version } from "@/lib/dataPath";
+import { askAbout, fasterOf, partOf, percent, speedOf, type Chip, type DataPaths, type Kernel, type Part, type Place, type Version } from "@/lib/measuredPath";
 import { cachedText, rawPath, readText } from "@/lib/fileCache";
 import { highlightLines, languageFor } from "@/lib/highlight";
 import { draftThread } from "@/lib/newThreads";

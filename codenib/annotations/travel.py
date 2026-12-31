@@ -30,6 +30,7 @@ import os
 import re
 import subprocess
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -261,7 +262,9 @@ def arrive(
     _unpack(repo, parcel)
     asked = "\n\n".join(str(t) for t in parcel.get("asked") or []) or title
     note = store.create(kind="change", text=asked, on={})
-    task = tasks.create(
+    # Saved once its files are here: a queued task that nothing runs would be
+    # taken for one that a restart cut off, and its agent started.
+    task = tasks.draft(
         [note.id],
         "change",
         agent=agent or str(parcel.get("agent") or "claude-code"),
@@ -287,7 +290,7 @@ def arrive(
         runner._remove_worktree(repo, worktree)
         runner._drop_branch(repo, task.id, False)
         store.update(note.id, status="failed")
-        tasks.update(task.id, status="failed", error=str(exc), finished=utc_now())
+        tasks.save(replace(task, status="failed", error=str(exc), finished=utc_now()))
         raise
     log = EventLog(run_dir / EVENTS_FILE)
     for event in parcel.get("said") or []:
@@ -301,18 +304,24 @@ def arrive(
     said = "\n\n".join(t for t in (f"**The person:** {asked}", said) if t)
     (run_dir / BROUGHT).write_text(said, encoding="utf-8")
     store.update(note.id, status="needs_review")
-    return tasks.update(
-        task.id,
-        status="needs_review",
-        started=utc_now(),
-        finished=utc_now(),
-        worktree=str(worktree),
-        branch=runner.branch_name(task.id),
-        base=base,
-        diff=diff,
-        approved=True,
-        parent=parent,
-        away={"machine": machine, "id": str(parcel.get("id") or ""), "title": title},
+    return tasks.save(
+        replace(
+            task,
+            status="needs_review",
+            started=utc_now(),
+            finished=utc_now(),
+            worktree=str(worktree),
+            branch=runner.branch_name(task.id),
+            base=base,
+            diff=diff,
+            approved=True,
+            parent=parent,
+            away={
+                "machine": machine,
+                "id": str(parcel.get("id") or ""),
+                "title": title,
+            },
+        )
     )
 
 

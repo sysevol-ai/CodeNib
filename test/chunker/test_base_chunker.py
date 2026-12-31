@@ -6,6 +6,9 @@
 
 """Tests for shared code chunker behavior."""
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from typing import List, Optional, Tuple
 
@@ -193,6 +196,41 @@ def test_tree_walkers_handle_deeper_trees_than_python_recursion_limit():
 
     assert chunker._find_first_child(root, ("target",)) is target
     assert chunker._find_nodes_by_type(root, "target") == [target, later_target]
+
+
+def test_two_threads_can_read_with_one_chunker(monkeypatch):
+    """A tree-sitter parser refuses a second text while it is at one."""
+
+    busy = threading.Lock()
+
+    def parse(_code):
+        if not busy.acquire(blocking=False):
+            raise RuntimeError("the parser is already in use")
+        time.sleep(0.02)
+        busy.release()
+        return SimpleNamespace(root_node=object())
+
+    monkeypatch.setattr(
+        "codenib.code_chunking.base.get_language", lambda _lang: object()
+    )
+    monkeypatch.setattr(
+        BaseCodeChunker,
+        "_create_parser",
+        staticmethod(lambda _language: SimpleNamespace(parse=parse)),
+    )
+    chunker = StubCodeChunker("cpp", chunk_depth=0)
+
+    def read(name):
+        return chunker.chunk_source("int a;\n", file_path=name, relative_path=name)
+
+    with ThreadPoolExecutor(4) as pool:
+        found = list(pool.map(read, ["a.metal", "b.metal", "c.metal", "d.metal"]))
+    assert [chunks[0].node_id for chunks in found] == [
+        "a.metal",
+        "b.metal",
+        "c.metal",
+        "d.metal",
+    ]
 
 
 @pytest.mark.parametrize(

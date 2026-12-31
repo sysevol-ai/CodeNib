@@ -1,8 +1,9 @@
 import { ArrowUp, Square, X } from "lucide-react";
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { WriterId } from "@/lib/backend";
 import type { Waiting } from "@/lib/followUp";
 import { cn } from "@/lib/utils";
+import { askIn } from "./AskBox";
 import { useComposerMenu } from "./ComposerMenu";
 import type { Settings } from "./ModelPick";
 import { PATH_TYPE } from "./RepoFiles";
@@ -28,6 +29,7 @@ export function Composer({
   sendLabel = "Send",
   running,
   hears,
+  asks = false,
   onSend,
   onSendNow,
   onFork,
@@ -58,6 +60,9 @@ export function Composer({
   running: boolean;
   /** What is sent now reaches the working agent at its next step. */
   hears?: boolean;
+  /** The agent waits for a yes or a no. Its request then stands in this box's
+   *  place, unless something is being written here. */
+  asks?: boolean;
   onSend: () => void;
   /** Stops the agent to hear what is in the box, or what already waits. */
   onSendNow?: () => void;
@@ -91,12 +96,24 @@ export function Composer({
   // What is sent is what the box holds then, with the pictures that came.
   const latest = useRef({ text, canSend, onSend, onFork });
   latest.current = { text, canSend, onSend, onFork };
+  const [writing, setWriting] = useState(false);
+  const asked = useRef(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    const at = document.activeElement;
+    if (asks) setWriting(!!latest.current.text.trim() && at === el);
+    // Back in its place, it takes the keys again if they are free.
+    else if (asked.current && (!at || at === document.body) && !window.getSelection()?.toString()) el?.focus({ preventScroll: true });
+    asked.current = asks;
+  }, [asks, box]);
   const send = (fork = false) =>
     pics.whenHere(() => {
       const now = latest.current;
       if (!now.text.trim() || !now.canSend) return;
       if (fork && now.onFork) now.onFork();
       else now.onSend();
+      setWriting(false);
+      askIn(box.current)?.focus({ preventScroll: true });
     });
   const dropPath = (path: string) => {
     const el = box.current;
@@ -113,6 +130,8 @@ export function Composer({
   return (
     <form
       className={cn("ag-box", className)}
+      data-away={asks && !writing ? "yes" : undefined}
+      onFocus={() => asks && setWriting(true)}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes(PATH_TYPE)) return pics.onDragOver(e);
         e.preventDefault();
@@ -164,6 +183,7 @@ export function Composer({
         placeholder={placeholder}
         onChange={(e) => {
           setWords(e.target.value);
+          if (asks) setWriting(true);
           menu.track(e);
         }}
         onSelect={menu.track}

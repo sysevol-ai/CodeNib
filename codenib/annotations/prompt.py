@@ -115,6 +115,8 @@ part before your first edit and mark each in progress and done as you go.
 - End with the answer, or with what you changed and how you checked it, in \
 Markdown and no longer than it needs to be. Say plainly what you could not do \
 or check. Name code as path:line.
+- Write to them in the language they wrote in, also when these instructions are \
+in another.
 
 Standing notes come from the people who maintain this code: follow them, and \
 if the request conflicts with one, say so."""

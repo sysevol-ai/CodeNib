@@ -1,4 +1,5 @@
-import { addedName, wordsOnly } from "./pictures";
+import { addedName, wordsOnly } from "./pictureText.ts";
+import type { Trials } from "./trials";
 // What CodeNib's local service returns, as far as the window reads it.
 
 export interface PageRef {
@@ -75,6 +76,9 @@ export interface RepoInfo {
   base_commit?: string;
   description?: string;
   file_count?: number;
+  /** What its code was written in when it was opened; none, and it holds
+   *  documents only. */
+  languages?: string[];
   capabilities?: { symbol_navigation?: boolean };
 }
 
@@ -166,7 +170,9 @@ export interface Subagent {
 
 export interface Task {
   id: string;
-  /** The agent that ran it: "claude-code" or "codex". */
+  /** The name the person gave it; "" or absent to go by its first input. */
+  title?: string;
+  /** The agent that ran it: "claude-code", "codex" or "antigravity". */
   agent?: string;
   /** A short name its agent gave it, when its first words are too long for a
    *  list or the same as another thread's. */
@@ -230,6 +236,8 @@ export interface Task {
     output?: string;
     seconds?: number;
   };
+  /** The versions it tried of code that has to be fast, each measured. */
+  trials?: Trials | Record<string, never>;
   /** The permissions its agent waits for. */
   asking?: string[];
   /** Ids of the messages its agent heard while it worked. */
@@ -312,9 +320,9 @@ export interface TaskEvent {
   pages?: { id: string; title: string }[];
 }
 
-const AGENT_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
+const AGENT_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity" };
 
-/** "Claude Code" or "Codex" for an agent id. */
+/** An agent's name, such as "Claude Code", for its id. */
 export function agentName(id: string | undefined | null): string {
   return AGENT_NAMES[id ?? ""] ?? "Claude Code";
 }
@@ -561,8 +569,13 @@ export function taskNeed(task: Task, annotations: Annotation[]): Need {
   return "done";
 }
 
-/** The words a task is about: its first input's text. */
+/** A task's name: the one the person gave it, else its own words. */
 export function taskTitle(task: Task, annotations: Annotation[]): string {
+  return task.title || taskWords(task, annotations);
+}
+
+/** The words a task is about: its first input's text. */
+export function taskWords(task: Task, annotations: Annotation[]): string {
   const first = taskInput(task, annotations);
   // One from another machine is named by what it is for here.
   const asked = task.away?.words || (first?.text ?? (task.kind === "change" ? "A change" : "A question"));
@@ -586,6 +599,8 @@ export interface RecentThread {
   at: string;
   /** The thread it was forked from: listed under it, as a subthread. */
   parent?: string;
+  /** The one on another machine it was continued from. */
+  from?: { machine: string; id: string };
 }
 
 const NEED_ORDER: Record<Need, number> = { working: 0, needs: 1, failed: 2, done: 3 };
@@ -603,11 +618,19 @@ export function recentThreads(notes: Pick<NotesState, "tasks" | "annotations">):
         need: taskNeed(t, notes.annotations),
         at: t.started || t.created,
         ...(t.parent ? { parent: t.parent } : {}),
+        ...(t.away?.machine && t.away.id ? { from: { machine: t.away.machine, id: t.away.id } } : {}),
       },
       created: t.created,
     }))
     .sort((a, b) => NEED_ORDER[a.thread.need] - NEED_ORDER[b.thread.need] || b.created.localeCompare(a.created))
     .map((x) => x.thread);
+}
+
+/** One list of several, each in the order above: a thread takes its place by
+ *  what it needs, then by when it was made, which its id says. */
+export function mergeThreads<T extends RecentThread>(lists: T[][], made: (t: T) => string): T[] {
+  if (lists.length < 2) return lists[0] ?? [];
+  return lists.flat().sort((a, b) => NEED_ORDER[a.need] - NEED_ORDER[b.need] || made(b).localeCompare(made(a)));
 }
 
 /** Where a thread stood in the list when it was opened: how it stood then, and
@@ -626,7 +649,7 @@ export function placeOf(threads: RecentThread[], id: string): HeldPlace | null {
 /** The same list, with the thread opened kept where it stood: reading an
  *  answer settles it, and must not move its row from under the pointer. One
  *  that starts working still goes to the top, as any does. */
-export function holdPlace(threads: RecentThread[], held: HeldPlace | null): RecentThread[] {
+export function holdPlace<T extends RecentThread>(threads: T[], held: HeldPlace | null): T[] {
   const thread = threads.find((t) => t.id === held?.id);
   if (!held || !thread || NEED_ORDER[thread.need] <= NEED_ORDER[held.need]) return threads;
   const rest = threads.filter((t) => t !== thread);

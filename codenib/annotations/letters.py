@@ -49,7 +49,11 @@ HELD = "waits for you"
 #: Threads named to an agent, its own family first.
 MAX_NAMED = 10
 OPEN = ("queued", "running", "needs_review")
-_AGENTS = {"claude-code": "Claude Code", "codex": "Codex"}
+_AGENTS = {
+    "claude-code": "Claude Code",
+    "codex": "Codex",
+    "antigravity": "Antigravity",
+}
 
 #: Carries on a resting thread with what waits for it; set by the service.
 #: Without one, a message waits for the thread's next turn.
@@ -114,7 +118,7 @@ def short(task_id: str) -> str:
 def called(repo: Path, task: Task) -> str:
     from .runner import _title
 
-    title = _title(repo, task, None)
+    title = task.title or _title(repo, task, None)
     return f"“{title}” ({_AGENTS.get(task.agent, task.agent)})"
 
 

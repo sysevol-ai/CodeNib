@@ -14,6 +14,7 @@ import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/a
 import { CrewView } from "@/components/app/CrewView";
 import { TaskLine, TaskTools, TaskView } from "@/components/app/TaskPane";
 import { WaitingMessages } from "@/lib/followUp";
+import { WaitingThreads } from "@/lib/sending";
 import { taskTitle } from "@/lib/model";
 import { CommandPalette } from "@/components/app/CommandPalette";
 import { OutlinePalette } from "@/components/app/OutlinePalette";
@@ -39,7 +40,7 @@ import { useSidebarWidth, useWindowWidth } from "@/hooks/use-sidebar-width";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { closeAgent, showAgent, toggleAgent, useAgent } from "@/lib/agent";
-import { contextFits, sidebarAsked, toggleContext, toggleFocus, toggleSidebar, useChangesOpen, useContextPane, useSidebarShown } from "@/lib/panes";
+import { contextFits, sidebarAsked, toggleContext, toggleSidebar, useChangesOpen, useContextPane, useSidebarShown } from "@/lib/panes";
 import { toggleTypewriter } from "@/lib/look";
 import { FindBar } from "@/components/app/FindBar";
 import { warmPages } from "@/lib/pageCache";
@@ -393,18 +394,17 @@ function Shell() {
       if (!(e.metaKey || e.ctrlKey)) return;
       keyAt.current = Date.now();
       const key = e.key.toLowerCase();
-      // ⌘\ the sidebar, ⌥⌘\ the task pane, ⇧⌘\ both (focus mode). By the
-      // key's place, since ⌥ and ⇧ change the character it types. ⌥⌘B, an
+      // ⌘\ the sidebar, ⌥⌘\ the task pane. By the key's place,
+      // since ⌥ changes the character it types. ⌥⌘B, an
       // editor's own key for its second side bar, the docs and files.
       if (e.code === "KeyB" && e.altKey) {
         e.preventDefault();
         toggleContext();
         return;
       }
-      if (e.code === "Backslash") {
+      if (e.code === "Backslash" && !e.shiftKey) {
         e.preventDefault();
-        if (e.shiftKey) toggleFocus();
-        else if (e.altKey) toggleTaskPane();
+        if (e.altKey) toggleTaskPane();
         else toggleSidebar();
         return;
       }
@@ -501,13 +501,12 @@ function Shell() {
       else if (id === "go-forward") goForward();
       else if (id === "toggle-sidebar") toggleSidebar();
       else if (id === "toggle-task-pane") toggleTaskPane();
-      else if (id === "focus-mode") toggleFocus();
       else if (id === "zoom-in" || id === "zoom-out" || id === "zoom-reset") {
         const level = stepZoom(id === "zoom-reset" ? 0 : id === "zoom-out" ? -1 : 1);
         toast(`Text size ${Math.round(level * 100)}%`, { id: "zoom", duration: 1200 });
       } else if (id === "typewriter") toggleTypewriter();
       else if (id.startsWith("find")) window.dispatchEvent(new CustomEvent("codenib:find", { detail: id }));
-      else if (id === "pin-task" || id === "archive-task" || id === "tag-task")
+      else if (id === "pin-task" || id === "archive-task" || id === "tag-task" || id === "rename-task")
         window.dispatchEvent(new CustomEvent("codenib:task-action", { detail: id }));
       else if (id === "next-task" || id === "previous-task")
         // The same step as ⌥⌘↓ and ⌥⌘↑, which knows the task in view.
@@ -675,6 +674,7 @@ export default function App() {
           <CommandPalette />
           <OutlinePalette />
           <WaitingMessages />
+          <WaitingThreads />
           <ForkDialog />
           <ShortcutsDialog />
           <OpenProjectDialog />

@@ -1,7 +1,7 @@
-import { ChevronDown, Globe, History, Maximize2, MessageSquare, Minimize2, PanelLeft, PanelRight, X } from "lucide-react";
+import { ChevronDown, Globe, History, MessageSquare, PanelLeft, PanelRight, X } from "lucide-react";
 import type { Ref } from "react";
 import { showAgent, useAgent } from "@/lib/agent";
-import { toggleContext, toggleFocus, toggleSidebar, useContextShown, useSidebarShown } from "@/lib/panes";
+import { toggleContext, toggleSidebar, useContextShown, useSidebarShown } from "@/lib/panes";
 import { changedPaths } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { toChanges } from "@/lib/taskFiles";
@@ -78,7 +78,6 @@ export function Toolbar({
 }) {
   const { view, go, goBack, data, repos } = useStore();
   const { open, talks } = useAgent();
-  const sidebar = useSidebarShown();
   // A task's own screen, and the one that starts a task, are the conversation.
   const agent = "repo" in view && view.kind !== "task" && view.kind !== "start" && view.kind !== "replay" && view.kind !== "datapath";
   // What is shown was opened beside this task: closing it goes back to it.
@@ -98,7 +97,6 @@ export function Toolbar({
   const webFrom = its ? checkoutOf(repo, its) : undefined;
   // Its page is a tool of the title bar only once one is open; ⌘K opens it.
   const web = useWebAddress(placeOf(repo, webFrom));
-  const focused = !sidebar && (!agent || !open) && !(hasContext && context);
   return (
     <header className="toolbar" data-tauri-drag-region="deep">
       {/* With the task beside this, its head comes first and holds both. */}
@@ -156,15 +154,6 @@ export function Toolbar({
             <History />
           </IconButton>
         )}
-        <IconButton
-          label={focused ? "Leave focus mode" : "Focus mode: hide the panes"}
-          keys={"⇧⌘\\"}
-          className="pane-toggle is-focus"
-          on={focused}
-          onClick={toggleFocus}
-        >
-          {focused ? <Minimize2 /> : <Maximize2 />}
-        </IconButton>
         {web && view.kind === "task" && (
           <IconButton
             label="The project's web page"

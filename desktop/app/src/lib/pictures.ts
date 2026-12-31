@@ -1,26 +1,19 @@
+import { isPicture, joinPictures, splitPictures } from "./pictureText.ts";
 import { repoPath, type RepoData } from "./store";
 
+export * from "./pictureText.ts";
+
 type Call = <T>(repo: string, method: string, path: string, body?: unknown) => Promise<T>;
-
-/** A picture or another file as a message names it: the words alone are what
- *  the person typed, and what they added stands under them. */
-const MARK =
-  /\n*!?\[[^\]\n]*\]\((\/[^()\n]*\/(?:pictures\/[0-9a-f]{16}\.(?:png|jpg|gif|webp)|files\/[0-9a-f]{16}\/[^()\n/]+))\)/g;
-
-export const isPicture = (path: string) => /\/pictures\/[0-9a-f]{16}\.\w+$/.test(path);
-
-export function splitPictures(text: string): { words: string; paths: string[] } {
-  const paths = [...text.matchAll(MARK)].map((m) => m[1]);
-  return { words: paths.length ? text.replace(MARK, "") : text, paths };
-}
-
-export const joinPictures = (words: string, paths: string[]): string =>
-  words + paths.map((p) => (isPicture(p) ? `\n\n![picture](${p})` : `\n\n[${p.split("/").pop()}](${p})`)).join("");
 
 /** A message for another machine: what is with it is kept there too, and it
  *  names it where it is there. */
 export async function sendAlong(call: Call, data: Record<string, RepoData | undefined>, from: string, to: string, text: string): Promise<string> {
   const { words, paths } = splitPictures(text);
+  return joinPictures(words, await keepAlong(call, data, from, to, paths));
+}
+
+/** Have another project's service keep files that one keeps: their paths there. */
+export async function keepAlong(call: Call, data: Record<string, RepoData | undefined>, from: string, to: string, paths: string[]): Promise<string[]> {
   const kept: string[] = [];
   for (const p of paths) {
     const picture = isPicture(p);
@@ -33,16 +26,7 @@ export async function sendAlong(call: Call, data: Record<string, RepoData | unde
     const body = picture ? { data: found.data } : { name, data: found.data };
     kept.push((await call<{ path: string }>(to, "POST", there, body)).path);
   }
-  return joinPictures(words, kept);
-}
-
-/** The words of a message, for a title or a line. */
-export const wordsOnly = (text: string): string => splitPictures(text).words.trim();
-
-/** What a message without words is called: the file it brings. */
-export function addedName(text: string): string {
-  const [first] = splitPictures(text).paths;
-  return first && !isPicture(first) ? (first.split("/").pop() ?? "A file") : "A picture";
+  return kept;
 }
 
 /** The longest side the model looks at; more is only slower to send. */

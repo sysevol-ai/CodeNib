@@ -44,11 +44,23 @@ import tempfile
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import (
+    Any,
+    Callable,
+    ContextManager,
+    Dict,
+    Iterator,
+    List,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 from ..control import home
+from ..tune import loop as tuning
 from . import comments, context, letters, pictures, previews, sharing, travel, workspace
 from .agents import (
     NEW_SESSION,
@@ -256,9 +268,8 @@ def _said_so_far(
     only what came after that event."""
 
     tasks = TaskStore(repo, state)
-    source = tasks.get(parent)
-    log_ = EventLog(tasks.run_dir(source.id) / EVENTS_FILE)
-    last = _turn_of(source, until).get("seq") if until else None
+    log_ = EventLog(tasks.run_dir(parent) / EVENTS_FILE)
+    last = _turn_of(tasks.get(parent), until).get("seq") if until else None
     parts: List[str] = []
     room = MAX_HANDED_OVER
     for event in reversed(log_.read(limit=100_000)):
@@ -645,14 +656,20 @@ def _edited_since(worktree: Path, tree: str) -> bool:
 
 
 def _has_changes(worktree: Path, base: str) -> bool:
+    """Whether anything was changed there, or git cannot tell."""
+
     if not worktree.is_dir():
         return False
     head = _git(worktree, "rev-parse", "HEAD", check=False).strip()
     if base and head and head not in (base, _snapshot_parent(worktree, base)):
         return True
     if not base or head == base:
-        return bool(_git(worktree, "status", "--porcelain", check=False).strip())
-    return _edited_since(worktree, _tree_of(worktree, base))
+        done = _git_run(worktree, "status", "--porcelain")
+        return done.returncode != 0 or bool(done.stdout.strip())
+    try:
+        return _snapshot_tree(worktree) != _tree_of(worktree, base)
+    except AnnotationError:
+        return True
 
 
 # --- Dispatch and the run ------------------------------------------------------
@@ -943,7 +960,8 @@ def _diff(worktree: Path, base: str) -> Dict[str, Any]:
 
 def _change(repo: Path, worktree: Path, base: str, run_dir: Path) -> Dict[str, Any]:
     """``_diff``, and what the agent did where git does not look: ignored
-    files and submodules (``workspace.outside_patch``)."""
+    files and submodules (``workspace.outside_patch``). A submodule that cannot
+    be read ends it: the change would look whole without those edits."""
 
     workspace.unnest(worktree, run_dir)
     found = _diff(worktree, base)
@@ -952,6 +970,8 @@ def _change(repo: Path, worktree: Path, base: str, run_dir: Path) -> Dict[str, A
         found["pulled"] = pulled
     try:
         outside = workspace.outside_patch(repo, worktree, run_dir)
+    except workspace.SubmoduleUnread:
+        raise
     except Exception:  # noqa: BLE001 - the change itself is still there
         log.exception("could not read the ignored files of %s", worktree)
         outside = ""
@@ -1275,6 +1295,22 @@ def _remove_worktree(repo: Path, worktree: Path, shared: bool = False) -> None:
         _git(repo, "worktree", "prune", check=False)
 
 
+def _clear_away(
+    repo: Path, tasks: TaskStore, task_id: str, worktree: Path
+) -> Dict[str, Any]:
+    """Remove the worktree and branch of a run that changed nothing; the fields
+    of the task that change with it.
+
+    The task has no worktree from before the first file goes: whoever reads its
+    change meanwhile (``review``) would take the missing files for deleted ones.
+    """
+
+    tasks.update(task_id, worktree="")
+    _remove_worktree(repo, worktree)
+    _drop_branch(repo, task_id, False)
+    return {"worktree": "", "branch": ""}
+
+
 def _parent_worktree(repo: Path, tasks: TaskStore, task: Task) -> List[Path]:
     """The worktree a fork came from, when it is there."""
 
@@ -1437,20 +1473,44 @@ def _run_agent(
 ) -> AgentRun:
     """Run the agent; sessions and events only for an agent that takes them."""
 
-    if on_event is not None and _takes_sessions(agent):
-        return agent.run(  # type: ignore[call-arg]
-            prompt, session=session, on_event=on_event, **kwargs
-        )
-    return agent.run(prompt, **kwargs)
+    with _measuring(agent, on_event, kwargs):
+        if on_event is not None and _takes_sessions(agent):
+            return agent.run(  # type: ignore[call-arg]
+                prompt, session=session, on_event=on_event, **kwargs
+            )
+        return agent.run(prompt, **kwargs)
+
+
+def _measuring(
+    agent: Agent, emit: Optional[OnEvent], kwargs: Dict[str, Any]
+) -> ContextManager[Any]:
+    """While an agent works on a change on the person's own machine, it can
+    have kernels measured there: it is told how where there are some, and what
+    it asks is answered."""
+
+    if (
+        not isinstance(emit, _Emitter)
+        or emit.tasks.state is not None
+        or not kwargs.get("edit")
+        or getattr(agent, "plan", False)
+        or getattr(agent, "runs_app", False)
+    ):
+        return nullcontext()
+    kwargs["system"] += tuning.hint(kwargs["cwd"])
+    return tuning.Listener(emit.tasks, emit.task_id, kwargs["cwd"])
 
 
 def own_system(agent: Agent) -> str:
     """The instructions of a turn that ends in words, not in a result."""
 
+    from .agents import ClaudeCode
+
     if not getattr(agent, "trusted", False):
         return SYSTEM_PROMPT
     if getattr(agent, "runs_app", False):
         return home.SYSTEM_PROMPT
+    if not isinstance(agent, ClaudeCode):
+        return OWN_SYSTEM_PROMPT  # the picture is shown by Claude Code's tool
     return OWN_SYSTEM_PROMPT + page_tool()
 
 
@@ -2177,9 +2237,7 @@ def run_task(
         elif edit and not diff and (not results or _only_asked(store, task)):
             # No change to review. An answered request makes its worktree anew
             # if a follow-up needs one (``start_follow_up``).
-            _remove_worktree(repo, worktree, shared)
-            _drop_branch(repo, task.id, shared)
-            cleared = {"worktree": "", "branch": "", "turns": []}
+            cleared = {**_clear_away(repo, tasks, task.id, worktree), "turns": []}
         return tasks.update(
             task.id,
             status=status,
@@ -2199,11 +2257,14 @@ def run_task(
                 pass
         _give_back_comments(store, task.id)
         cleared = {}
-        if edit and (shared or not made or not _has_changes(worktree, base)):
-            _remove_worktree(repo, worktree, shared)
-            _drop_branch(repo, task.id, shared)
+        unread = isinstance(exc, workspace.SubmoduleUnread)
+        if edit and (
+            shared or not made or not (unread or _has_changes(worktree, base))
+        ):
             if keep:
-                cleared = {"worktree": "", "branch": ""}
+                cleared = _clear_away(repo, tasks, task.id, worktree)
+            else:
+                _remove_worktree(repo, worktree, shared)
         message = str(exc) or exc.__class__.__name__
         if emit is not None:
             try:
@@ -2723,9 +2784,7 @@ def follow_up(
                 continue
         cleared: Dict[str, Any] = {}
         if not diff and not run.error and _only_asked(store, task):
-            _remove_worktree(repo, worktree)
-            _drop_branch(repo, task.id, False)
-            cleared = {"worktree": "", "branch": ""}
+            cleared = _clear_away(repo, tasks, task.id, worktree)
             turns = []
         return tasks.update(
             task.id,
@@ -3098,6 +3157,13 @@ def _live_patch(repo: Path, task: Task) -> Optional[Tuple[str, Dict[str, Any]]]:
     return _text(done.stdout)[:_MAX_PATCH_BYTES], pulled
 
 
+def _run_of(task: Task) -> Tuple[str, str, str]:
+    """Differs once the run a live patch was read in is over, also when the
+    next one has begun in a worktree at the same path."""
+
+    return task.status, task.worktree, task.finished
+
+
 def _mark(repo: Path, task: Task, status: str, state: Optional[Path] = None) -> None:
     store = AnnotationStore(repo, state)
     for annotation_id in task.inputs + task.results:
@@ -3149,13 +3215,18 @@ def review(
     read, and are decided on in the whole change.
     """
 
-    task = TaskStore(repo, state).get(task_id)
+    tasks = TaskStore(repo, state)
+    task = tasks.get(task_id)
     if turn and not task.diff.get("turn"):
         return {"patch": "", "hunks": []}
     patch = None
     pulled = task.diff.get("pulled")
     if task.status == "running" and task.kind == "change" and not turn:
         live = _live_patch(repo, task)
+        if _run_of(tasks.get(task_id)) != _run_of(task):
+            # It ended while its files were read, and a worktree without a
+            # change is removed then: what was missing is not the agent's doing.
+            return review(repo, task_id, state)
         if live is not None:
             patch, pulled = live
     elif pulled is None and task.diff.get("commits"):
@@ -3542,6 +3613,10 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             raise FinishConflict("The change it was forked from has no base commit")
         worktree = own_worktree(repo, task)
         _join_outside(repo, task, worktree, into, state, check=True)
+        # Read again after the merge: said now if it cannot be.
+        workspace.outside_patch(
+            _checkout_of(repo, parent, state), into, tasks.run_dir(parent.id)
+        )
         if worktree is not None and worktree.is_dir():
             _commit_all(worktree, _title(repo, task, state))
         _commit_all(into, _title(repo, parent, state))

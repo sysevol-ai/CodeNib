@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from ..annotations.agents import READERS, reader_for
 from ..annotations.edits import page_source, save_page
 from ..annotations.model import AnnotationError
 from . import annotations as local
@@ -327,7 +328,8 @@ async def propose(repo_id: str, body: ReviseIn, request: Request) -> dict:
 
     space = await local._space(request, repo_id)
     local._local_only(space)
-    if not _PAGE.fullmatch(body.page) or body.agent not in ("claude-code", "codex"):
+    body.agent = reader_for(body.agent)
+    if not _PAGE.fullmatch(body.page) or body.agent not in READERS:
         raise HTTPException(status_code=400, detail="Unknown page or agent")
     page = local._generated(repo_id, body.page)
     if page is None:

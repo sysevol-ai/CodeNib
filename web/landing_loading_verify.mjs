@@ -7,7 +7,8 @@ import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 
-const base = process.argv[2] || "http://127.0.0.1:7894";
+// The Wiki's page carries the shared example; the homepage leads with the Mac app.
+const base = (process.argv[2] || "http://127.0.0.1:7894").replace(/\/$/, "") + "/wiki/";
 const output = process.argv[3] || "/tmp/codenib-landing-loading";
 await fs.mkdir(output, { recursive: true });
 const server = process.argv[2] ? null : spawn("python3", ["-m", "http.server", "7894",

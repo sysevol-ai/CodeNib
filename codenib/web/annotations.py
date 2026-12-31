@@ -56,10 +56,12 @@ from ..annotations import (
     letters,
     pictures,
     travel,
+    versions,
 )
-from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents
+from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents, modes_of
 from ..annotations.anchoring import context, follow, head_commit, locate
 from ..annotations.crew_plan import graph_uses
+from ..annotations.data_path import data_path
 from ..annotations.doing import doing
 from ..annotations.doing import stamp as doing_stamp
 from ..annotations.edits import (
@@ -70,6 +72,7 @@ from ..annotations.edits import (
     save_page,
 )
 from ..annotations.events import EVENTS_FILE, EventLog, saying, search_logs
+from ..annotations.kernels import kernels
 from ..annotations.model import COMMENT_KIND, HUMAN_KINDS
 from ..annotations.parking import look, park_idle, wake
 from ..annotations.places import Place, PlaceError, resolve
@@ -106,6 +109,11 @@ from ..annotations.sandbox import check_key, provider_of
 from ..annotations.session import session_view
 from ..annotations.tasks import Task
 from ..paths import repo_state_dir
+from ..tune import change as tuned_change
+from ..tune.build import BuildError
+from ..tune.judge import RunError
+from ..tune.launch import LaunchError
+from ..tune.loop import Tune
 from ..wiki.left_behind import left_behind
 from ..wiki.repo_docs import is_doc_id
 from .tokens import TOKEN_ENV
@@ -969,7 +977,7 @@ def _hosted_agent(request: Request) -> SandboxedClaude:
 
 
 def _check_mode(agent: str, mode: str) -> None:
-    if mode not in ("", "plan") and agent != "claude-code":
+    if agent in AGENTS and mode not in modes_of(agent):
         raise HTTPException(status_code=422, detail=f"{agent} has no mode {mode!r}")
 
 
@@ -1131,6 +1139,26 @@ async def get_task(repo_id: str, task_id: str, request: Request) -> dict:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+class TaskPatch(BaseModel):
+    #: The task's name; blank to go by its first request's words again.
+    title: str = Field(max_length=200)
+
+
+@router.patch("/api/repos/{repo_id}/tasks/{task_id}")
+async def rename_task(
+    repo_id: str, task_id: str, body: TaskPatch, request: Request
+) -> dict:
+    """Name a task, at any point in its life; nothing else about it changes."""
+
+    space = await _space(request, repo_id)
+    tasks = TaskStore(space.repo, space.state)
+    title = " ".join(body.title.split())
+    try:
+        return (await asyncio.to_thread(tasks.update, task_id, title=title)).to_json()
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/diff")
 async def get_task_diff(
     repo_id: str, task_id: str, request: Request, turn: bool = False
@@ -1145,21 +1173,36 @@ async def get_task_diff(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-def _reach(space: Space, task_id: str) -> List[Dict[str, Any]]:
+def _own_hunks(space: Space, task_id: str) -> tuple[Path, List[Dict[str, Any]]]:
+    """A change's worktree and what it edited there itself; no hunks when it
+    has no worktree any more."""
+
     task = look(space.repo, task_id, space.state)
     if task.kind != "change" or not task.worktree or not Path(task.worktree).is_dir():
-        return []
+        return Path(space.repo), []
     found = review(space.repo, task_id, space.state)["hunks"]
-    hunks = [hunk for hunk in found if not hunk.get("pulled")]
-    if not hunks:
-        return []
-    uses = None
+    return Path(task.worktree), [hunk for hunk in found if not hunk.get("pulled")]
+
+
+def _uses(space: Space) -> Any:
+    """Who uses a symbol, from the project's graph where there is one."""
+
     try:
         graph = _access.graph(space.repo_id) if _access and _access.graph else None
-        uses = graph_uses(graph) if graph is not None else None
+        return graph_uses(graph) if graph is not None else None
     except Exception:  # noqa: BLE001 - the files say it too, less exactly
         log.exception("could not read the symbol graph of %s", space.repo_id)
-    return reach(Path(task.worktree), hunks, uses)
+        return None
+
+
+def _reach(space: Space, task_id: str) -> List[Dict[str, Any]]:
+    worktree, hunks = _own_hunks(space, task_id)
+    return reach(worktree, hunks, _uses(space)) if hunks else []
+
+
+def _kernels(space: Space, task_id: str) -> Dict[str, Any]:
+    worktree, hunks = _own_hunks(space, task_id)
+    return kernels(worktree, hunks, lambda: _uses(space))
 
 
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/reach")
@@ -1169,6 +1212,90 @@ async def get_task_reach(repo_id: str, task_id: str, request: Request) -> dict:
     space = await _space(request, repo_id)
     try:
         return {"places": await asyncio.to_thread(_reach, space, task_id)}
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/kernels")
+async def get_task_kernels(repo_id: str, task_id: str, request: Request) -> dict:
+    """The GPU kernels the functions this change edited are compiled into."""
+
+    space = await _space(request, repo_id)
+    try:
+        return await asyncio.to_thread(_kernels, space, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _data_path(space: Space, task_id: str) -> Dict[str, Any]:
+    worktree, hunks = _own_hunks(space, task_id)
+    return data_path(worktree, hunks, lambda: _uses(space))
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/data-path")
+async def get_task_data_path(repo_id: str, task_id: str, request: Request) -> dict:
+    """Which memory each line of the kernel code this change edited goes to."""
+
+    space = await _space(request, repo_id)
+    try:
+        return await asyncio.to_thread(_data_path, space, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _own_kernels(space: Space, task_id: str) -> tuple:
+    worktree, hunks = _own_hunks(space, task_id)
+    found = kernels(worktree, hunks, lambda: _uses(space))["kernels"] if hunks else []
+    return Tune(TaskStore(space.repo, space.state), task_id), worktree, hunks, found
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/measure")
+async def get_task_measure(repo_id: str, task_id: str, request: Request) -> dict:
+    """The kernel of this change that can be measured without its agent, and
+    what it would run on."""
+
+    space = await _space(request, repo_id)
+    if space.hosted:
+        return {}
+    try:
+        found = await asyncio.to_thread(
+            lambda: tuned_change.can(*_own_kernels(space, task_id))
+        )
+        return found or {}
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+class Measuring(BaseModel):
+    #: What tells this version from the others: what the person asked for.
+    title: str = Field(default="", max_length=400)
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/measure")
+async def measure_task(
+    repo_id: str, task_id: str, body: Measuring, request: Request
+) -> dict:
+    """Run the kernel of a change beside what it was, on this machine."""
+
+    space = await _space(request, repo_id)
+    if space.hosted:
+        raise HTTPException(
+            status_code=403, detail="Kernels run only in the app on your machine"
+        )
+
+    def run() -> Dict[str, Any]:
+        task = look(space.repo, task_id, space.state)
+        if task.status in ("queued", "running"):
+            raise HTTPException(
+                status_code=409, detail="The agent is working in this worktree"
+            )
+        tuned_change.measure(*_own_kernels(space, task_id), body.title.strip())
+        return TaskStore(space.repo, space.state).get(task_id).trials
+
+    try:
+        return {"trials": await asyncio.to_thread(run)}
+    except (BuildError, LaunchError, RunError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -2007,6 +2134,24 @@ class HunksIn(BaseModel):
     mode: Optional[Literal["apply", "merge", "pull_request", "parent"]] = None
     #: reject: keep the task's branch after its worktree is removed.
     keep_branch: bool = False
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/versions/{version}/keep")
+async def keep_version(
+    repo_id: str, task_id: str, version: str, request: Request
+) -> dict:
+    """Make one version of a kernel what the change holds, measured again on
+    this machine first; version 0 is the code before."""
+
+    space = await _space(request, repo_id)
+    _local_only(space)
+    try:
+        task = await asyncio.to_thread(
+            versions.keep, space.repo, task_id, version, space.state
+        )
+    except AnnotationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return task.to_json()
 
 
 @router.post("/api/repos/{repo_id}/tasks/{task_id}/{decision}")

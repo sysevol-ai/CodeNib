@@ -8,10 +8,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useOffers, type AgentModel } from "@/lib/agentOffers";
-import { message, type WriterId } from "@/lib/backend";
+import { AGENT_IDS, message, type WriterId } from "@/lib/backend";
 import { agentName, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
-import { agentProblem } from "./WikiView";
+import { agentProblem } from "@/lib/agentProblem";
+import { useAgentsAt } from "@/lib/machines";
 import {
   COMMON_EFFORTS,
   EFFORTS,
@@ -27,8 +28,6 @@ import {
   useTaskModel,
 } from "@/lib/taskModel";
 
-export const WRITERS: WriterId[] = ["claude-code", "codex"];
-
 /** What an agent runs with, and how to change it. */
 export interface Settings {
   agent: WriterId;
@@ -38,7 +37,7 @@ export interface Settings {
   /** Whether a mode means anything: it does for a change. */
   modes: boolean;
   set: (change: { model?: string; effort?: string; mode?: string }) => void;
-  /** Have the other agent go on with the thread, where it can. */
+  /** Have another agent go on with the thread, where it can. */
   setAgent?: (agent: WriterId) => void;
 }
 
@@ -60,7 +59,8 @@ export function useNextSettings(agent: WriterId, modes = true): Settings {
 
 /** What a task's next turn runs with. */
 export function useTaskSettings(repo: string, task: Task | undefined, fallback: Settings): Settings {
-  const { repos, data, call, refreshNotes, agents, setAccountsOpen } = useStore();
+  const { repos, data, call, refreshNotes, setAccountsOpen } = useStore();
+  const agents = useAgentsAt(repo);
   if (!task) return fallback;
   const rests = task.kind === "change" && task.status !== "running" && task.status !== "queued";
   const planning = task.mode === "plan" && !task.approved;
@@ -129,9 +129,9 @@ export function withModel(s: Pick<Settings, "agent" | "effort">, id: string, lis
 
 /** `shown`: the words on the button when the choice alone would not say what
  *  it is a choice of, as "Default" does not. */
-function Pick({ name, title, icon, label, shown, children }: { name: string; title: string; icon: ReactNode; label: string; shown?: string; children: ReactNode }) {
+function Pick({ name, title, icon, label, shown, onOpen, children }: { name: string; title: string; icon: ReactNode; label: string; shown?: string; onOpen?: () => void; children: ReactNode }) {
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => open && onOpen?.()}>
       <DropdownMenuTrigger asChild>
         <button type="button" className="wb-pick mp-pick" aria-label={`${name}: ${label}`} title={title}>
           {icon}
@@ -162,7 +162,9 @@ function Choice({ on, label, says, onPick }: { on: boolean; label: string; says?
  *  button each, whose list says what each choice means. */
 export function SettingPicks({ repo, settings, plain = false }: { repo: string; settings: Settings; plain?: boolean }) {
   const { agent, model, effort, mode, modes, set, setAgent } = settings;
-  const listed = useOffers(repo, agent)?.models;
+  // Opening the list asks for the models again when they are from a while ago.
+  const [looks, setLooks] = useState(0);
+  const listed = useOffers(repo, agent, true, looks)?.models;
   const [older, setOlder] = useState(false);
   const models = modelsOf(agent, listed);
   const efforts = effortsOf(agent, model, listed);
@@ -172,7 +174,7 @@ export function SettingPicks({ repo, settings, plain = false }: { repo: string; 
     <span className="model-picks">
       {setAgent && (
         <Pick name="Agent" title="Who goes on with this thread" icon={icon(<Bot />)} label={agentName(agent)}>
-          {WRITERS.map((id) => (
+          {AGENT_IDS.map((id) => (
             <Choice
               key={id}
               on={id === agent}
@@ -196,7 +198,14 @@ export function SettingPicks({ repo, settings, plain = false }: { repo: string; 
         </Pick>
       )}
       {models.length > 1 && (
-        <Pick name="Model" title="The model it runs on" icon={icon(<Sparkle />)} label={modelName(agent, model, listed)} shown={model ? undefined : "Default model"}>
+        <Pick
+          name="Model"
+          title="The model it runs on"
+          icon={icon(<Sparkle />)}
+          label={modelName(agent, model, listed)}
+          shown={model ? undefined : "Default model"}
+          onOpen={() => setLooks((n) => n + 1)}
+        >
           {models
             .filter((m) => !m.older || older || m.id === model)
             .map((m) => (

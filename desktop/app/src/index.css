@@ -8,6 +8,7 @@
 @import "./themes/desktop.css";
 @import "./themes/editor.css";
 @import "./themes/crew.css";
+@import "./themes/versions.css";
 @import "./themes/replay.css";
 @import "./themes/datapath.css";
 @import "./themes/megakernel.css";
@@ -159,7 +160,6 @@
     font-size: 13px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    font-feature-settings: "ss01" on;
   }
   code,
   kbd,

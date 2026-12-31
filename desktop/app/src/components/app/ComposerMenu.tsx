@@ -111,6 +111,7 @@ const rank = (c: AgentCommand) => (FIRST.includes(c.name) ? FIRST.indexOf(c.name
  *  Claude Code and Codex: the menu follows the word at the caret. */
 export function useComposerMenu({
   repo,
+  away,
   agent,
   text,
   setText,
@@ -119,6 +120,9 @@ export function useComposerMenu({
   extra,
 }: {
   repo: string;
+  /** The words are about a project that is not in the app yet: *repo* is not
+   *  the one whose files and commands they can name. */
+  away?: boolean;
   agent: WriterId;
   /** What `/model`, `/effort` and `/mode` change. */
   settings?: Settings;
@@ -128,7 +132,7 @@ export function useComposerMenu({
   box: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const { data, loadFiles } = useStore();
-  const d = data[repo];
+  const d = away ? undefined : data[repo];
   const [caret, setCaret] = useState(0);
   const [index, setIndex] = useState(0);
   /** A menu the person closed stays closed for that word. */
@@ -136,20 +140,21 @@ export function useComposerMenu({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const token = useMemo(() => tokenAt(text, Math.min(caret, text.length), !!settings), [text, caret, !!settings]);
   const open = !!token && token.start !== closedAt;
-  const offers = useOffers(repo, agent, open && token?.kind !== "@");
+  // The models are the person's, wherever they are asked for.
+  const offers = useOffers(repo, agent, open && token?.kind !== "@" && !(away && token?.kind === "/"));
   const commands = useMemo(() => {
     const own = settings ? settingCommands(settings) : [];
-    const listed = offers?.commands.filter((c) => !own.some((o) => o.name === c.name)) ?? [];
-    const more = (extra ?? [])
+    const listed = (away ? undefined : offers)?.commands.filter((c) => !own.some((o) => o.name === c.name)) ?? [];
+    const more = ((away ? undefined : extra) ?? [])
       .filter((c) => !listed.some((l) => l.name === c.name))
       .map((c): AgentCommand => ({ ...c, insert: `/${c.name}`, kind: "skill", source: "project" }));
     return [...own, ...listed, ...more];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [offers, extra, settings?.agent, settings?.modes]);
+  }, [offers, extra, away, settings?.agent, settings?.modes]);
 
   useEffect(() => {
-    if (open && token?.kind === "@" && !d?.files) void loadFiles(repo);
-  }, [open, token?.kind, d?.files, loadFiles, repo]);
+    if (open && token?.kind === "@" && !away && !d?.files) void loadFiles(repo);
+  }, [open, token?.kind, away, d?.files, loadFiles, repo]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const items: Item[] = useMemo(() => {
@@ -280,7 +285,8 @@ export function useComposerMenu({
         items={items}
         index={index}
         query={token.kind === "@" ? "" : token.query}
-        loading={token.kind === "/" ? offers === null : token.kind === "@" && !d?.files}
+        loading={!away && (token.kind === "/" ? offers === null : token.kind === "@" && !d?.files)}
+        away={away}
         agent={agent}
         onHover={setIndex}
         onChoose={choose}
@@ -298,6 +304,7 @@ function MenuList({
   index,
   query,
   loading,
+  away,
   agent,
   onHover,
   onChoose,
@@ -307,6 +314,7 @@ function MenuList({
   index: number;
   query: string;
   loading: boolean;
+  away?: boolean;
   agent: WriterId;
   onHover: (i: number) => void;
   onChoose: (item: Item) => void;
@@ -327,13 +335,17 @@ function MenuList({
   const asking = kind === "/" && loading;
   const empty = loading
     ? "Listing the files…"
-    : kind === "@"
+    : away && kind !== "set"
+      ? `Its ${kind === "@" ? "files" : "commands"} show here once it is in CodeNib`
+      : kind === "@"
       ? "No file matches"
       : kind === "set"
         ? "Nothing by that name"
         : agent === "codex"
           ? "No Codex skill matches"
-          : "No command or skill matches";
+          : agent === "antigravity"
+            ? "Antigravity's commands are not listed here"
+            : "No command or skill matches";
   const at = items[Math.min(index, items.length - 1)];
   // A row has space for its first words; the one chosen is told in full.
   const about = kind === "/" ? at?.detail : "";

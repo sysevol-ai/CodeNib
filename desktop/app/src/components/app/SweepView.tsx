@@ -2,7 +2,7 @@ import { Play } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { message } from "@/lib/backend";
-import { bytesOf, nsOf, sweepAgainst, sweepSays, type Sweep, type SweptKernel } from "@/lib/dataPath";
+import { bytesOf, nsOf, sweepAgainst, sweepSays, type Sweep, type SweptKernel } from "@/lib/measuredPath";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 

@@ -1,0 +1,529 @@
+/* A kernel being made faster: one sheet of readings. Time is a length, the
+   same scale for every row: bright while it computes, dim while it waits for
+   memory. The dashed line is what moving its data alone would take. */
+
+.vs {
+  margin: 18px 0 14px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.vs-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  height: 28px;
+}
+
+.vs-head h3 {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.vs-head code,
+.vs-why code,
+.vs-title code {
+  font-family: var(--font-mono);
+}
+
+.vs-input {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-ink);
+}
+
+.vs-rows {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
+}
+
+.vs-row {
+  position: relative;
+  border-radius: 6px;
+}
+
+.vs-row:hover {
+  background: var(--hover);
+}
+
+.vs-row[aria-current="true"] {
+  background: var(--plate);
+}
+
+.vs-pick {
+  width: 100%;
+  height: 30px;
+  display: grid;
+  grid-template-columns: 14px 16px minmax(0, 6fr) minmax(0, 5fr) 60px 56px;
+  align-items: center;
+  column-gap: 8px;
+  padding: 0 8px 0 6px;
+  text-align: left;
+  color: var(--ink-2);
+}
+
+.vs-row[aria-current="true"] .vs-pick {
+  color: var(--ink);
+}
+
+.vs-pick > :is(.status-mark, .vs-idle) {
+  width: 14px;
+  height: 14px;
+}
+
+.vs-idle {
+  display: grid;
+  place-items: center;
+}
+
+.vs-idle::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--muted-ink);
+  border-radius: 50%;
+}
+
+.vs-id {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+
+.vs-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vs-ms,
+.vs-saved {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.vs-ms {
+  color: var(--ink);
+}
+
+.vs-saved {
+  color: var(--muted-ink);
+}
+
+/* Green for the ones that were a step ahead of the best until then. */
+.vs-row[data-verdict="faster"]:not([data-over="same"], [data-over="slower"]) .vs-saved {
+  color: var(--ok);
+}
+
+.vs-row[data-verdict="slower"] .vs-saved,
+.vs-row[data-state="wrong"] .vs-says {
+  color: var(--danger);
+}
+
+/* ---------- the lane ---------- */
+
+.vs-lane {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+}
+
+.vs-bar {
+  position: absolute;
+  top: 50%;
+  height: 10px;
+  translate: 0 -50%;
+  display: flex;
+  gap: 1px;
+  overflow: hidden;
+  border-radius: 2px;
+  transition: width 180ms ease-out;
+}
+
+.vs-bar > i {
+  flex-basis: 0;
+  min-width: 1px;
+  background: var(--ink-2);
+}
+
+.vs-bar > .is-waiting {
+  background: var(--line-strong);
+}
+
+.vs-row[data-state="measuring"] .vs-bar > i {
+  background: color-mix(in srgb, var(--nib) 55%, var(--desk));
+}
+
+.vs-least {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--muted-ink);
+}
+
+.vs-says {
+  line-height: 30px;
+  white-space: nowrap;
+  color: var(--muted-ink);
+}
+
+/* In the place of what it saves, for as long as the row is pointed at. */
+.vs-keep {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  opacity: 0;
+  background: var(--plate);
+}
+
+.vs-row:is(:hover, :focus-within, [aria-current="true"]) .vs-keep {
+  opacity: 1;
+}
+
+.vs-row:is(:hover, :focus-within, [aria-current="true"]):has(.vs-keep) .vs-saved {
+  visibility: hidden;
+}
+
+/* ---------- what was found of the one picked ---------- */
+
+.vs-why {
+  margin: 10px 0 8px;
+  max-width: 660px;
+  color: var(--ink-2);
+}
+
+.vs-held {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vs-held li {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+
+.vs-held li:hover {
+  background: var(--hover);
+}
+
+.vs-line {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  display: grid;
+  grid-template-columns: 40px 48px 32px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  text-align: left;
+}
+
+.vs-share {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.vs-part {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+.vs-part > i {
+  flex-basis: 0;
+  background: var(--ink-2);
+}
+
+.vs-part > .is-waiting {
+  background: var(--line-strong);
+}
+
+.vs-part > .is-rest {
+  background: none;
+}
+
+.vs-n,
+.vs-code {
+  font-family: var(--font-mono);
+  font-size: var(--code-font-size, 13px);
+  white-space: pre;
+}
+
+.vs-n {
+  text-align: right;
+  color: var(--faint);
+}
+
+.vs-code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vs-held .icon-button {
+  opacity: 0;
+}
+
+.vs-held li:is(:hover, :focus-within) .icon-button {
+  opacity: 1;
+}
+
+.review-page > .vs {
+  margin-top: 6px;
+}
+
+/* ---------- beside a line of a diff: its share of the time ---------- */
+
+.diff.has-share .diff-row {
+  grid-template-columns: 52px 20px minmax(max-content, 1fr) 96px;
+  padding-right: 0;
+}
+
+.lt {
+  position: sticky;
+  right: 0;
+  grid-column: 4;
+  align-self: stretch;
+  background: var(--code-bg);
+}
+
+.is-add > .lt {
+  background: var(--add-bg);
+}
+
+.is-del > .lt {
+  background: var(--del-bg);
+}
+
+.lt > * {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+}
+
+.lt > i {
+  right: 46px;
+  max-width: 46px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ink-2);
+}
+
+.lt > b {
+  right: 10px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.is-del > .lt > * {
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vs-bar {
+    transition: none;
+  }
+}
+
+/* Both: how far its data goes, then the time it takes. */
+.diff.has-path.has-share .diff-row {
+  grid-template-columns: 52px 20px minmax(max-content, 1fr) calc(var(--step) * var(--stops, 3) + var(--dp-end) + 14px) 96px;
+}
+
+.has-path .lt {
+  grid-column: 5;
+}
+
+.has-share .dp {
+  right: 96px;
+}
+
+/* ---------- beside a line: how far its data goes ---------- */
+
+.diff.has-path {
+  --step: clamp(calc(var(--word) * 8px + 8px), calc((100cqi - 560px) / 3), 72px);
+  --dp-end: 10px;
+}
+
+/* Room for the line that had it first. */
+.diff.has-again {
+  --dp-end: calc(min(var(--again), 20) * 7px + 26px);
+}
+
+.diff.has-path .diff-row {
+  grid-template-columns: 52px 20px minmax(max-content, 1fr) calc(var(--step) * var(--stops, 3) + var(--dp-end) + 14px);
+  padding-right: 0;
+}
+
+.dp {
+  position: sticky;
+  right: 0;
+  grid-column: 4;
+  align-self: stretch;
+  padding-left: 14px;
+}
+
+/* Long code goes under it, not through it. */
+.dp {
+  background: var(--code-bg);
+}
+
+.is-add > .dp {
+  background: var(--add-bg);
+}
+
+.is-del > .dp {
+  background: var(--del-bg);
+}
+
+.dp > * {
+  position: absolute;
+  left: 14px;
+}
+
+.dp-stop {
+  top: 0;
+  bottom: 0;
+  margin-left: calc(var(--to) * var(--step));
+  width: 1px;
+  background: var(--line);
+}
+
+.is-add .dp-stop,
+.is-del .dp-stop {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.dp-head {
+  height: 24px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.dp-head .dp > span:not(.dp-again) {
+  margin-left: calc(var(--to) * var(--step));
+  translate: -100% 0;
+}
+
+.dp-move {
+  top: 50%;
+  width: calc(var(--sure) * var(--step));
+  border-top: 2px solid currentColor;
+  translate: 0 -50%;
+  color: var(--ink);
+}
+
+/* What stays near, was not followed or is gone is not what to look at. */
+.dp-move.is-near,
+.dp-move.is-lost,
+.is-del .dp-move {
+  color: var(--muted-ink);
+}
+
+/* Two on one line: in above, out below. */
+.dp-move:has(+ .dp-move) {
+  top: calc(50% - 4px);
+}
+
+.dp-move + .dp-move {
+  top: calc(50% + 4px);
+}
+
+/* The way it goes: a point at the end it comes to. */
+.dp-move::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  width: 6px;
+  height: 8px;
+  background: currentColor;
+}
+
+/* Not followed: it may go anywhere, either way. */
+.dp-move.is-lost::after {
+  content: none;
+}
+
+.dp-move.is-in::after {
+  left: -1px;
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+}
+
+.dp-move.is-out::after {
+  right: 0;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.dp-maybe {
+  position: absolute;
+  top: -2px;
+  left: 100%;
+  width: calc((var(--to) - var(--sure)) * var(--step));
+  border-top: 2px dotted currentColor;
+}
+
+.dp-move.is-out:has(.dp-maybe)::after {
+  right: calc((var(--to) - var(--sure)) * var(--step) * -1);
+}
+
+.dp > .dp-again {
+  left: calc(14px + var(--step) * var(--stops, 3) + 14px);
+  right: 8px;
+  margin: 0;
+  translate: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.dp > .dp-again.is-new {
+  color: var(--warn);
+}
+
+/* Below the versions, or in their place until one was measured. */
+.tp-measure {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  max-width: 100%;
+  margin: 6px 0;
+  color: var(--nib);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+}
+
+.tp-measure > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.tp-measure > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-measure:hover:enabled {
+  color: var(--ink);
+}
+
+.tp-measure:disabled {
+  color: var(--muted-ink);
+}

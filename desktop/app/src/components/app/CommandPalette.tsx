@@ -15,7 +15,6 @@ import {
   Cpu,
   ListTree,
   MessageCircleQuestion,
-  Maximize,
   PanelLeft,
   MessageSquare,
   Plus,
@@ -38,10 +37,13 @@ import { Kbd } from "@/components/ui/kbd";
 import { choosePython, isPython } from "@/lib/environment";
 import { rankBy } from "@/lib/fileMatch";
 import { askAgent, closeAgent, isAgentOpen, showAgent } from "@/lib/agent";
-import { toggleFocus, toggleSidebar } from "@/lib/panes";
+import { toggleSidebar } from "@/lib/panes";
+import type { RepoView } from "@/lib/backend";
+import { placeName, projectsOnce, THIS_MAC } from "@/lib/machines";
 import { agentName, ago, recentThreads, taskNeed, taskTitle } from "@/lib/model";
 import { WEB } from "@/lib/openFiles";
 import { checkoutOf, usePlaceFiles, useShown, withPlace } from "@/lib/places";
+import { ownThread } from "@/lib/newThreads";
 import { repoPath, useStore } from "@/lib/store";
 import { prefetchFile } from "@/lib/fileCache";
 import { prefetchOnHover } from "@/lib/pageCache";
@@ -186,6 +188,7 @@ export function CommandPalette() {
     [tasksOnly, repos, data],
   );
 
+  const q = query.trim();
   const commands: Command[] = [
     {
       id: "new-task",
@@ -251,14 +254,6 @@ export function CommandPalette() {
       icon: <MessageSquare />,
       keys: ["⌥", "⌘", "\\"],
       run: () => (isAgentOpen() ? closeAgent() : showAgent()),
-    },
-    {
-      id: "focus",
-      title: "Focus mode: hide both side panes",
-      words: "zen distraction free code only",
-      icon: <Maximize />,
-      keys: ["⇧", "⌘", "\\"],
-      run: () => toggleFocus(),
     },
     ...(here
       ? [
@@ -333,7 +328,7 @@ export function CommandPalette() {
     {
       id: "ask-codenib",
       title: "Ask CodeNib…",
-      words: "agent orchestrate threads projects claude codex assistant",
+      words: "agent orchestrate threads projects claude codex antigravity assistant",
       icon: <Waypoints />,
       run: () => void askCodeNib(),
     },
@@ -348,26 +343,30 @@ export function CommandPalette() {
     {
       id: "accounts",
       title: "Accounts…",
-      words: "github claude codex sign in",
+      words: "github claude codex antigravity agy gemini sign in",
       icon: <UserRound />,
       keys: ["⌘", ","],
       run: () => setAccountsOpen(true),
     },
-    ...projects
-      .filter((r) => r.path !== here)
-      .map((r) => ({
+    // Each project once. Its copy on another machine is meant by words that fit
+    // no other, and while the usual one is in view.
+    ...projectsOnce(projects, here ?? "").flatMap(({ repo, all }) => {
+      const words = (r: RepoView) => `open project ${r.name} ${all.length > 1 ? r.host : ""} ${r.path}`;
+      const fit = q ? rankBy(all, words, q) : [repo];
+      return (repo.path !== here && fit.includes(repo) ? [repo] : fit.filter((r) => r.path !== here)).map((r) => ({
         id: `repo:${r.path}`,
-        title: `Open ${r.name}`,
-        words: `project ${r.path}`,
+        title: ["Open " + r.name, placeName(r, all) || (all.length > 1 && THIS_MAC)].filter(Boolean).join(" · "),
+        words: words(r),
         icon: <FolderGit2 />,
         run: () => {
           open(r.path);
+          ownThread(r.path);
           go({ kind: "start", repo: r.path });
         },
-      })),
+      }));
+    }),
   ];
 
-  const q = query.trim();
   const foundTasks = tasksOnly ? rankBy(everyTask, (t) => t.title, q, 60) : [];
   const fileHits = !tasksOnly && (q || filesOnly) ? rankBy(paths, (p) => p, q, filesOnly ? 60 : 8) : [];
   const pageHits = only ? [] : rankBy(pages, (p) => `${p.title} ${p.id}`, q, q ? 8 : 12);
@@ -526,7 +525,7 @@ export function CommandPalette() {
           <CommandGroup heading="Tasks">
             {foundTasks.map((t) => (
               <CommandItem
-                key={t.id}
+                key={`${t.repo.path} ${t.id}`}
                 value={`task ${t.id}`}
                 onSelect={run(() => go({ kind: "task", repo: t.repo.path, task: t.id }))}
               >
@@ -535,8 +534,7 @@ export function CommandPalette() {
                   <Marked text={t.title} query={q} />
                 </span>
                 <span className="palette-dir">
-                  {repos.length > 1 ? `${t.repo.name} · ` : ""}
-                  {ago(t.at)}
+                  {[repos.length > 1 && t.repo.name, t.repo.alias, ago(t.at)].filter(Boolean).join(" · ")}
                 </span>
               </CommandItem>
             ))}

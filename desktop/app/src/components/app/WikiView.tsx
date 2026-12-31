@@ -10,8 +10,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
-import { message, type AgentStatus, type WriterId } from "@/lib/backend";
+import { AGENT_IDS, hostOf, isAgent, message, type WriterId } from "@/lib/backend";
 import { askAgent, showOnScreen } from "@/lib/agent";
+import { agentProblem } from "@/lib/agentProblem";
+import { useAgentsAt } from "@/lib/machines";
 import { agentName, ago, taskNeed, type Anchor, type Annotation, type Page, type Task } from "@/lib/model";
 import { cachedPage, fetchPage, rememberPage } from "@/lib/pageCache";
 import { repoPath, stillWriting, useStore, viewCheckout } from "@/lib/store";
@@ -54,19 +56,11 @@ function plain(markdown: string): string {
   );
 }
 
-/** Why the chosen agent cannot take a task now, or null when it can. */
-export function agentProblem(agents: AgentStatus[] | null, id: WriterId): string | null {
-  const agent = agents?.find((a) => a.id === id);
-  if (!agents || !agent) return null;
-  if (!agent.installed) return `${agent.name} is not installed on this Mac. Open Accounts to install it.`;
-  if (!agent.signed_in) return `${agent.name} is not signed in. Open Accounts to sign in.`;
-  return null;
-}
-
 /** Save an annotation and, for a question or a change, send it to the chosen
  *  agent, which works on the worktree or branch `at` ("" for the Wiki's). */
 export function useAnnotate(repo: string, at = "") {
-  const { data, call, refreshNotes, agents, taskAgent, setAccountsOpen } = useStore();
+  const { data, call, refreshNotes, taskAgent, setAccountsOpen } = useStore();
+  const agents = useAgentsAt(repo);
   return useCallback(
     async (kind: Kind, text: string, on: Anchor, replyTo?: string, agent: WriterId = taskAgent) => {
       const d = data[repo];
@@ -124,7 +118,9 @@ export function Composer({
   onClose: () => void;
   initial?: string;
 }) {
-  const { taskAgent, setTaskAgent, agents, view } = useStore();
+  const { taskAgent, setTaskAgent, view } = useStore();
+  const repo = "repo" in view ? view.repo : "";
+  const agents = useAgentsAt(repo);
   // Starts on the last agent used; a pick here becomes the next default.
   const [agent, setAgent] = useState<WriterId>(taskAgent);
   const [text, setText] = useState(initial);
@@ -163,10 +159,10 @@ export function Composer({
       />
       <div className="composer-row">
         <span className="composer-hint">
-          {kind === "note" ? "Saved in the project's .codenib/notes/." : "Runs on this Mac with"}{" "}
+          {kind === "note" ? "Saved in the project's .codenib/notes/." : `Runs on ${hostOf(repo) ?? "this Mac"} with`}{" "}
           {kind !== "note" && (
             <span className="agent-pick" role="radiogroup" aria-label="Send to">
-              {(["claude-code", "codex"] as WriterId[]).map((id) => {
+              {AGENT_IDS.map((id) => {
                 const problem = agentProblem(agents, id);
                 return (
                   <button
@@ -187,7 +183,7 @@ export function Composer({
               })}
             </span>
           )}
-          {kind !== "note" && <ModelPick repo={"repo" in view ? view.repo : ""} agent={agent} change={kind !== "revise"} />}
+          {kind !== "note" && <ModelPick repo={repo} agent={agent} change={kind !== "revise"} />}
           <Kbd>⌘</Kbd>
           <Kbd>Enter</Kbd>
         </span>
@@ -438,6 +434,8 @@ export function NoteThread({
   // thread), a generated page takes the answer under its section.
   const last = all[all.length - 1];
   const page = root.on.page ?? "";
+  // The thread's own agent goes on with it.
+  const own = isAgent(thread.task?.agent) ? thread.task.agent : taskAgent;
   const settled =
     last.author === "agent" && last.kind === "answer" && (root.kind === "question" || root.kind === "request") && !(task && ["queued", "running"].includes(task.status));
   const onDoc = page.startsWith("doc--");
@@ -447,7 +445,7 @@ export function NoteThread({
     setRecording(true);
     try {
       if (onDoc) {
-        await annotate("change", RECORD_IN_DOC, root.on, last.id, thread.task?.agent === "codex" ? "codex" : taskAgent);
+        await annotate("change", RECORD_IN_DOC, root.on, last.id, own);
       } else {
         await call(repo, "POST", `${base}/pages/${encodeURIComponent(page)}/fold`, { annotation: last.id });
         await refreshNotes(repo);
@@ -465,9 +463,9 @@ export function NoteThread({
     try {
       await call(repo, "POST", `${base}/tasks`, {
         annotations: (pending.length ? pending : [root]).map((a) => a.id),
-        agent: thread.task?.agent === "codex" ? "codex" : taskAgent,
-        model: thread.task?.model ?? taskModel(thread.task?.agent === "codex" ? "codex" : taskAgent),
-        effort: thread.task?.effort ?? taskEffort(thread.task?.agent === "codex" ? "codex" : taskAgent),
+        agent: own,
+        model: thread.task?.model ?? taskModel(own),
+        effort: thread.task?.effort ?? taskEffort(own),
       });
       await refreshNotes(repo);
     } catch (error) {

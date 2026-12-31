@@ -1,0 +1,119 @@
+// A kernel being made faster: where its time goes, and the versions an agent
+// tried of it, as CodeNib measured each (codenib/tune). A version is told by
+// its answer first: one that is wrong is not timed.
+
+import { numbered } from "./lineComments";
+
+/** A line and the share of the time the kernel was seen on it. */
+export interface Held {
+  path: string;
+  line: number;
+  share: number;
+  /** The part of its share that waits for memory, where that is known. */
+  waiting?: number;
+  text: string;
+}
+
+/** Where the time goes: computing and waiting for memory, in ms, where the
+ *  chip can tell the two apart, and the lines it goes to. */
+export interface Seen {
+  split?: [number, number];
+  lines?: Held[];
+}
+
+export interface Chip {
+  id: string;
+  name: string;
+  /** How long the code took before, in ms, and on what. Absent until measured. */
+  before?: number;
+  input?: string;
+  /** What moving its data alone takes, and nothing computed. */
+  limit?: { ms: number; name: string; why: string };
+}
+
+export interface Result extends Seen {
+  state: "timed" | "wrong" | "measuring" | "none";
+  verdict?: "faster" | "same" | "slower";
+  ms?: number;
+  /** The share of the time it saves; less than 0 when it takes longer. */
+  saved?: number;
+  /** Where at least 95 of 100 repeats of the measurement would put it. */
+  range?: [number, number];
+  /** Turns taken against the code before, while it is measured. */
+  turns?: [number, number];
+  /** Of the turns taken, those it was quicker in. */
+  won?: [number, number];
+  /** At how many sets of sizes its answer was right. */
+  checked?: number;
+  /** What is wrong with its answer, or why it was not run. */
+  note?: string;
+  /** The same against the best version there was, which ran beside it. */
+  over?: Pick<Result, "verdict" | "saved" | "won"> & { id: string };
+  /** Measured once more as the person kept it. */
+  again?: Omit<Result, "again" | "state"> & { state?: Result["state"] };
+}
+
+export interface Version {
+  id: string;
+  title: string;
+  why: string;
+  on: Record<string, Result>;
+  /** Against the code before, as `diff -u` writes it from its first `@@`. */
+  diff: string;
+  path: string;
+  files?: { path: string; diff: string }[];
+}
+
+export interface Trials {
+  kernel?: { function: string; path: string };
+  chips: Chip[];
+  /** The code before, by chip. */
+  before?: Record<string, Seen>;
+  versions: Version[];
+  /** The one the change holds now: 0 is the code before, and "" is code that
+   *  nobody measured. */
+  now?: string;
+  /** It is being measured as it is, for the first time. */
+  looking?: boolean;
+}
+
+/** The code before, where a version is asked for. */
+export const BEFORE = "0";
+
+/** What was measured of a task's kernel, where it has one. */
+export const trialsOf = (task?: { trials?: Trials | Record<string, never> }): Trials | null =>
+  task?.trials && "versions" in task.trials && (task.trials.looking || task.trials.chips.some((c) => c.before !== undefined)) ? (task.trials as Trials) : null;
+
+/** Whether a time is about what moving the data once takes: as in
+ *  codenib/tune/lens.py, which tells the agent so. */
+export const atItsLeast = (took: number, least: number) => took <= least * 1.1;
+
+/** A diff's hunks, from the text of it. */
+export function hunksOf(diff: string): { header: string; lines: string[] }[] {
+  const hunks: { header: string; lines: string[] }[] = [];
+  for (const line of diff.replace(/\n$/, "").split("\n"))
+    if (line.startsWith("@@")) hunks.push({ header: line, lines: [] });
+    else hunks[hunks.length - 1]?.lines.push(line);
+  return hunks;
+}
+
+/** The share of the time on each line of a hunk, in the hunk's own order: of
+ *  the code before on a line it takes out, and of the version on the rest. */
+export function sharesOf(before: Held[], after: Held[], hunk: { path: string; header: string; lines: string[] }): (number | undefined)[] {
+  const by = (held: Held[]) => new Map(held.filter((h) => h.path === hunk.path).map((h) => [h.line, h.share]));
+  const [was, is] = [by(before), by(after)];
+  let old = Number(/-(\d+)/.exec(hunk.header)?.[1] ?? "0");
+  return numbered(hunk.header, hunk.lines).map((l) => {
+    const share = l.sign === "-" ? was.get(old) : is.get(Number(l.n));
+    if (l.sign !== "+") old += 1;
+    return share;
+  });
+}
+
+export const percent = (share: number) => `${(Math.abs(share) * 100).toFixed(Math.abs(share) < 0.095 ? 1 : 0)}%`;
+export const ms = (n: number) => `${n.toFixed(n < 0.1 ? 3 : n < 1 ? 2 : n < 100 ? 1 : 0)} ms`;
+
+const chosen = new Map<string, string>();
+/** The version a review opens on: the one picked in the conversation. */
+export const choose = (task: string, version: string) => void chosen.set(task, version);
+export const chosenOf = (task: string) => chosen.get(task);

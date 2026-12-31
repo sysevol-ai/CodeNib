@@ -98,6 +98,7 @@ import { RepoContents } from "./ContextPane";
 import type { Trail } from "./RepoFiles";
 import { Composer } from "./Composer";
 import { Impact, type Reached } from "./Impact";
+import { Versions } from "./Versions";
 import { GoalPart } from "./GoalPart";
 import { Picture, SentPictures, TalkPlace } from "./Pictures";
 import { bring, originOf } from "@/lib/machines";
@@ -105,11 +106,16 @@ import { StepLetter } from "./StepLetter";
 import { SessionBar, useSession } from "./SessionBar";
 import { joinPictures, splitPictures } from "@/lib/pictures";
 import { TaskWhere, taskEnv } from "./TaskList";
+import { FarReads, useDataPaths } from "./FarReads";
+import { Measure, useMeasured } from "./Measure";
+import { Kernels, useKernels } from "./Kernels";
 import { modelLabel } from "@/lib/taskModel";
-import { answersOf, AskCard, useAnswer, type Answer } from "./AskCard";
+import { answersOf, AskBox, AskedLine, refuse, useAnswer, type Answer } from "./AskBox";
 import { SettingPicks, useNextSettings, useTaskSettings } from "./ModelPick";
 import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
 import { highlightCommand } from "@/lib/highlight";
+import { choose, trialsOf } from "@/lib/trials";
+import { isKernelCode } from "@/lib/dataPath";
 import { foldTurn, foldTurns, readingAt, useTalkPlan } from "@/lib/talkPlan";
 import { firstLine, Folding, FoldMark, TalkContents } from "./TalkContents";
 import { RunningHead } from "./RunningHead";
@@ -314,7 +320,9 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
   // The steps tell of a question sooner than the list of tasks does.
   const asking = useMemo(() => (running && events.length ? openAsks(events) : null), [running, events]);
   const now = useMemo(() => (task && asking ? { ...task, asking } : task), [task, asking]);
-  return { task: now, events, missing, running, reading: reading && !!task, saying: running ? saying : "", doing: running ? doing : null };
+  /** The agent waits for a yes or a no, and its steps hold what about. */
+  const asks = task?.status === "running" && !!asking?.length;
+  return { task: now, events, missing, running, asks, reading: reading && !!task, saying: running ? saying : "", doing: running ? doing : null };
 }
 
 /** What a working task says of itself: a stage such as the test run. What its
@@ -468,11 +476,14 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /** A command from where it does something: past what it exports and `cd`s. */
 const pastSetup = (command: string) =>
-  command.replace(/^\s*(?:(?:export(?:\s+\w+=(?:"[^"]*"|'[^']*'|[^\s;&"']*))+|cd\s+(?:"[^"]*"|'[^']*'|[^\s;&]+))\s*(?:;|&&|\n)\s*)+(?=\S)/, "");
+  named(command).replace(/^\s*(?:(?:export(?:\s+\w+=(?:"[^"]*"|'[^']*'|[^\s;&"']*))+|cd\s+(?:"[^"]*"|'[^']*'|[^\s;&]+))\s*(?:;|&&|\n)\s*)+(?=\S)/, "");
+
+/** CodeNib's own command that measures a kernel, without where it is kept. */
+const named = (command: string) => command.replace(/\S+ -I \S*\/tune\/cli\.py(?=\s|$)/g, "tune");
 
 /** A command the agent ran, coloured as in an editor. */
 function Command({ text }: { text: string }) {
-  const html = useMemo(() => highlightCommand(text), [text]);
+  const html = useMemo(() => highlightCommand(named(text)), [text]);
   return <Coloured className="mono hljs tp-command" html={html} />;
 }
 
@@ -731,6 +742,9 @@ function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
   );
 }
 
+/** The agent a thread was handed to, by the name the call gave it. */
+const handedTo = (name = "") => (/codex/i.test(name) ? "codex" : /antigravity|agy/i.test(name) ? "antigravity" : "");
+
 /** What CodeNib did for the person in a project: the thread it is about, how
  *  that stands now, and the way into it. */
 function AppStepRow({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
@@ -778,7 +792,7 @@ function AppStepRow({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
           <>
             <span className="tp-handed-name">{taskTitle(task, annotations)}</span>
             <span className="tp-handed-did">
-              {agentName(step.tool === "hand_over_thread" && /codex/i.test(step.given.agent ?? "") ? "codex" : task.agent)} in {repo.name.split("/").pop()}
+              {agentName((step.tool === "hand_over_thread" && handedTo(step.given.agent)) || task.agent)} in {repo.name.split("/").pop()}
             </span>
             <StatusMark status={taskNeed(task, annotations)} />
           </>,
@@ -954,6 +968,8 @@ export function StepList({
   taskId = "",
   agent,
   onAnswer,
+  onStop,
+  ofSubagent,
   seekIn = taskId,
   inside: opened,
   onInside,
@@ -992,6 +1008,10 @@ export function StepList({
   agent?: string;
   /** Tells a waiting agent whether it may. */
   onAnswer?: Answer;
+  /** Stops the agent, from where it asks. */
+  onStop?: () => void;
+  /** These are one subagent's own steps. */
+  ofSubagent?: boolean;
   /** The task whose steps these are, for a subagent's list. */
   seekIn?: string;
   /** The subagent whose steps show instead, where the screen keeps that; else
@@ -1329,9 +1349,15 @@ export function StepList({
     [],
   );
   const began = useMemo(() => runBegan(events), [events]);
+  // What waits for the person's word stands at the end, in the reply box's
+  // place; a list that only tells of the task says it on a line.
+  const open = useMemo(
+    () => (running ? events.filter((e) => e.kind === "ask" && e.call && e.seq > began && !answers.has(e.call)) : []),
+    [running, events, began, answers],
+  );
   const nameOf = useMemo(() => new Map(all.filter((e) => e.call && isSubagent(e)).map((e) => [e.call!, subagentName(e)])), [all]);
   const handedOut = useMemo(() => ({ all, running, began, open: setInside }), [all, running, began]);
-  const [goesOn, forks, asked] = [!!onGoOn, !!onForkAt, !!onAnswer];
+  const [goesOn, forks, answerable] = [!!onGoOn, !!onForkAt, !!onAnswer];
   const rows = useMemo(() => {
     let within = 0;
     return items.map((item, i) => {
@@ -1348,22 +1374,9 @@ export function StepList({
       ) : "looked" in item ? (
         <StepLooked key={item.looked[0].seq} events={item.looked} />
       ) : item.one.kind === "ask" ? (
-        <AskCard
-          key={item.one.seq}
-          e={item.one}
-          agent={agent}
-          from={item.one.within ? nameOf.get(item.one.within) : taskId ? undefined : ""}
-          answer={running && asked && item.one.seq > began ? told.onAnswer : undefined}
-          said={answers.get(item.one.call ?? "")}
-        >
-          {item.one.diff ? (
-            hunksOf(item.one.path ?? "", item.one.diff).map((h, n) => <HunkDiff key={n} hunk={h} />)
-          ) : item.one.command ? (
-            <pre className="tp-output tp-ask-cmd">
-              <Command text={item.one.command} />
-            </pre>
-          ) : null}
-        </AskCard>
+        answerable && open.includes(item.one) ? null : (
+          <AskedLine key={item.one.seq} e={item.one} said={open.includes(item.one) ? "waits" : answers.get(item.one.call ?? "")} />
+        )
       ) : item.one.kind === "wait" ? (
         <StepWait
           key={item.one.seq}
@@ -1393,7 +1406,7 @@ export function StepList({
       return "one" in item && item.one.kind === "you" ? [row, rest(within)] : row;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, results, answers, away, folding, plan, ends, running, offline, findFile, agent, told, goesOn, forks, asked, began, nameOf, taskId]);
+  }, [items, results, answers, away, folding, plan, ends, running, offline, findFile, agent, told, goesOn, forks, answerable, open]);
   if (bare) {
     const none = "This CodeNib keeps no step-by-step record for tasks.";
     if (!tail) return <p className="tp-empty">{none}</p>;
@@ -1405,7 +1418,7 @@ export function StepList({
     );
   }
   // A command still running says so on its own line.
-  const asks = running && events.some((e) => e.kind === "ask" && e.seq > began && !answers.has(e.call ?? ""));
+  const asks = open.length > 0;
   const lastStep = events[events.length - 1];
   const atWork = events.some((e) => isSubagent(e) && e.seq > began && !results.has(e.seq));
   const busyStep = (!!lastStep?.call && lastStep.kind !== "out") || atWork;
@@ -1494,6 +1507,25 @@ export function StepList({
           Working
           {runSince(events, events[0]?.at) && <Quiet since={events[events.length - 1].at} />}
         </li>
+      )}
+      {answerable && asks && (
+        <AskBox
+          asks={open}
+          agent={agent}
+          nameOf={(e) => (e.within ? nameOf.get(e.within) : ofSubagent ? "" : undefined)}
+          answer={told.onAnswer}
+          onStop={onStop}
+        >
+          {(e) =>
+            e.diff ? (
+              hunksOf(e.path ?? "", e.diff).map((h, n, all) => <HunkDiff key={n} hunk={h} bare={all.length === 1} />)
+            ) : (
+              <pre className="tp-output">
+                <Command text={e.command ?? ""} />
+              </pre>
+            )
+          }
+        </AskBox>
       )}
       {tail && <li className="tv-tail">{tail}</li>}
     </ol>
@@ -1599,6 +1631,7 @@ function SubagentWork({
         onInside={onInside}
         onPage={onPage}
         agent={agent}
+        ofSubagent
         onAnswer={onAnswer}
       />
     </SubagentView>
@@ -1726,14 +1759,21 @@ export function Checks({ checks, onAgain, repo }: { checks: NonNullable<Task["ch
 type DiffHunk = Hunk;
 
 /** The files a task changed so far, from its worktree's diff: asked again
- *  after each edit, and now and then for what its commands changed. */
-function useChangedFiles(repo: string, base: string | null, running: boolean, turn = false, edits = 0) {
+ *  after each edit, and now and then for what its commands changed. One that
+ *  ended with `nothing` changed says so itself, whatever was read before. */
+function useChangedFiles(repo: string, base: string | null, running: boolean, nothing: boolean, turn = false, edits = 0) {
   const { call } = useStore();
   const [files, setFiles] = useState<Changed[] | null>(null);
   const [pulled, setPulled] = useState<Pulled | null>(null);
   const [hunks, setHunks] = useState<DiffHunk[]>([]);
   useEffect(() => {
     if (!base) return;
+    if (nothing) {
+      setFiles([]);
+      setHunks([]);
+      setPulled(null);
+      return;
+    }
     let alive = true;
     // An empty list from before is asked for again, not shown as the answer.
     setFiles((was) => (was?.length ? was : null));
@@ -1761,7 +1801,7 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, tu
       window.clearInterval(timer);
     };
     // An edit just made shows at once, not at the next look.
-  }, [repo, base, running, turn, edits, call]);
+  }, [repo, base, running, nothing, turn, edits, call]);
   return { files, hunks, pulled };
 }
 
@@ -1880,7 +1920,7 @@ export function TaskView({
   const tools = useContext(TaskTools);
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
-  const { task, events, missing, running, reading, saying, doing } = useTaskEvents(repo, taskId);
+  const { task, events, missing, running, asks, reading, saying, doing } = useTaskEvents(repo, taskId);
   const session = useSession(repo, task, events.length);
   const talkAt = checkouts[repo]?.find((c) => c.task === taskId)?.key;
   const talkPlace = useMemo(() => ({ repo, task: taskId, worktree: task?.worktree, at: talkAt }), [repo, taskId, task?.worktree, talkAt]);
@@ -1938,6 +1978,7 @@ export function TaskView({
     repo,
     task?.kind === "change" ? base : null,
     running,
+    !running && !task?.worktree && !Object.keys(task?.diff ?? {}).length,
     hasTurn && lastTurn,
     // An edit is told when it starts and, by its result, when it is made.
     events.filter((e) => e.kind === "edit" || e.kind === "out").length,
@@ -1949,6 +1990,22 @@ export function TaskView({
     repo,
     task?.kind === "change" && task.worktree && files?.length ? base : null,
     events.filter((e) => e.kind === "edit").length + (running ? 0 : 1),
+  );
+  const kernels = useKernels(
+    repo,
+    task?.kind === "change" && task.worktree && files?.length && !running ? base : null,
+    events.filter((e) => e.kind === "edit").length,
+  );
+  const paths = useDataPaths(
+    repo,
+    task?.kind === "change" && task.worktree && !running && files?.some((f) => isKernelCode(f.path)) ? base : null,
+    task?.finished,
+  );
+  const trials = trialsOf(task);
+  const measured = useMeasured(
+    repo,
+    task?.kind === "change" && task.worktree && !running && files?.length ? base : null,
+    `${task?.finished} ${trials?.now}`,
   );
   const wrongDocs = useLeftBehind(
     repo,
@@ -1980,6 +2037,7 @@ export function TaskView({
   // reply can point at what the agent said or did. Selecting only offers it
   // (a small button by the words): selecting to copy changes nothing.
   const [quote, setQuote] = useState(() => draftOf(taskId).quote);
+  const [version, setVersion] = useState<string>();
   // What is written goes to a new fork that starts after this message.
   const [forkAt, setForkAt] = useState("");
   useEffect(() => {
@@ -2040,7 +2098,7 @@ export function TaskView({
     if (!here) return;
     const timer = window.setTimeout(() => {
       const at = document.activeElement;
-      if (at?.matches("input, textarea, [contenteditable=true]")) return;
+      if (at?.matches("input, textarea, [contenteditable=true], .tp-ask")) return;
       if (document.querySelector("[role=dialog], [role=menu]")) return;
       box.current?.focus({ preventScroll: true });
     }, 0);
@@ -2101,6 +2159,16 @@ export function TaskView({
    *  line of the file. */
   const openAny = (file: string, line?: number) =>
     changedPaths.has(file) && ((!line && seesChanges()) || !checkout) ? openFile(file) : readFile(file, line);
+  /** One of the versions tried becomes the change, measured again first. */
+  const keepVersion = async (v: string) => {
+    setVersion(v);
+    try {
+      await call(repo, "POST", `${base}/versions/${v}/keep`);
+    } catch (e) {
+      toast.error(message(e));
+    }
+    await refreshNotes(repo);
+  };
   // The repository's docs that link to lines this change edited: each may
   // now say something wrong, and can be updated in the same change.
   const repoDocs = d?.tree?.docs ?? [];
@@ -2496,15 +2564,18 @@ export function TaskView({
         // A menu opened from this page bubbles its keys here though it is drawn
         // elsewhere: the Esc that closes it is not one that stops the agent.
         if (e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return;
+        // Nor is one that ends a word typed with an input method.
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         // Esc stops the agent, as in a terminal.
         if (e.key === "Escape" && shown) {
           e.preventDefault();
           closeFiles();
           return;
         }
-        if (e.key === "Escape" && task.status === "running" && task.kind === "change") {
+        // While it asks for something, Esc says no to that instead.
+        if (e.key === "Escape" && task.status === "running" && (asks || task.kind === "change")) {
           e.preventDefault();
-          stop();
+          if (!e.repeat && !refuse(e.currentTarget)) stop();
           return;
         }
         // Otherwise Esc leaves the box for the words above it (⌘L comes back).
@@ -2614,6 +2685,7 @@ export function TaskView({
                 setQuote(offer.text);
                 setOffer(null);
                 window.getSelection()?.removeAllRanges();
+                box.current?.focus({ preventScroll: true });
               }}
             >
               <Quote /> Quote in reply
@@ -2634,6 +2706,7 @@ export function TaskView({
             findFile={findFile}
             agent={task.agent}
             onAnswer={onAnswer}
+            onStop={task.kind === "change" ? stop : undefined}
             onGoOn={canGoOn ? () => void say(GO_ON) : undefined}
             turns={task.turns}
             onForkAt={
@@ -2649,7 +2722,35 @@ export function TaskView({
             onPage={(page) => go({ kind: "page", repo, page, checkout })}
             tail={
               <>
+                {trials && (
+                  <Versions
+                    trials={trials}
+                    picked={version}
+                    onPick={setVersion}
+                    onOpen={(v) => {
+                      choose(task.id, v);
+                      go({ kind: "review", repo, task: task.id });
+                    }}
+                    onLine={readFile}
+                    onPoint={(held) => {
+                      const said = `${held.path}:${held.line}, ${Math.round(held.share * 100)}% of the time\n${held.text}`;
+                      setQuote((was) => (was ? `${was}\n${said}` : said));
+                      box.current?.focus();
+                    }}
+                    onKeep={running || !task.worktree ? undefined : keepVersion}
+                  />
+                )}
+                {!running && task.status === "needs_review" && base && (
+                  <Measure
+                    {...measured}
+                    repo={repo}
+                    base={base}
+                    title={events.reduce((said, e) => (e.kind === "you" && e.text ? e.text : said), first?.text ?? "")}
+                  />
+                )}
                 {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} repo={repo} />}
+                {!running && task.status === "needs_review" && <Kernels reach={kernels} onOpen={readFile} />}
+                {!running && task.status === "needs_review" && <FarReads paths={paths} onOpen={readFile} />}
                 {!running && task.status === "needs_review" && (
                   <Impact
                     places={reach}
@@ -2711,6 +2812,7 @@ export function TaskView({
                       : undefined
                   }
                   onStop={task.status === "running" && task.kind === "change" ? stop : undefined}
+                  asks={asks}
                   waiting={waiting}
                   onTakeBack={takeWaiting}
                   chips={

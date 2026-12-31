@@ -11,6 +11,7 @@ export const MODELS: Record<WriterId, { id: string; label: string }[]> = {
     { id: "haiku", label: "Haiku" },
   ],
   codex: [{ id: "", label: "Default" }],
+  antigravity: [{ id: "", label: "Default" }],
 };
 
 const KEY = "codenib.task-model:";
@@ -44,16 +45,19 @@ export function useTaskModel(agent: WriterId): string {
 }
 
 /** How hard each agent can be asked to think, as its `--effort` (Claude
- *  Code) or `model_reasoning_effort` (Codex) takes it; "" for its default. */
+ *  Code), `model_reasoning_effort` (Codex) or thinking level (Antigravity)
+ *  takes it; "" for its default. */
 export const EFFORTS: Record<WriterId, string[]> = {
   "claude-code": ["", "low", "medium", "high", "xhigh", "max"],
   codex: ["", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+  antigravity: ["", "none", "low", "medium", "high", "xhigh", "max"],
 };
 
 /** What to offer until the agent has said what its models take. */
 export const COMMON_EFFORTS: Record<WriterId, string[]> = {
   "claude-code": EFFORTS["claude-code"],
   codex: ["", "low", "medium", "high"],
+  antigravity: ["", "low", "medium", "high"],
 };
 
 export const effortLabel = (effort: string) =>
@@ -107,7 +111,15 @@ const CODEX_MODES: typeof MODES = [
   { id: "plan", label: "Plan", says: "Writes a plan first, and starts once you agree" },
 ];
 
-export const modesOf = (agent: WriterId | string) => (agent === "codex" ? CODEX_MODES : MODES);
+/** Antigravity asks as Claude Code does; left alone, its sandbox decides. */
+const ANTIGRAVITY_MODES: typeof MODES = [
+  ...MODES.filter((m) => m.id === "manual" || m.id === "acceptEdits"),
+  ...CODEX_MODES.filter((m) => m.id === "plan"),
+  { id: "", label: "Auto", says: "Works on its own; on a Mac, inside a sandbox" },
+];
+
+export const modesOf = (agent: WriterId | string) =>
+  agent === "codex" ? CODEX_MODES : agent === "antigravity" ? ANTIGRAVITY_MODES : MODES;
 
 /** The mode to show as chosen: left alone, Claude Code works on its own. */
 export const modeOf = (agent: WriterId | string, mode: string) => {

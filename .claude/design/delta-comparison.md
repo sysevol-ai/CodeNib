@@ -24,7 +24,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Where work is listed | Threads under each project in the sidebar; pins, bookmarks, tags, archive, unread dots | Threads under each project, at launch; pin, archive, tags (Inbox filter); forks nested | Close |
 | Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N or a project's plus adds a thread to the sidebar at once, and its words are kept until they are sent; @files, /commands, ! in a change's reply box, model, effort and permission mode pickers | Close |
 | Pictures in a message | Shown at full width, as thumbnails or folded, whichever is chosen | Pasted or dropped, sent to Claude Code and Codex as pictures; shown small, a click shows one whole, as with those the agent looked at | Close; one size only |
-| What an agent may do | Permission requests answered in the thread; permission profiles, and a sandbox for its commands | Claude Code's modes for each task; in Manual and Accept edits it asks in the conversation, with the lines or the command. Codex keeps its own sandbox | Close; no profiles to share between tasks |
+| What an agent may do | Permission requests answered in the thread; permission profiles, and a sandbox for its commands | Claude Code's modes for each task; in Manual and Accept edits it asks in the reply box's place, with the lines or the command, answered from the keyboard. Codex keeps its own sandbox | Close; no profiles to share between tasks |
 | Watching work | Transcript as a document, live tool calls | Task view: each command with its output and each edit with its diff, in place; the words show as they are written | Close |
 | Files beside the work | File pane splits next to the thread, tabs, breadcrumb; the thread rewraps as an edge is dragged | The conversation, the file (changes or an editor) and the docs and files stand side by side; every edge drags and the conversation rewraps at each move, its reading place kept | Close |
 | Review | Changes panel: uncommitted, last turn, vs default branch, since cursor | Review view: whole change, hunk accept/discard; last turn; your own uncommitted edits, with tree marks; the branch vs the default branch | Close |
@@ -334,7 +334,7 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   own.
 - Files and the web page open as tabs, one at a time; Delta can split that
   area.
-- The sidebar groups by repository only; Delta also groups by time, state,
+- The sidebar groups by project only; Delta also groups by time, state,
   owner or tag, and lists background terminals. There is no terminal in the
   window.
 - Dropping a task into the box does not link it; in Delta it does.
@@ -536,6 +536,64 @@ Prompted by a person who saw "Connection lost" many times on a Mac.
   wake and opens a dead connection again, instead of waiting for SSH to notice.
 - Not yet seen on a Mac: a night with the new version.
 
+### Choosing the project and the machine (2026-12-28)
+
+Prompted by a person asking how a GitHub project gets onto another machine than
+the Mac, and for a chooser like the one Claude Code starts with.
+
+- **Two picks, not one.** The bar under a new thread had one menu with every
+  checkout under its machine. It now has the project, listed once, and beside it
+  the machine. Claude Code asks the same two things; Delta has no machines.
+- **Nothing happens on a pick.** The project goes to the machine on send, and
+  what was written follows by itself, so a wrong pick costs nothing.
+- **A host uses its own access.** When it has none, this Mac sends its commits
+  over SSH. No sign-in travels.
+- Not a third pick for a cloud: CodeNib has none, and a host is that.
+- **The project from wherever it is.** The bar's list finds what *Open a
+  project* finds, and *Start from scratch* makes an empty one. Delta starts a
+  thread in a folder that is open already; here the words may come first and the
+  folder after them. A folder opens on the pick, since there is nothing to put
+  anywhere.
+- **A project still to come has its own row.** The unsent thread stands in the
+  sidebar under the name it will have, and no page shows the docs and files of
+  the project it was begun in.
+- **One list for a project (2026-12-29).** Its threads from every machine stand
+  under one row, in the order they had: what works or waits first. A person
+  looks for what they asked for, not for where it runs, so the machine is a
+  quiet word at the end of the row. This Mac goes unsaid, unless the thread came
+  back from another machine and stands under one there. Delta lists a project's
+  threads under one row too, all from the same computer.
+  A row stands three steps in at most: work that goes back and forth more often
+  than that stays listed, level with the last step.
+- **The other machines come up with the project.** The list would otherwise mix
+  what is so with what was so when the app closed. One that does not answer is
+  left alone, and its rows stay as last seen.
+- **An origin counts for the server it reaches.** `git@github-work:a/b` is
+  github.com's `a/b` when that machine's SSH says so. Projects saved before are
+  looked at again when the app opens.
+- Not tried on a Mac, nor with a real agent on a host.
+
+### How data moves in kernel code (2026-12-29)
+
+Prompted by a person asking what an ADE for systems work has that a plain one
+does not. Nothing seen of Delta so far treats kernel code apart from other code;
+it was not opened again for this.
+
+- **The memory stands beside the line.** The review draws how far each line
+  goes, from `threadgroup` or `shared` to `device` or `global`, and names the
+  line that had the same element first. The words are the source's own.
+- **Only what the source shows.** No times, no hit rates and no "bottleneck":
+  nothing was measured. What could not be followed is said too, by function
+  under the conversation and by line in the review, so that no silence reads as
+  "no memory here".
+- **The list stays when a line of it opens.** It moves with the conversation to
+  the left of the file, at the same height, so its rows can be gone through one
+  after the other.
+- **One width for a file's marks**, so that they stand in line from one hunk to
+  the next.
+- Not tried on a Mac, nor beside a measured run. A profiler's counters per line
+  would go on the same marks.
+
 ### A view of our own: the data path (2026-12-29)
 
 Prompted by a look at t3code 0.1.18 beside CodeNib, and by the choice to build a
@@ -605,3 +663,117 @@ up, so the app needs lenses. The first one needs nothing from the chip's maker.
   button were checked on Linux, where they refuse; the Swift program was run on
   the Mac by hand.
 - **Delta and t3code** have nothing that runs a kernel.
+
+### An agent's request in the box's place (2026-12-30)
+
+Prompted by reading how Lody (an open-source app for running agents) sets its
+permission requests. Delta answers them in the thread; it was not opened again
+for this.
+
+- **It stands where the reply is written.** As a card in the conversation it
+  scrolled away, while the box under it went on saying that the agent works. It
+  is the last line now, and stays at the page's foot while one reads further up.
+- **No answer by accident.** ↩ does nothing until an arrow or Tab has chosen an
+  answer, so one meant for a message never says yes. It does not take the keys
+  from a box with words in it, a menu or a dialog.
+- **Esc says no to the one request** instead of stopping the agent; the square
+  beside the answers stops it.
+- **One at a time**, with "1 of 2", where each used to have its own card.
+- Taken away: the card's border and the box that could not be used meanwhile.
+- Not tried on a Mac, nor with a real agent.
+
+### Making a kernel faster (2026-12-30)
+
+The aim: from "why is it slow" to "which version stays" without leaving the
+window, and quicker than a terminal with a profiler. Delta has nothing for it.
+
+- **The loop.** The agent writes down once how the kernel is called. CodeNib
+  runs it, says how much is computing and how much is waiting for memory, and on
+  which lines; then it measures each version against the code before and against
+  the best so far. A line can be pointed at, a version kept from the sheet.
+- **Against a terminal.** SciPy's `cdist_euclidean` on 1,000 by 1,000 points of
+  64 columns, one thread of a shared Intel Xeon, the same words to the same
+  agent (Claude Code), one after the other:
+
+  | | The window, twice | The terminal, once |
+  | --- | --- | --- |
+  | To the end | 5 min 12 s, 4 min 5 s | 13 min 34 s |
+  | Time saved in the end | 82%, 79% | 85% |
+  | Cost | $1.83, $1.29 | $4.77 |
+  | One more idea, afterwards | 39 s, its verdict after 25 s | 44 s |
+
+- **What that shows.** The time won is at the start: in the terminal the agent
+  first writes its own benchmark, answer check and profile. Once it has them, one
+  more idea takes as long as here. The terminal's version was also a little
+  better. What the window adds from then on is that the numbers are not the
+  agent's own, and that every version stays on one sheet.
+- **A kernel that waits for memory.** A 2048 by 2048 transpose: the sheet said
+  81% waiting after 22 s, and an 89% saving stood after 83 s.
+- **What was wrong at first.** Two good versions were compared by their savings
+  over the old code, which a noisy machine moves by more than they differ. They
+  now run side by side.
+- **On an H100.** A row softmax, 4,096 by 4,096, measured by the program itself
+  and not through the window, twice. *Kept on the chip* reads each row once and
+  works on it in the chip's own memory; *stored early* writes the exponentials
+  to the output first.
+
+  | | NVIDIA H100, two runs |
+  | --- | --- |
+  | Before | 0.086, 0.094 ms |
+  | Of it, waiting for memory | 32%, 42% |
+  | Kept on the chip | 15.3%, 17.4% saved |
+  | Stored early | no gain |
+  | Moving the data once | 0.081 ms |
+
+  Kept on the chip, the H100's kernel takes 0.079 to 0.081 ms, as long as moving
+  its data once, so little is left to win. From the source to why it is slow, by
+  line, took 21 and 30 s, and a version's verdict 18 to 32 s. The first run
+  shared the GPU with someone's training.
+- **What the GPU showed to be wrong.** The kernel waited for memory 32% of its
+  time and its lines about 70% of theirs. The lines' figure was the GPU's own
+  stall reasons, which count threads that wait while others work. Every line is
+  now measured the way the whole is.
+- **On an M6, against a terminal.** The same words to the same agent and model
+  for the same softmax, twice each, every run in a fresh copy. *Really saved* is
+  measured afterwards by one program for all of them, two rounds each.
+
+  | | The window | The terminal |
+  | --- | --- | --- |
+  | Why it is slow, before any edit | after 19 s, 38 s | not told |
+  | To the end | 7 min 15 s, 4 min 44 s | 5 min 2 s, 9 min 21 s |
+  | Of it, lost to dead connections | not known, 2 min 5 s | 1 min 24 s, 3 min 55 s |
+  | Cost | $0.58, $0.63 | $0.56, $0.48 |
+  | Ideas tried and judged | 4, 3 | 1, 1 |
+  | Really saved | 6%, 8% | 7%, 6% |
+  | What was said | 6 to 7%, 8% | no gain, 10% |
+
+- **What that shows.** Not a faster way: the times overlap, the cost is the same,
+  and so is the kernel in the end. What differs is what one knows. In one of two
+  terminal runs the agent's own benchmark could not tell a gain of 7% from noise;
+  it said the version was no faster and offered to take it back. The window's
+  words were right both times. One small kernel, with little to win (moving the
+  data takes 0.8 of 0.95 ms).
+- **The first run in the window was wrong.** It ended on "31% saved" for a version
+  that is 6 to 7% slower.
+- **The clock was wrong on a Mac.** To keep the GPU from slowing down,
+  something runs right before the kernel. It was not waited for, and a Mac's GPU
+  ran both at once: the kernel read 2.0 ms where it takes 0.95 ms. Versions that
+  spare memory looked good because they shared it better, and the agent followed.
+  A benchmark the agent wrote for itself in a terminal showed the mistake.
+- **And too short.** Woken for 2 ms, an M6 computes at two thirds of its speed in
+  one process and at all of it in the next, so the same code waited for memory
+  0% or 54% of its time. After 8 ms the same code says 48% and 49%.
+- **What to take from it.** Taking turns, new data and many repeats do not catch
+  a clock that is wrong for both sides. Each kind of chip needs its times held
+  against a benchmark written apart from this one before its verdicts are shown
+  to anyone. That is done for the M6 now (0.93 to 0.97 ms here, 0.94 to 1.00 ms
+  there). On the H100 an earlier, separate program agreed on which version wins,
+  with 11.6% saved.
+- **Small gains were missed.** Of two rounds on the terminal's version one said
+  5.9% faster, 12 of 12 turns; the other gave up after 7 turns, two of them
+  lost. A version may now lose three turns of eighteen. In a simulation with
+  bursts of noise that finds a gain of 6% in 93 of 100 rounds instead of 74, and
+  calls no gain a gain no more often than before (under 1 in 150).
+- **Not shown.** That the window is the quicker way on a GPU. Nothing here was
+  timed against Nsight: on the server at hand its command-line tool
+  stops at a lock file that another user left. On a Mac the lines stay unknown.

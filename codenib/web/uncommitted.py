@@ -138,11 +138,12 @@ def _diff(repo_dir: str, base: str) -> str:
     )
 
 
-def changes(repo_dir: str) -> Dict[str, object]:
-    """The changed files and their hunks against the last commit."""
+def changes(repo_dir: str, base: str = "HEAD") -> Dict[str, object]:
+    """The changed files and their hunks against the last commit, or the hunks
+    against another one."""
 
     state = status(repo_dir)
-    patch = _diff(repo_dir, "HEAD") if _has_head(repo_dir) else ""
+    patch = _diff(repo_dir, base) if _has_head(repo_dir) else ""
     return _with_hunks(repo_dir, state, patch)
 
 
