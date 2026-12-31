@@ -8,7 +8,7 @@ abandons what a note describes, update its status line in the same change.
 |------|--------|-------|
 | [delta-comparison.md](delta-comparison.md) | current | The desktop app beside Zed's Delta: the comparison table and what is still to do |
 | [kernel-measurement.md](kernel-measurement.md) | current, one question open | `codenib/tune` and `codenib/lens`: what each measures and how both came to be on main |
-| [crew-orchestration.md](crew-orchestration.md) | current | Several agents on one goal (behind the `crew` experiment) |
+| [agents-of-agents.md](agents-of-agents.md) | current | Subagents, Claude Code workflows and Codex's helpers in a thread: what each stream tells and how it is shown |
 | [threads-together.md](threads-together.md) | current | Threads that message each other and move between machines |
 | [wiki-threads-overlay.md](wiki-threads-overlay.md) | current | GitHub threads on the code a Wiki page explains |
 | [deltadb-lessons.md](deltadb-lessons.md) | proposal | Turn fencing and other ideas from DeltaDB |
@@ -18,6 +18,7 @@ abandons what a note describes, update its status line in the same change.
 | [graph-edge-labels-plan.md](graph-edge-labels-plan.md) | shipped, then left behind | Model-written labels on graph edges |
 | [graph-frontend-direction.md](graph-frontend-direction.md) | history | The Wiki's graph view, removed in #1038 |
 | [graph-viz-refactor-plan.md](graph-viz-refactor-plan.md) | abandoned | A Cytoscape refactor plan |
+| [crew-orchestration.md](crew-orchestration.md) | history | Crew, our own split of a goal between agents, removed on 2026-12-31 |
 | [agent-runtime.md](agent-runtime.md) | history | Pre-load versus skills: §0 is the verdict |
 | [preload-vs-skill-architecture.md](preload-vs-skill-architecture.md) | history | The architecture that experiment tested |
 | [preload-aware-harness.md](preload-aware-harness.md) | history | The adaptive pre-load runtime, now test-only |

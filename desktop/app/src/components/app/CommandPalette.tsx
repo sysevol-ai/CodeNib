@@ -1,4 +1,3 @@
-import { setExperiment, useExperiment } from "@/lib/experiments";
 import {
   AlignVerticalJustifyCenter,
   ArrowLeft,
@@ -104,7 +103,6 @@ interface StepHit {
 }
 
 export function CommandPalette() {
-  const crewOn = useExperiment("crew");
   const {
     palette,
     setPalette,
@@ -293,13 +291,6 @@ export function CommandPalette() {
           },
         ]
       : []),
-    {
-      id: "experiment-crew",
-      title: crewOn ? "Experiments: stop offering Crew" : "Experiments: offer Crew (several agents on one goal)",
-      words: "experiment crew team agents parallel swarm multi",
-      icon: <Waypoints />,
-      run: () => setExperiment("crew", !crewOn),
-    },
     ...(here && paths.some(isPython)
       ? [
           {

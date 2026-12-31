@@ -28,6 +28,11 @@ from .live_input import Talk
 PIECES = ('{"method":"item/agentMessage/delta"', '{"method":"item/reasoning/')
 
 _SAY = "say:"
+#: What the agent is told when the subagents it did not wait for are done.
+_THEY_ARE_DONE = (
+    "(From CodeNib: the agents you started are done. Take up what they did, "
+    "check it, and finish the work.)"
+)
 
 
 def _input(text: str) -> List[Dict[str, Any]]:
@@ -110,7 +115,15 @@ class CodexTalk(Talk):
         #: Subagents' threads: id -> the call that started it, the call that
         #: one was made within, and the last thing it said.
         self._subs: Dict[str, List[str]] = {}
-        self._before: Optional[Dict[str, int]] = None
+        #: Those of them that still work, and whether the agent answered
+        #: without waiting for them: the run then goes on until they are done.
+        self._at_work: Set[str] = set()
+        #: Threads that were done before their start was told.
+        self._done: Set[str] = set()
+        self._waits = False
+        #: The tokens of each thread, and what a resumed one had before.
+        self._used: Dict[str, Dict[str, int]] = {}
+        self._before: Dict[str, Dict[str, int]] = {}
         self.usage: Dict[str, int] = {}
 
     # --- What is written ---------------------------------------------------------
@@ -173,6 +186,8 @@ class CodexTalk(Talk):
             self._unheard[ident] = _Message(text, prompt or text, given, event)
             # Without a turn to add it to, it is given once there is one.
             line = self._steer(ident) if self._active else ""
+            if self._waits and not self._starting:
+                line = self._begin(prompt or text, ident)
         if not line or self._write(stdin, line):
             return True
         with self._changed:
@@ -220,14 +235,14 @@ class CodexTalk(Talk):
             begun = self._handed_out(method, params)
             if begun:
                 return begun, False
+        if method == "thread/tokenUsage/updated":
+            self._count(params)
         if params.get("threadId", self.session) != self.session:
-            return self._subagent(method, params), False
+            return self._subagent(method, params, out), False
         if method == "turn/started":
-            self.began, self._starting = True, False
+            self.began, self._starting, self._waits = True, False, False
             self._active = str((params.get("turn") or {}).get("id") or "")
             out += [self._steer(i) for i in self._unheard if i not in self._handed]
-        elif method == "thread/tokenUsage/updated":
-            self._count(params.get("tokenUsage") or {})
         elif method == "item/agentMessage/delta":
             self._words += str(params.get("delta") or "")
             if not self._words.lstrip().startswith("{"):
@@ -273,13 +288,26 @@ class CodexTalk(Talk):
             return []
         call = str(item.get("id") or threads[0])
         self._subs[str(threads[0])] = [call, within, ""]
+        if str(threads[0]) not in self._done:
+            self._at_work.add(str(threads[0]))
         step = {**subagent_event(what or "Part of the work", prompt), "call": call}
         return [{**step, "within": within} if within else step]
 
-    def _subagent(self, method: str, params: Dict[str, Any]) -> List[Dict[str, Any]]:
-        sub = self._subs.get(str(params.get("threadId")))
+    def _subagent(
+        self, method: str, params: Dict[str, Any], out: List[str]
+    ) -> List[Dict[str, Any]]:
+        thread = str(params.get("threadId"))
+        sub = self._subs.get(thread)
         if sub is None:
+            if method == "turn/completed":
+                self._done.add(thread)
             return []
+        if method == "turn/started":
+            self._at_work.add(thread)
+        elif method in ("turn/completed", "thread/closed"):
+            self._at_work.discard(thread)
+            if self._waits and not self._at_work and not self._starting:
+                out.append(self._begin(_THEY_ARE_DONE))
         call, within, last = sub
         item = params.get("item") or {}
         if method == "item/completed" and item.get("type") == "agentMessage":
@@ -340,17 +368,22 @@ class CodexTalk(Talk):
             return _edits(item)
         return []
 
-    def _count(self, told: Dict[str, Any]) -> None:
+    def _count(self, params: Dict[str, Any]) -> None:
+        """What each thread used, the subagents' included."""
+
+        told, thread = params.get("tokenUsage") or {}, str(params.get("threadId") or "")
         total, last = told.get("total") or {}, told.get("last") or {}
         names = {"input_tokens": "inputTokens", "output_tokens": "outputTokens"}
-        if self._before is None:  # a resumed thread counts from its start
-            self._before = {
+        if thread not in self._before:  # a resumed thread counts from its start
+            self._before[thread] = {
                 k: int(total.get(v) or 0) - int(last.get(v) or 0)
                 for k, v in names.items()
             }
-        self.usage = {
-            k: int(total.get(v) or 0) - self._before[k] for k, v in names.items()
+        before = self._before[thread]
+        self._used[thread] = {
+            k: int(total.get(v) or 0) - before[k] for k, v in names.items()
         }
+        self.usage = {k: sum(u[k] for u in self._used.values()) for k in names}
 
     def _next(self, out: List[str]) -> bool:
         """Begin a turn with what came as the last one ended."""
@@ -370,6 +403,8 @@ class CodexTalk(Talk):
         if answer:
             self.answers.append(answer)
         self._handed -= set(self._unheard)  # one given as it ended is refused
-        if not self._next(out):
-            return [], True
-        return ([{"kind": "result", "text": answer}] if answer else []), False
+        if self._next(out):
+            return ([{"kind": "result", "text": answer}] if answer else []), False
+        # Codex keeps its subagents only as long as it runs.
+        self._waits = bool(self._at_work)
+        return [], not self._waits

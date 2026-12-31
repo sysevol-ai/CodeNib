@@ -40,7 +40,7 @@ export function expandCommand(text: string, commands: RepoCommand[]): string {
 export const runBy = (id: WriterId) => ({ agent: id, model: taskModel(id), effort: taskEffort(id) });
 
 /** What the next new thread runs with. */
-export const chosenFor = (id: WriterId, crew: boolean): Chosen => ({ ...runBy(id), mode: taskMode(id), crew });
+export const chosenFor = (id: WriterId): Chosen => ({ ...runBy(id), mode: taskMode(id) });
 
 /** A thread can start in it: its service answers, and git keeps its folder. */
 export const canStart = (project: RepoView | undefined, d: RepoData | undefined) =>
@@ -52,7 +52,7 @@ export function useSendThread() {
   const store = useStore();
   const now = useRef(store);
   now.current = store;
-  return useRef(async (repo: string, id: string, { crew, mode, ...how }: Chosen) => {
+  return useRef(async (repo: string, id: string, { mode, ...how }: Chosen) => {
     const { repos, data, call, agents, hosts, setAccountsOpen, refreshNotes, go } = now.current;
     const thread = theThread(repo, id);
     const project = repos.find((r) => r.path === repo);
@@ -76,16 +76,14 @@ export function useSendThread() {
         text: expandCommand(thread.text, commands),
         on: {},
       });
-      const task = crew
-        ? await call<Task>(repo, "POST", `${base}/crews`, { annotation: note.id, ...how })
-        : await call<Task>(repo, "POST", `${base}/tasks`, {
-            annotations: [note.id],
-            ...how,
-            // CodeNib itself changes nothing: a mode chosen for changes, such as
-            // Plan, would hold it back where no bar shows it.
-            mode: project.home ? "" : mode,
-            separate: true,
-          });
+      const task = await call<Task>(repo, "POST", `${base}/tasks`, {
+        annotations: [note.id],
+        ...how,
+        // CodeNib itself changes nothing: a mode chosen for changes, such as
+        // Plan, would hold it back where no bar shows it.
+        mode: project.home ? "" : mode,
+        separate: true,
+      });
       // The task's own screen reads it from the notes: have them first.
       await refreshNotes(repo);
       // Someone reading elsewhere by now is not pulled away.

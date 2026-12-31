@@ -20,7 +20,7 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 #: The colours themselves, and those of code.
 PALETTES = {"tokens.css", "code.css"}
 #: Sheets of one feature each. The others are layers that style the same things.
-FEATURES = "code crew datapath experiment megakernel replay system versions".split()
+FEATURES = "code datapath experiment megakernel replay system versions".split()
 SIZES = {"13px", "14px", "15px", "16px", "22px", "28px", "0", "inherit"}
 WEIGHTS = {"400", "500", "600", "inherit", "normal"}
 

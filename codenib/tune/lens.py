@@ -7,7 +7,9 @@
   data on one small piece of memory. It does the same work and touches the
   same addresses, but its data is always close by. What that saves is what it
   spends waiting for memory. The rest is not all computing: reads out of order
-  cost time even when the data is close by, and that is not told apart.
+  cost time even when the data is close by. An agent tells the two apart with
+  an experiment of its own (``probe`` in loop.py): the kernel with its
+  arithmetic left out.
 - **Least time.** Reading every input and writing every output once, on this
   chip, with nothing computed. A version cannot do much better than that.
 - **By line.** Many times a second, which line it is on: once as it is, once
@@ -241,8 +243,8 @@ def words(sight: Sight, tree: Path) -> str:
     if waiting is not None:
         out.append(
             f"{waiting:.0%} of it is waiting for memory: with its data close by "
-            f"it takes {sight.near:.4g} ms. The rest is computing, and reading "
-            "what is close by: many small reads out of order cost time there too."
+            f"it takes {sight.near:.4g} ms. The rest is computing, or reading in "
+            "small pieces and out of order: this does not tell which."
         )
     if sight.least:
         out.append(

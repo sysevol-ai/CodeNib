@@ -9,13 +9,16 @@ import json
 import subprocess
 import sys
 import textwrap
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from codenib.annotations import AnnotationError, AnnotationStore, TaskStore
+from codenib.annotations.model import new_id
 from codenib.annotations.runner import (
     FinishConflict,
+    _make_workspace,
     accept,
     branch_name,
     compare_url,
@@ -84,6 +87,20 @@ def test_the_folder_is_named_after_the_github_origin(
 ) -> None:
     git(git_repo, "remote", "add", "origin", "git@github.com:Acme/calc.git")
     assert task_worktree(git_repo, "01ABC") == _task_worktrees / "Acme/calc/01abc"
+
+
+def test_worktrees_made_at_the_same_time_do_not_undo_each_other(git_repo: Path) -> None:
+    base = git(git_repo, "rev-parse", "HEAD").strip()
+    ids = [new_id() for _ in range(8)]
+
+    def make(ident: str) -> None:
+        _make_workspace(git_repo, task_worktree(git_repo, ident), base, ident, False)
+
+    with ThreadPoolExecutor(len(ids)) as pool:
+        list(pool.map(make, ids))  # raises what one of them raised
+
+    tracked = git(git_repo, "ls-files").split()
+    assert all((task_worktree(git_repo, i) / tracked[0]).is_file() for i in ids)
 
 
 def test_a_failed_run_with_no_change_leaves_nothing(
@@ -216,15 +233,13 @@ def test_merge_needs_the_whole_change_and_a_local_wiki(
         accept(git_repo, done.id, mode="squash")
 
 
-FAKE_GH = textwrap.dedent(
-    """
+FAKE_GH = textwrap.dedent("""
     import json, os, sys
     from pathlib import Path
     Path(os.environ["FAKE_GH_LOG"]).write_text(json.dumps(
         {"argv": sys.argv[1:], "cwd": os.getcwd()}))
     print("https://github.com/acme/calc/pull/7")
-    """
-)
+    """)
 
 
 def test_a_pull_request_pushes_the_branch_and_keeps_the_worktree(
