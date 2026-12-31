@@ -17,7 +17,7 @@ from __future__ import annotations
 
 #: 1: the file editor, outline and names (files/raw, files/write,
 #: files/outline, nav/names), file history (memory/file), uncommitted
-#: changes and doc updates. 2: the time machine (replay), crews, what
+#: changes and doc updates. 2: the time machine (replay), what
 #: goes between machines. 3: a thread's steps as they are taken and what its
 #: agent does (events with ``wait``, ``doing``). 4: ``doing`` tells that the
 #: agent tries to reach the model again, and a drop mended at once is no step.

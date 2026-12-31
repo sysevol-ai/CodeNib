@@ -111,7 +111,7 @@ def test_change_impact_shows_the_recorded_guard_report(theme: str) -> None:
     assert run["full_suite"]["failed"] == [failed]
 
 
-def test_readme_images_are_the_two_wiki_captures_and_drawn_figures() -> None:
+def test_readme_images_are_the_product_captures_and_drawn_figures() -> None:
     used = set(re.findall(rf"{re.escape(RAW)}assets/readme/([\w.-]+)", README))
     shipped = {path.name for path in (ROOT / "assets" / "readme").iterdir()}
     assert used == shipped - KEPT

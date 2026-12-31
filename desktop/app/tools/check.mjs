@@ -9,6 +9,21 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
+/** What stands in the page: the end of the conversation, what is written and
+ *  not sent, where the keys go, and what a toast says. */
+const standing = () => {
+  const words = (at, n) => (document.querySelector(at)?.innerText ?? "").trim().slice(-n);
+  const on = document.activeElement;
+  return {
+    head: words(".tv-head", 200),
+    log: words(".tv-log", 900),
+    live: document.querySelector(".tp-events")?.dataset.live,
+    by: words(".tv-by", 120),
+    unsent: document.querySelector(".tv-box textarea")?.value,
+    keys: on && `${on.tagName.toLowerCase()}.${on.className}`.slice(0, 120),
+    toasts: [...document.querySelectorAll("[data-sonner-toast]")].map((t) => t.innerText),
+  };
+};
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Playwright comes from the repository's web/ dev dependencies.
 const require = createRequire(process.env.PLAYWRIGHT_FROM || path.join(here, "../../../web/package.json"));
@@ -18,7 +33,8 @@ const [out, reposJson, base = "http://127.0.0.1:8735"] = process.argv.slice(2);
 const repos = JSON.parse(reposJson);
 const engines = (process.env.ENGINES || "chromium,webkit").split(",");
 const schemes = (process.env.SCHEMES || "dark").split(",");
-const steps = JSON.parse(process.env.STEPS || "null");
+// STEPS_FILE for a long list: Linux takes no more than 128 KB in one variable.
+const steps = JSON.parse(process.env.STEPS_FILE ? readFileSync(process.env.STEPS_FILE, "utf8") : process.env.STEPS || "null");
 
 async function audit(page, label) {
   const report = await page.evaluate(() => {
@@ -159,6 +175,8 @@ for (const name of engines) {
           // What was there instead says more than the wait does.
           await page.screenshot({ path: `${out}/${name}-${scheme}-${step.name}-stuck.png` });
           console.log(`${label}: stuck`, errors.join("\n"));
+          // In CI the picture is a download away: say the most of it here.
+          console.log(JSON.stringify(await page.evaluate(standing), null, 1));
           throw e;
         }
       }

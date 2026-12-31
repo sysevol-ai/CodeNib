@@ -24,12 +24,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, Callable, Dict, List, Optional, Set
 
+from .events import beside, workflow_step
 from .pictures import user_line
 
 log = logging.getLogger(__name__)
 
 #: How long the agent may take to say whether a message could be taken back.
 TAKE_BACK_SECONDS = 3.0
+#: How long the agent may take to go on by itself, once what worked beside it
+#: is over: it then reads what came of that.
+GOES_ON_SECONDS = 10.0
 
 
 @dataclass
@@ -62,7 +66,10 @@ def ask_event(ident: str, request: Dict[str, Any]) -> Dict[str, Any]:
         "step": str(request.get("tool_use_id") or ""),
     }
     path = data.get("file_path") or data.get("notebook_path")
-    if data.get("command"):
+    if request.get("tool_name") == "Workflow":
+        step = workflow_step(data)
+        event.update(command=step["command"], text=step["text"])
+    elif data.get("command"):
         event["command"] = str(data["command"])
     elif path:
         event["path"] = str(path)
@@ -100,8 +107,12 @@ class Talk:
         self._kept: Set[str] = set()
         #: Permissions it waits for: request id -> what it asked.
         self._asks: Dict[str, Dict[str, Any]] = {}
-        #: It answered, and goes on only for what is still unheard.
+        #: It answered, and goes on only for what is still unheard, or once
+        #: the agents that work beside it are done.
         self._idle = False
+        self._beside = False
+        #: They are, and it is about to go on.
+        self._goes_on: Optional[threading.Timer] = None
         #: Called by a talk that ends its run itself.
         self.over: Callable[[], None] = lambda: None
 
@@ -110,7 +121,10 @@ class Talk:
 
         with self._writing:
             with self._changed:
-                self._stdin, self._idle = stdin, False
+                self._stdin, self._idle, self._beside = stdin, False, False
+                if self._goes_on is not None:
+                    self._goes_on.cancel()
+                    self._goes_on = None
                 unheard = list(self._unheard.items())
             self._put(stdin, user_line(prompt))
             for ident, message in unheard:
@@ -256,16 +270,32 @@ class Talk:
         """Read one record of the agent's; the events that it makes.
 
         ``answer``: what a ``result`` record answers. The run ends with it
-        unless a message is still unheard, which the agent then takes up.
+        unless a message is still unheard, which the agent then takes up, or
+        agents of its own still work: they may ask the person for something,
+        and it goes on by itself once they are done.
         """
 
         over = None
         with self._changed:
             events = self._take(record, answer)
-            if self._idle and not self._unheard:
+            if self._done():
                 over = self._let_go()
         self._shut(over)
         return events
+
+    def _done(self) -> bool:
+        waits = self._unheard or self._beside or self._goes_on
+        return self._idle and not waits
+
+    def _stays(self) -> None:
+        """It did not go on after all."""
+
+        over = None
+        with self._changed:
+            self._goes_on = None
+            if self._done():
+                over = self._let_go()
+        self._shut(over)
 
     def _take(self, record: Dict[str, Any], answer: str) -> List[Dict[str, Any]]:
         kind = record.get("type")
@@ -283,6 +313,19 @@ class Talk:
             if self._asks.pop(ident, None) is None:
                 return []
             return [{"kind": "asked", "call": ident, "text": "withdrawn"}]
+        if kind == "system" and record.get("subtype") == "background_tasks_changed":
+            before, self._beside = self._beside, bool(beside(record))
+            if self._idle and before and not self._beside:
+                self._goes_on = threading.Timer(GOES_ON_SECONDS, self._stays)
+                self._goes_on.daemon = True
+                self._goes_on.start()
+            return []
+        if kind == "system" and record.get("subtype") == "init":
+            self._idle = False
+            if self._goes_on is not None:
+                self._goes_on.cancel()
+                self._goes_on = None
+            return []
         if kind == "user" and record.get("isReplay"):
             self._idle = False
             ident = str(record.get("uuid") or "")

@@ -3,7 +3,7 @@
 
 .toolbar {
   height: 42px;
-  padding: 0 8px 0 16px;
+  padding: 0 14px 0 16px;
   gap: 12px;
 }
 
@@ -25,8 +25,16 @@
   gap: 2px;
 }
 
-.toolbar-own:not(:empty) + .icon-tool {
-  margin-left: 8px;
+/* A bar's tools stand in one row: each has 6px around what is drawn in it and
+   2px to the next, so icons and words alike are 14px apart, and the last ends
+   where the column under it does. */
+:is(.toolbar-tools, .file-tools) .icon-tool {
+  margin-left: 0;
+}
+
+/* A switch is seen by its fill, so its own edge keeps that distance. */
+.toolbar-tools > .seg {
+  margin-right: 6px;
 }
 
 .crumbs .crumb-sep {
@@ -883,7 +891,7 @@
 
 .start h2 {
   margin: 0 0 4px;
-  padding: 0 8px;
+  padding: 0 8px 0 32px;
   font-size: 13px;
   line-height: 20px;
   font-weight: 500;
@@ -1016,7 +1024,34 @@
   box-shadow: none;
 }
 
-.nt-crew-note {
+/* Who gets a fork: one agent, or each of several. */
+.fork-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.fork-pick svg {
+  width: 14px;
+  height: 14px;
+}
+
+.fork-pick:hover {
+  color: var(--ink);
+  background: var(--line-soft);
+}
+
+.fork-pick[aria-pressed="true"] {
+  color: var(--nib);
+  background: var(--nib-soft);
+}
+
+.nt-note {
   margin: 0;
   font-size: 13px;
   color: var(--muted-ink);

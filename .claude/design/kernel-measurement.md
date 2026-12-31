@@ -8,7 +8,10 @@
 - **`codenib/tune`** makes one kernel faster: how it is launched, built and
   run, what each version measured (`judge`), where its time goes by line
   (`tune/lens.py`), and which version to keep. The review's **Measure** and a
-  thread's kernel versions use it. It takes C, C++, CUDA and Metal.
+  thread's kernel versions use it. It takes C, C++, CUDA and Metal. A version is
+  judged at one size, the real one; a faster one is also timed at up to three
+  others, only to say where it is slower. That is no sweep: it draws no curve
+  and claims no gain there.
 - **`codenib/lens`** runs experiments on the hardware: a kernel swept over
   sizes on the Mac's GPU (`sweep.py`, `metal_sweep.swift`, the desktop's
   `SweepView`), CUDA experiments and Nsight report pairs for the System ADE

@@ -7,7 +7,8 @@ name: CI
 on:
   pull_request:
     branches:
-      - "*"
+      # "**" also matches a base with a slash, so a stacked PR gets CI.
+      - "**"
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
     paths-ignore:
       - "**.md"

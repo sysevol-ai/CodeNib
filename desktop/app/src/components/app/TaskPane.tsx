@@ -31,6 +31,7 @@ import {
   Waypoints,
   WifiOff,
   X,
+  Workflow,
 } from "lucide-react";
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -67,7 +68,7 @@ import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { keepSide, runOf, useSideScroll, type TaskSide } from "@/lib/taskSide";
 import { appStep, isAppStep, linkThreads, projectsNamed, threadNamed } from "@/lib/appSteps";
-import { isSubagent, openAsks, ownSteps, runBegan, runSince, startedBy, stepsWithin, subagentName } from "@/lib/subagents";
+import { byPhase, isSubagent, isWorkflow, openAsks, ownSteps, runBegan, runSince, startedBy, stepsWithin, subagentName, workflowSays } from "@/lib/subagents";
 import { keepChanges, openChanges, seesChanges, toFile } from "@/lib/taskFiles";
 
 /** The message that tells a plan-first change to carry out its plan. */
@@ -120,7 +121,7 @@ import { isKernelCode } from "@/lib/dataPath";
 import { foldTurn, foldTurns, readingAt, useTalkPlan } from "@/lib/talkPlan";
 import { firstLine, Folding, FoldMark, TalkContents } from "./TalkContents";
 import { RunningHead } from "./RunningHead";
-import { SubagentAsked, SubagentView } from "./SubagentView";
+import { SubagentAsked, SubagentView, WorkflowScript } from "./SubagentView";
 import { soughtDone, soughtIn, stepThatWrote } from "@/lib/wrote";
 
 /** "12 h ago", "just now", "yesterday". */
@@ -633,7 +634,8 @@ function saidOf(steps: TaskEvent[], results: Map<number, TaskEvent>): string {
   const reads = steps.filter((e) => e.kind === "read");
   const files = new Set(reads.filter((e) => !e.text).map((e) => e.path)).size;
   const searches = reads.filter((e) => e.text).length;
-  const handed = steps.filter(isSubagent).length;
+  const flows = steps.filter(isWorkflow).length;
+  const handed = steps.filter(isSubagent).length - flows;
   const runs = steps.filter((e) => e.kind === "run" && !isSubagent(e));
   const failed = runs.filter((e) => results.get(e.seq)?.exit).length;
   const said = [
@@ -641,6 +643,7 @@ function saidOf(steps: TaskEvent[], results: Map<number, TaskEvent>): string {
     searches && `searched ${plural(searches, "time", "times")}`,
     runs.length && `ran ${plural(runs.length, "command", "commands")}${failed ? ` (${failed} failed)` : ""}`,
     handed && `used ${plural(handed, "subagent", "subagents")}`,
+    flows && `ran ${plural(flows, "workflow", "workflows")}`,
   ]
     .filter(Boolean)
     .join(", ");
@@ -700,7 +703,7 @@ function QuietSteps({
 
 /** What a line that stands for a subagent needs: every step of the log, where
  *  the run under way began, and the way into the subagent's own. */
-const Subagents = createContext<{ all: TaskEvent[]; running: boolean; began: number; open: (call: string) => void } | null>(null);
+const Subagents = createContext<{ all: TaskEvent[]; asks: TaskEvent[]; running: boolean; began: number; open: (call: string) => void } | null>(null);
 
 /** How a subagent stands: at work, done, failed, or cut off with its agent. */
 function subagentSays(e: TaskEvent, steps: TaskEvent[], result: TaskEvent | undefined, running: boolean) {
@@ -709,6 +712,14 @@ function subagentSays(e: TaskEvent, steps: TaskEvent[], result: TaskEvent | unde
   const last = tools[tools.length - 1];
   const did = tools.length ? foldedSays(tools, resultsOf(own)) : "";
   const live = running && !result;
+  if (isWorkflow(e))
+    return {
+      live,
+      now: "",
+      did: workflowSays(own, live),
+      took: result ? lasted(e.at, result.at) : "",
+      bad: result?.exit ? "failed" : !result && !running ? "did not finish" : "",
+    };
   return {
     live,
     now: live && last ? (isSubagent(last) ? subagentName(last) : last.command ? pastSetup(last.command) : (last.path ?? last.text ?? "")) : "",
@@ -724,6 +735,8 @@ function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
   const steps = useMemo(() => stepsWithin(at?.all ?? [], e.call), [at?.all, e.call]);
   const says = subagentSays(e, steps, result, !!at?.running && e.seq > at.began);
   const there = steps.length > 0 || !!result?.output || !!e.text;
+  // One that waits for the person's word has not started.
+  const waits = says.live && !steps.length && isWorkflow(e) && !!at?.asks.some((ask) => ask.command === e.command);
   return (
     <button
       type="button"
@@ -733,9 +746,9 @@ function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
       disabled={!there || !at || !e.call}
       onClick={() => at?.open(e.call!)}
     >
-      <Split className="tp-handed-mark" aria-label="Subagent" />
+      {isWorkflow(e) ? <Workflow className="tp-handed-mark" aria-label="Workflow" /> : <Split className="tp-handed-mark" aria-label="Subagent" />}
       <span className="tp-handed-name">{subagentName(e)}</span>
-      {says.now ? <span className="tp-handed-did mono">{says.now}</span> : <span className="tp-handed-did">{says.did}</span>}
+      {says.now ? <span className="tp-handed-did mono">{says.now}</span> : <span className="tp-handed-did">{waits ? "Waits for your OK" : says.did}</span>}
       {says.took && <span className="tp-tool-took">{says.took}</span>}
       {says.bad && <span className="tp-tool-exit">{says.bad}</span>}
       {there && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
@@ -821,6 +834,19 @@ const ToolSteps = memo(function ToolSteps({
   live: boolean;
   onPage: (page: string) => void;
 }) {
+  if (tools.some((e) => e.phase))
+    return (
+      <li className="tp-tools">
+        {byPhase(tools).map(({ phase, steps }) => (
+          <section key={phase} className="tp-phase" aria-label={phase || undefined}>
+            {phase && <h4>{phase}</h4>}
+            {steps.map((e) => (
+              <SubagentStep key={e.seq} e={e} result={results.get(e.seq)} />
+            ))}
+          </section>
+        ))}
+      </li>
+    );
   const rows: TaskEvent[][] = [];
   for (const e of tools) {
     const last = rows[rows.length - 1];
@@ -1357,7 +1383,7 @@ export function StepList({
     [running, events, began, answers],
   );
   const nameOf = useMemo(() => new Map(all.filter((e) => e.call && isSubagent(e)).map((e) => [e.call!, subagentName(e)])), [all]);
-  const handedOut = useMemo(() => ({ all, running, began, open: setInside }), [all, running, began]);
+  const handedOut = useMemo(() => ({ all, asks: open, running, began, open: setInside }), [all, open, running, began]);
   const [goesOn, forks, answerable] = [!!onGoOn, !!onForkAt, !!onAnswer];
   const rows = useMemo(() => {
     let within = 0;
@@ -1520,6 +1546,8 @@ export function StepList({
           {(e) =>
             e.diff ? (
               hunksOf(e.path ?? "", e.diff).map((h, n, all) => <HunkDiff key={n} hunk={h} bare={all.length === 1} />)
+            ) : isWorkflow(e) ? (
+              <pre className="tp-output">{e.text}</pre>
             ) : (
               <pre className="tp-output">
                 <Command text={e.command ?? ""} />
@@ -1607,12 +1635,13 @@ function SubagentWork({
     <SubagentView
       over={over}
       name={subagentName(e)}
+      what={isWorkflow(e) ? "Workflow" : "Subagent"}
       waits={waits && !here}
       front={!inside}
       onBack={onBack}
       about={
         <>
-          {says.live ? (here ? "Waits for your OK" : "Working") : says.did}
+          {says.live && here ? "Waits for your OK" : says.live && !isWorkflow(e) ? "Working" : says.did}
           {says.took && ` · ${says.took}`}
           {says.bad && <em> · {says.bad}</em>}
         </>
@@ -1623,9 +1652,9 @@ function SubagentWork({
         events={steps}
         missing={false}
         running={says.live}
-        waiting="The subagent is reading the request"
+        waiting={isWorkflow(e) ? "Its script is starting" : "The subagent is reading the request"}
         since={e.at}
-        lead={e.text ? <SubagentAsked text={e.text} /> : undefined}
+        lead={e.text ? isWorkflow(e) ? <WorkflowScript text={e.text} /> : <SubagentAsked text={e.text} /> : undefined}
         findFile={findFile}
         seekIn={seekIn}
         inside={inside}
@@ -3065,9 +3094,9 @@ export function TaskView({
               {(task.status === "needs_review" || (task.kind === "change" && task.branch && !running) || checkout) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button size="icon-xs" variant="ghost" aria-label="More for this thread" title="Pull request, fork, its worktree, discard">
+                    <button type="button" className="icon-tool" aria-label="More for this thread" title="Pull request, fork, its worktree, discard">
                       <MoreHorizontal />
-                    </Button>
+                    </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="wb-menu tv-more">
               {task.status === "needs_review" && (

@@ -38,7 +38,8 @@ repos/
 # DeepWiki parity self-improvement harness — local scratch/evidence, not source.
 web/loop/
 web/LOOP.md
-web/node_modules/
+# No trailing slash: a symlinked node_modules is a file to git.
+web/node_modules
 web/.next/
 web/dist/
 web/out/
