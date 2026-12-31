@@ -187,6 +187,9 @@ jobs:
       - name: Check where the Inbox's rows lead
         run: node --experimental-strip-types desktop/app/tools/inbox-check.mts
 
+      - name: Check which version of a kernel is drawn as the best
+        run: node --experimental-strip-types desktop/app/tools/trials-check.mts
+
       - name: Check how an agent's words are set
         run: node --experimental-strip-types desktop/app/tools/markdown-check.mts
 

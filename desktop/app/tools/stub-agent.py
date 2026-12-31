@@ -314,8 +314,8 @@ void scale(const float *x, float *y, int n) {
 
 
 def make_faster(say, tool, came, goes_on):
-    """A kernel, what holds it up, a wrong version and a faster one: CodeNib
-    measures them all, as it does for a real agent. One that ``goes_on`` has
+    """A kernel, what holds it up, an experiment on it, a wrong version and a
+    faster one: CodeNib measures them all, as it does for a real agent. One that ``goes_on`` has
     an idea after that which it does not come to the end of, and its faster
     version takes longer than the code before with half the data."""
 
@@ -348,6 +348,8 @@ def make_faster(say, tool, came, goes_on):
         came("Bash", done.stdout, {"stdout": done.stdout, "stderr": done.stderr})
 
     me("start", str(launch))
+    source.write_text(KERNEL.replace("k < 48", "k < 1"))
+    me("probe", "One addition of the 48, to see what they take")
     source.write_text(KERNEL.replace("k++", "k += 6"))
     me("try", "Skip five additions of six", "The loop adds the same number 48 times")
     quick = KERNEL.replace("k++", "k += 6").replace("0.125f", "0.75f")

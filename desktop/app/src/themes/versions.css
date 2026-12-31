@@ -447,6 +447,24 @@
   text-align: left;
 }
 
+/* An experiment on the kernel: the share of its time that is left. */
+.vs-line.is-probe {
+  grid-template-columns: 40px 48px minmax(0, 1fr);
+}
+
+.vs-line.is-probe > .status-mark {
+  justify-self: end;
+}
+
+.vs-probe {
+  display: flex;
+  gap: 10px;
+  padding-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .vs-share {
   text-align: right;
   font-variant-numeric: tabular-nums;

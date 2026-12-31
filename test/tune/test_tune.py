@@ -485,35 +485,6 @@ def test_a_faster_version_that_is_slower_at_another_size_is_said_to_be(project, 
 
 
 @needs_compiler
-@pytest.mark.parametrize("found", ["judge", "at_size"])
-def test_one_found_wrong_as_it_is_kept_leads_no_more(project, tune, monkeypatch, found):
-    """At the real size or at another one: what is tried next is not held
-    against a kernel whose answer is wrong."""
-
-    tune.start(project, {**LAUNCH, "also": [{"n": 100000}]})
-    source = project / "src" / "scale.c"
-    source.write_text(QUICK)
-    tune.attempt(project, "Fewer additions")
-    source.write_text(QUICK.replace("v = 0;", "v = 0.0f;"))
-    tune.attempt(project, "Fewer still")
-    # As if it had beaten the first and was cut short before the other size.
-    trials = tune.trials
-    second = trials["versions"][1]["on"]["cpu"]
-    second.pop("at", None)
-    second["over"] = {"id": "1", "verdict": "faster"}
-    tune._save({**trials, "best": "2"})
-
-    wrong = judge.Verdict("wrong", note="y[3] is 1, not 2")
-    monkeypatch.setattr(judge, found, lambda *_: wrong)
-    assert tune.check(project, "2").state == "wrong"
-    assert tune.trials["versions"][1]["on"]["cpu"] == {
-        "state": "wrong",
-        "note": "y[3] is 1, not 2",
-    }
-    assert tune.trials["best"] == "1"
-
-
-@needs_compiler
 def test_one_kept_while_the_other_sizes_are_timed_says_which_were_not(
     project, tune, monkeypatch
 ):
@@ -552,6 +523,34 @@ def test_a_version_wrong_on_new_data_at_another_size_is_wrong(
 
 
 @needs_compiler
+@pytest.mark.parametrize("found", ["again", "elsewhere"])
+def test_one_found_wrong_as_it_is_kept_is_no_longer_the_best(
+    project, tune, monkeypatch, found
+):
+    tune.start(project, {**LAUNCH, "also": [{"n": 100000}]})
+    source = project / "src" / "scale.c"
+    half = KERNEL.replace("TIMES; k++", "TIMES; k += 2").replace("0.125f", "0.25f")
+    source.write_text(half)
+    tune.attempt(project, "Half the additions")
+    stops = judge.Stopped("stopped")
+    monkeypatch.setattr(judge, "at_size", lambda *a: (_ for _ in ()).throw(stops))
+    source.write_text(QUICK)
+    with pytest.raises(judge.Stopped):
+        tune.attempt(project, "A sixth of the additions")
+    tune.settle(project)
+    assert tune.trials["best"] == "2"
+
+    bad = judge.Verdict("wrong", note="y[3] is 2")
+    monkeypatch.setattr(judge, "at_size", lambda *a: bad)
+    if found == "again":
+        monkeypatch.setattr(judge, "judge", lambda *a: bad)
+    assert tune.check(project, "2").state == "wrong"
+    assert tune.trials["best"] == "1"
+    on = tune.trials["versions"][1]["on"]["cpu"]
+    assert on == {"state": "wrong", "note": bad.note}
+
+
+@needs_compiler
 def test_a_version_whose_measuring_is_stopped_is_not_called_wrong(
     project, tune, monkeypatch
 ):
@@ -573,6 +572,74 @@ def test_a_version_whose_measuring_is_stopped_is_not_called_wrong(
     tune.settle(project)
     on = tune.trials["versions"][0]["on"]["cpu"]
     assert (on["state"], on["note"]) == ("none", "Stopped") and "saved" not in on
+
+
+@needs_compiler
+def test_an_experiment_is_timed_whatever_it_answers_and_leaves_no_trace(project, tune):
+    kernel = project / "src" / "scale.c"
+    tune.start(project, LAUNCH)
+    assert "leave something out" in tune.probe(project, "Nothing left out")
+    kernel.write_text(KERNEL.replace("k < TIMES", "k < 1"))
+    said = tune.probe(project, "One addition of 48")
+    assert "of the time of the code before" in said
+    assert kernel.read_text() == KERNEL
+    [found] = tune.trials["probes"]
+    assert (found["title"], found["of"]) == ("One addition of 48", "0")
+    assert found["share"] < 0.6 and found["ms"] < tune.trials["chips"][0]["before"]
+    # It is no version, and it answered wrong without a word.
+    assert tune.trials["versions"] == [] and tune.trials["now"] == "0"
+
+    kernel.write_text(QUICK)
+    tune.attempt(project, "Fewer additions")
+    kernel.write_text(QUICK.replace("k < TIMES", "k < 1"))
+    assert "of the time of version 1" in tune.probe(project, "One again")
+    assert kernel.read_text() == QUICK
+    assert [p["of"] for p in tune.trials["probes"]] == ["0", "1"]
+
+
+@needs_compiler
+@pytest.mark.parametrize("ends", ["crash", "stopped"])
+def test_an_experiment_that_does_not_end_puts_the_kernel_back(
+    project, tune, monkeypatch, ends
+):
+    kernel = project / "src" / "scale.c"
+    tune.start(project, LAUNCH)
+    left = "k < 1" if ends == "stopped" else "k < (*(volatile int *)0)"
+    kernel.write_text(KERNEL.replace("k < TIMES", left))
+
+    def run():
+        if ends == "stopped":
+            build.STOPPED.set(lambda: bool(tune.trials.get("probes")))
+        tune.probe(project, "It does not end well")
+
+    with pytest.raises(loop.TuneError, match="It did not run"):
+        contextvars.copy_context().run(run)
+    assert kernel.read_text() == KERNEL
+    assert tune.trials["probes"] == []
+
+
+@needs_compiler
+@pytest.mark.parametrize("stopped", [True, False])
+def test_an_experiment_stopped_as_it_is_built_is_taken_back(
+    project, tune, monkeypatch, stopped
+):
+    kernel = project / "src" / "scale.c"
+    tune.start(project, LAUNCH)
+    other = KERNEL.replace("k < TIMES", "k < 1")
+    kernel.write_text(other)
+
+    def fails(*_):
+        raise build.BuildError("no")
+
+    def run():
+        build.STOPPED.set(lambda: stopped)
+        tune.probe(project, "One addition of 48")
+
+    monkeypatch.setattr(build, "build", fails)
+    contextvars.copy_context().run(run)
+    # One that does not compile is the agent's to put right.
+    assert kernel.read_text() == (KERNEL if stopped else other)
+    assert not tune.trials.get("probes")
 
 
 def test_infinity_is_near_to_nothing_but_itself(project, tmp_path):
@@ -858,7 +925,7 @@ def test_a_file_of_other_numbers_is_converted_or_refused(tmp_path):
 @needs_compiler
 def test_a_kernel_that_calls_nothing_has_its_lines(project, tune):
     said = tune.start(project, LAUNCH)
-    (line, *_) = tune.trials["before"]["cpu"]["lines"]
+    line, *_ = tune.trials["before"]["cpu"]["lines"]
     assert line["path"] == "src/scale.c" and line["share"] > 0.3, said
 
 

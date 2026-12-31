@@ -2,7 +2,7 @@
 // tried of it, as CodeNib measured each (codenib/tune). A version is told by
 // its answer first: one that is wrong is not timed.
 
-import { numbered } from "./lineComments";
+import { numbered } from "./lineComments.ts";
 
 /** A line and the share of the time the kernel was seen on it. */
 export interface Held {
@@ -90,6 +90,9 @@ export interface Trials {
   /** The one the change holds now: 0 is the code before, and "" is code that
    *  nobody measured. */
   now?: string;
+  /** Experiments on a version, whose answer nobody asks for: the kernel with
+   *  something left out, and the share of the version's time it still takes. */
+  probes?: { title: string; of: string; share?: number; ms?: number }[];
   /** It is being measured as it is, for the first time. */
   looking?: boolean;
 }
@@ -116,13 +119,15 @@ export function descent(trials: Trials, chip: Chip): Step[] {
   const before = chip.before;
   if (before === undefined) return [];
   let best = before;
+  const wrong = new Set(trials.versions.filter((v) => v.on[chip.id]?.state === "wrong").map((v) => v.id));
   const waits = (seen?: Seen) => seen?.split && seen.split[1] / (seen.split[0] + seen.split[1] || 1);
   return [
     { id: BEFORE, title: "The code before", state: "timed", ms: before, turns: [], waits: waits(trials.before?.[chip.id]), best, led: false },
     ...trials.versions.map((v): Step => {
       const r: Result = v.on[chip.id] ?? { state: "none" };
       const ms = r.saved === undefined || r.state === "wrong" ? undefined : before * (1 - r.saved);
-      const led = ms !== undefined && r.verdict === "faster" && (!r.over || r.over.verdict === "faster");
+      // One held against a version that was found wrong later only has to beat the rest.
+      const led = ms !== undefined && r.verdict === "faster" && (!r.over || r.over.verdict === "faster" || (wrong.has(r.over.id) && ms < best));
       if (led) best = ms;
       return { id: v.id, title: v.title, state: r.state, verdict: r.verdict, ms, turns: (r.pairs ?? []).map(([a, b]) => (b / a) * before), waits: waits(r), best, led };
     }),

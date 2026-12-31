@@ -280,9 +280,13 @@ agent tried them, and a line that steps down when one takes the lead.
 Below the chart, the same in words:
 
 - **Why it is slow.** Before anything is changed, CodeNib runs the kernel and
-  shows how much of its time is computing and how much is waiting for memory,
-  the lines that take it, and the least it could take: moving its data once,
-  with nothing computed.
+  shows how much of its time is waiting for memory, the lines that take it, and
+  the least it could take: moving its data once, with nothing computed.
+- **Experiments.** The agent can time the kernel with something left out, for
+  example its arithmetic, to see what the reads take alone. Such a run answers
+  wrong and is no version. Pick the version it was made from to see it, with the
+  share of the time that is left. That is not the least the kernel could take:
+  the reads themselves can often be done in a quicker way.
 - **Each version.** The agent tries one idea at a time. A bar on the same scale
   shows what each one takes, with the share it saves. A version whose answer
   is off is marked wrong and not timed.
@@ -314,7 +318,8 @@ To find what waits for memory, CodeNib runs the kernel a second time with all of
 its data squeezed into one small piece of memory, so that it is always close
 by. The kernel does the same work; the time that goes away was waiting. The rest
 is not all computing: a kernel that follows a list of indexes also loses time on
-reads that are close by but out of order, and the sheet does not tell that apart.
+reads that are close by but out of order. The sheet does not tell that apart by
+itself; an experiment without the arithmetic does.
 
 The numbers hold for the machine the project is on, and for the sizes named
 above the sheet. At the other sizes only a loss is looked for, in at most twelve

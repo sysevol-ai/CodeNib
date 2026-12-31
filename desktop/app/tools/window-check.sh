@@ -1616,7 +1616,9 @@ print(json.dumps([
     # best steps down, and a row pointed at is read above and marked there.
     {"name": "18d1-chart", "hover": ".vs-row:nth-child(2)", "wait": '.vs-col:nth-child(2)[data-on="true"]', "timeout": 5000, "settle": 200,
      "expect": "((cols, read) => cols[2].dataset.led === 'true' && cols[2].querySelectorAll('.vs-turn').length >= 8 && !!cols[2].querySelector('.vs-drop') && !!cols[1].querySelector('.vs-not') && !cols[1].querySelector('.vs-turn') && read[0].textContent === 'Wrong' && document.querySelectorAll('.vs-names > span').length >= 3)([...document.querySelectorAll('.vs-col')], [...document.querySelectorAll('.vs-read dd')])"},
-    {"name": "18e-before", "click": ".vs-row:first-child .vs-pick", "wait": ".vs-held li", "settle": 200},
+    # An experiment stands with what it was made on, and is no version.
+    {"name": "18e-before", "click": ".vs-row:first-child .vs-pick", "wait": ".vs-held li", "settle": 200,
+     "expect": "((all) => all.length === 1 && /^\\d+(\\.\\d)?%One addition of the 48, to see what they take[\\d.]+ .s$/.test(all[0].textContent))([...document.querySelectorAll('.vs [aria-label=Experiments] li')])"},
     {"name": "18f-line", "click": ".vs-held li:first-child .icon-tool", "settle": 200, "type": "Unroll this one",
      "expect": "/fast.scale.c:\\d, \\d+% of the time/.test(document.body.textContent) && document.activeElement.value === 'Unroll this one'"},
     # Back to the code before, and to the fast one again, measured once more.
