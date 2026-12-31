@@ -680,3 +680,16 @@ taken at twice the sharpness (`SCALE=2`).
 Left: the page's title and count still speak of the reported path and not of
 what was measured; the light scheme was not looked at; nothing was seen in
 WebKit or on the Mac, and WebKit is not installed where this was checked.
+
+Round 3 carries the readings off the Data path screen. The review page says
+the change in numbers under its title (files changed, lines added and removed,
+commands failed of those run, places that use what it changed), and the rail
+beside a finished thread says the same from the thread's log, with files read
+and searches made. Only what the log holds is counted. Delta and t3code say a
+change in a sentence and a `+2`; neither counts what ran or what uses it.
+
+Learned on the way: nothing new goes at the end of the thread's own column.
+A line of readings there moved the line a person was reading when a pane
+opened beside the thread, and the window check caught it; counts belong in
+the rail, below "Changed". Not scored on the Data path sheet: that sheet is
+for the sweep. Seen in Chromium, dark, only.

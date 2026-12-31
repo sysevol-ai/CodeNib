@@ -1,3 +1,5 @@
+import { Readout } from "@/components/app/Readout";
+import { runReadings, runSums } from "@/lib/runSums";
 import { isSeen, markReviewed, markSeen, seenFiles } from "@/lib/reviewed";
 import { AlertTriangle, Check, ChevronRight, Copy, MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
@@ -250,6 +252,14 @@ export function ReviewView({
     setBy(way);
   };
   const unseen = files.filter((f) => !isSeen(seen, f.path, f.lines));
+  // The change counted from its own lines, the work from the thread's log.
+  const readings = useMemo(() => {
+    if (!hunks?.length) return [];
+    const sums = runSums(events);
+    const counted = runReadings({ ...sums, files: files.length, added: hunks.reduce((n, h) => n + h.added, 0), removed: hunks.reduce((n, h) => n + h.deleted, 0), read: 0, searches: 0 });
+    if (reach.length) counted.push({ value: String(reach.length), what: reach.length === 1 ? "place uses what it changed" : "places use what it changed", tone: "warn" });
+    return counted;
+  }, [hunks, events, files, reach.length]);
   const notes = useLineNotes({ repo, task, hunks: hunks ?? NO_HUNKS });
 
   // The keys act on the first open hunk that can be read.
@@ -375,10 +385,9 @@ export function ReviewView({
           Change · you asked {asked ? (ago(asked.created) === "now" ? "just now" : `${ago(asked.created)} ago`) : ""}
         </div>
         <h2 className="review-title">{task ? taskTitle(task, annotations) : "A change"}</h2>
+        <Readout label="This change, counted" readings={readings} />
         <p className="review-sub">
-          {agentName(task?.agent)} changed{" "}
-          {hunks ? `${files.length} ${files.length === 1 ? "file" : "files"}` : "files"} in a separate worktree. Your working
-          tree stays as it is until you apply.
+          {agentName(task?.agent)} made it in a separate worktree. Your working tree stays as it is until you apply.
           {isDocPage(asked?.on.page) && (
             <>
               {" "}

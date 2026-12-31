@@ -503,6 +503,8 @@ print(json.dumps([
     {"name": "14f-tools-all", "click": ".to-gap", "settle": 200,
      "expect": "document.querySelectorAll('.to .tp-output').length === 1"
                " && document.querySelector('.to .tp-output').textContent.includes('test_case_30 PASSED')"},
+    # Beside the thread, what it did, counted from the log.
+    {"name": "14f-counted", "expect": "document.querySelector('.readout[data-size=rail]').textContent === '1file changed+2−0lines added, removed1of 1command failed2+ 1 searchfiles read'"},
     {"name": "14f-tools-close", "click": ".tp-tool[data-kind=run] .tp-tool-more", "settle": 200,
      "expect": "!document.querySelector('.tp-output')"},
     # On its right: what it changed, the code that uses it, the docs that speak
@@ -543,7 +545,9 @@ print(json.dumps([
     # What failed and what uses the change are said at the head of the review.
     {"name": "14f1-0-head", "wait": ".review .tp-impact-row", "timeout": 20000, "settle": 300,
      "expect": "/its last command failed.*pytest.*exit 1/.test(document.querySelector('.review-failed').textContent)"
-               " && /checkout.py:\\d+/.test(document.querySelector('.review .tp-impact-at').textContent)"},
+               " && /checkout.py:\\d+/.test(document.querySelector('.review .tp-impact-at').textContent)"
+               # The change, counted, stands under its title.
+               " && document.querySelector('.review .readout').textContent === '1file changed+2−0lines added, removed1of 1command failed1place uses what it changed'"},
     {"name": "14f1a-seen", "press": "v", "wait": ".rv-file.is-seen", "settle": 200},
     {"name": "14f1b-unseen", "click": ".rv-file.is-seen .rv-name", "wait": ".rv-file:not(.is-seen) .hunk-why", "settle": 200},
     # A comment stays on its line, and goes to the agent with the others.

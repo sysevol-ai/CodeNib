@@ -41,6 +41,8 @@ import { Button } from "@/components/ui/button";
 import { type Doing, type DoingNow, doingLine, doingNow, doingShort, passedAtOnce, secondsSay, stillAway, tokensSay } from "@/lib/doing";
 import { backend, message, type WriterId } from "@/lib/backend";
 import { ToolOutput } from "@/components/app/ToolOutput";
+import { Readout } from "@/components/app/Readout";
+import { runReadings, runSums } from "@/lib/runSums";
 import { draftOf, followUp, hearsAtOnce, keepDraft, sendLater, sendNow, takeBack, useWaiting, wereHeard, workingHint } from "@/lib/followUp";
 import {
   STOPPED,
@@ -2395,6 +2397,12 @@ export function TaskView({
               onPick={pick}
             />
           )}
+          {task.kind === "change" && !answer && !running && counted.length > 0 && (
+            <section className="tv-files tv-counted">
+              <h3>Counted</h3>
+              <Readout size="rail" label="This thread, counted" readings={counted} />
+            </section>
+          )}
           {ownCommits.length > 0 && (
             <section className="tv-files tv-commits">
               <h3>{ownCommits.length === 1 ? "Its commit" : "Its commits"}</h3>
@@ -2476,6 +2484,7 @@ export function TaskView({
   );
   sideNow.current = { run: runOf(task), first, events: shownEvents, goal: goalPart, parts: sideParts };
   const failed = useMemo(() => whatFailed(task, events), [task, events]);
+  const counted = useMemo(() => runReadings(runSums(events)), [events]);
   return (
     <section
       className="task-view"
