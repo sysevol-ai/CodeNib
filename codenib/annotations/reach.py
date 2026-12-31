@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
-from .crew_plan import Code, Uses, _short
+from .uses import Code, Uses, short
 
 #: Functions looked up for one change; a sweeping change is read as a diff.
 MAX_CHANGED = 12
@@ -71,12 +71,12 @@ def reach(
                 {
                     "path": path,
                     "line": line,
-                    "in": _short(user) if user else "",
+                    "in": short(user) if user else "",
                     "uses": [],
                 },
             )
-            if _short(node) not in place["uses"]:
-                place["uses"].append(_short(node))
+            if short(node) not in place["uses"]:
+                place["uses"].append(short(node))
     # Code before its tests: a test that breaks says so by itself.
     found = sorted(
         places.values(), key=lambda p: (_is_test(p["path"]), p["path"], p["line"])

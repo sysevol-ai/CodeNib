@@ -159,6 +159,83 @@ def test_tokens_are_those_of_this_run(run) -> None:
 
     assert talk.usage == {"input_tokens": 300, "output_tokens": 30}
 
+    # Its subagents' are its own too.
+    whole = {"inputTokens": 50, "outputTokens": 5}
+    params = {"threadId": "sub", "tokenUsage": {"total": whole, "last": whole}}
+    talk.follow({"method": "thread/tokenUsage/updated", "params": params})
+    assert talk.usage == {"input_tokens": 350, "output_tokens": 35}
+
+
+def _hands_out(talk: CodexTalk, *threads: str) -> None:
+    for thread in threads:
+        item = {
+            "type": "subAgentActivity",
+            "kind": "started",
+            "id": f"call-{thread}",
+            "agentThreadId": thread,
+            "agentPath": f"/root/{thread}",
+        }
+        _tell(talk, "item/completed", item=item)
+
+
+def _ends(talk: CodexTalk, thread: str) -> List[Dict[str, Any]]:
+    params = {"threadId": thread, "turn": {"id": "x", "status": "completed"}}
+    return talk.follow({"method": "turn/completed", "params": params})
+
+
+def test_a_run_goes_on_until_the_agents_it_started_are_done(run) -> None:
+    """Codex keeps them only as long as it runs: closing it would kill them."""
+
+    talk, stdin = run
+    _started(talk)
+    _hands_out(talk, "one", "two")
+    _reply(talk, "Both are at it.")
+    _tell(talk, "turn/completed", turn=DONE)
+    assert not stdin.closed
+
+    (over,) = _ends(talk, "one")
+    assert (over["kind"], over["call"]) == ("out", "call-one")
+    turns = [x for x in stdin.lines if x["method"] == "turn/start"]
+    assert len(turns) == 1
+
+    _ends(talk, "two")
+    turns = [x for x in stdin.lines if x["method"] == "turn/start"]
+    assert len(turns) == 2 and "are done" in turns[1]["params"]["input"][0]["text"]
+    _started(talk, "t2")
+    _reply(talk, "Both parts are in.")
+    _tell(talk, "turn/completed", turn={**DONE, "id": "t2"})
+    assert stdin.closed
+    assert talk.answers == ["Both are at it.", "Both parts are in."]
+
+
+def test_a_run_that_waited_for_its_agents_ends_with_its_answer(run) -> None:
+    talk, stdin = run
+    _started(talk)
+    _hands_out(talk, "one")
+    _ends(talk, "one")
+    _reply(talk, "It is in.")
+    _tell(talk, "turn/completed", turn=DONE)
+
+    assert stdin.closed and talk.answers == ["It is in."]
+
+
+def test_a_message_is_heard_while_only_its_agents_work(run) -> None:
+    talk, stdin = run
+    _started(talk)
+    _hands_out(talk, "one")
+    _reply(talk, "It is at it.")
+    _tell(talk, "turn/completed", turn=DONE)
+
+    talk.say("a", "Mind the tests")
+    assert stdin.lines[-1]["method"] == "turn/start"
+    assert stdin.lines[-1]["params"]["clientUserMessageId"] == "a"
+    _ends(talk, "one")  # not a turn of its own while that one starts
+    assert stdin.lines[-1]["params"]["clientUserMessageId"] == "a"
+    _started(talk, "t2")
+    assert _heard(talk, "a")[0]["text"] == "Mind the tests"
+    _tell(talk, "turn/completed", turn={**DONE, "id": "t2"})
+    assert stdin.closed
+
 
 def test_other_threads_and_requests_do_not_disturb_it(run) -> None:
     talk, stdin = run

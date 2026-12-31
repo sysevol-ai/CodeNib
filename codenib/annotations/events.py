@@ -17,7 +17,9 @@ Each line of ``<run dir>/events.jsonl`` is one event::
   (only for a change on the person's own machine);
 - ``run``: it ran a command (``command``), or handed work to a subagent
   (``command`` is ``subagent: <what for>``, ``text`` all it was asked, and
-  its ``out`` holds the answer);
+  its ``out`` holds the answer), or started a workflow, whose script starts
+  subagents in phases (``command`` is ``workflow: <what for>``, ``text`` the
+  script; each of its subagents has its ``phase``);
 - ``text``: it said something on the way (``text``), or wrote or updated its
   to-do list (``text`` is the whole list as a Markdown checklist);
 - ``result``: a run ended with this answer (``text``);
@@ -58,8 +60,9 @@ import shlex
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from . import workflow
 from .model import utc_now
 
 EVENTS_FILE = "events.jsonl"
@@ -175,6 +178,7 @@ class EventLog:
         thread: Optional[str] = None,
         name: Optional[str] = None,
         within: Optional[str] = None,
+        phase: Optional[str] = None,
     ) -> Dict[str, Any]:
         if kind not in EVENT_KINDS:
             raise ValueError(f"unknown event kind {kind!r}")
@@ -204,6 +208,8 @@ class EventLog:
                 record["name"] = _clip(name, 200)
             if within:
                 record["within"] = _clip(within, 200)
+            if phase:
+                record["phase"] = _clip(phase, 200)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -344,6 +350,8 @@ _CLAUDE_EDIT = {
 
 #: What the command of a step that hands work to a subagent starts with.
 SUBAGENT = "subagent: "
+#: And of one that starts a workflow.
+WORKFLOW = "workflow: "
 
 
 def subagent_event(what: str, prompt: str = "") -> Dict[str, Any]:
@@ -351,6 +359,14 @@ def subagent_event(what: str, prompt: str = "") -> Dict[str, Any]:
 
     line = (what.strip().splitlines() or [""])[0][:200]
     return {"kind": "run", "command": f"{SUBAGENT}{line}", "text": prompt.strip()}
+
+
+def workflow_step(data: Dict[str, Any]) -> Dict[str, Any]:
+    """The step that starts a workflow."""
+
+    what = workflow.named(data).splitlines()[0][:200]
+    script = str(data.get("script") or "").strip()
+    return {"kind": "run", "command": f"{WORKFLOW}{what}", "text": script}
 
 
 def connector_event(server: str, tool: str, data: Any) -> Dict[str, Any]:
@@ -394,6 +410,8 @@ def _claude_tool(name: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if name in ("Agent", "Task") and (data.get("description") or data.get("prompt")):
         what = str(data.get("description") or data.get("prompt") or "").strip()
         return subagent_event(what, str(data.get("prompt") or ""))
+    if name == "Workflow":
+        return workflow_step(data)
     if name.startswith("mcp__") and name.count("__") >= 2:
         _, server, tool = name.split("__", 2)
         return connector_event(server, tool, data)
@@ -471,6 +489,23 @@ def is_api_error(record: Dict[str, Any]) -> bool:
     request, not words of the model's."""
 
     return bool(record.get("is_api_error_message") or record.get("isApiErrorMessage"))
+
+
+#: What Claude Code calls the work of agents that goes on beside its own.
+_BESIDE = {"local_agent": "subagent", "local_workflow": "workflow"}
+
+
+def beside(record: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any]]]:
+    """The agents' work that goes on beside the agent's own, by what it is, as a
+    ``background_tasks_changed`` tells it. Its answer is not its last word while
+    there is some. A command left running, such as a server, does not count."""
+
+    tasks = record.get("tasks")
+    return [
+        (_BESIDE[task["task_type"]], task)
+        for task in (tasks if isinstance(tasks, list) else [])
+        if isinstance(task, dict) and task.get("task_type") in _BESIDE
+    ]
 
 
 #: Seconds a computer sleeps before the person is told that it did.
@@ -616,6 +651,8 @@ class ClaudeStream:
         #: Each subagent's to-do list, and the calls made by subagents.
         self._plans: Dict[str, _Plan] = {}
         self._inside: Dict[str, str] = {}
+        #: The workflows under way, by the call that started each.
+        self._flows: Dict[str, workflow.Flow] = {}
         #: What a subagent handed back as its answer, by the call it is for.
         self._reports: Dict[str, str] = {}
         #: What each edit under way was asked to do.
@@ -677,6 +714,10 @@ class ClaudeStream:
                 if isinstance(told, dict) and told.get("status") == "async_launched":
                     # It works beside the agent; a notice tells its end.
                     self._open[call] = "beside"
+                    if told.get("taskType") == "local_workflow":
+                        folder = str(told.get("transcriptDir") or "")
+                        flow = workflow.Flow(call, folder, self._subagent)
+                        self._flows[call] = flow
                     continue
                 said = self._reports.pop(call, "") or _report(told, said)
             if kind == "edit" and not failed:
@@ -707,16 +748,25 @@ class ClaudeStream:
         within = record.get("parent_tool_use_id")
         if within:
             return self._subagent(record, str(within)) if self.outputs else []
+        within_flows = self._workflows(record) if self._flows else []
         if (
             record.get("subtype") == "task_notification"
             and self._open.get(str(record.get("tool_use_id"))) == "beside"
         ):
             call = str(record["tool_use_id"])
             del self._open[call]
+            if self._flows.pop(call, None):
+                # Its agents' answers are there, and its own is for the agent.
+                failed = record.get("status") != "completed"
+                said = str(record.get("summary") or "") if failed else ""
+                over = {"kind": "out", "call": call, "output": said}
+                return [*within_flows, {**over, "exit": int(failed)}]
             ended = {"kind": "out", "call": call, "within": self._inside.get(call)}
             told = str(record.get("summary") or "")
             ended["output"] = self._reports.pop(call, "") or told
             return [{**ended, "exit": int(record.get("status") != "completed")}]
+        if within_flows:
+            return within_flows
         if record.get("type") == "stream_event":
             return self._partial(record.get("event"))
         if record.get("type") == "system" and record.get("subtype") == "api_retry":
@@ -741,6 +791,26 @@ class ClaudeStream:
             return []
         self.message = str(record.get("uuid") or "")
         return self._steps(record, self.plan)
+
+    def _workflows(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """What the agents of the workflows under way did, as this tells of one."""
+
+        flow = self._flows.get(str(record.get("tool_use_id") or ""))
+        if flow and record.get("subtype") == "task_progress":
+            items = record.get("workflow_progress")
+            return flow.progress(items) if isinstance(items, list) else flow.read()
+        if flow and record.get("subtype") == "task_notification":
+            return flow.end()
+        request = record.get("request")
+        if record.get("type") == "control_request" and isinstance(request, dict):
+            events = []
+            agent, step = str(request.get("agent_id")), str(request.get("tool_use_id"))
+            for each in self._flows.values():
+                events += each.heard(agent) + each.read()
+                if whose := each.whose(agent):
+                    self._inside.setdefault(step, whose)
+            return events
+        return []
 
     def inside(self, call: str) -> Optional[str]:
         """The call that started the subagent which made this one, if one did."""
@@ -793,7 +863,7 @@ class ClaudeStream:
                         event["call"] = call
                         if event["kind"] == "edit":
                             self._edits[call] = data
-                        handed = name in ("Agent", "Task")
+                        handed = name in ("Agent", "Task", "Workflow")
                         self._open[call] = "subagent" if handed else event["kind"]
                     events.append(event)
         if planned and plan.checklist():

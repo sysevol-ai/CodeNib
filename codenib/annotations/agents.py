@@ -83,6 +83,9 @@ EDIT_TOOLS = "Read,Grep,Glob,Edit,Write"
 CODE_TOOLS = (
     EDIT_TOOLS + ",Bash,Agent,Task,TaskCreate,TaskUpdate,TaskList,TaskGet,TodoWrite"
 )
+#: Its script starts subagents in phases. Claude Code asks before it starts one,
+#: or judges by itself, as the permission mode says.
+WORKFLOW_TOOL = ",Workflow"
 #: What else Claude Code has in the person's own terminal. Left out are the
 #: tools for a session somebody sits at: schedules, notices, more worktrees.
 OWN_TOOLS = ",WebFetch,WebSearch,Skill,NotebookEdit,ToolSearch,TaskStop"
@@ -952,6 +955,9 @@ class _ProcessAgent:
         # Its subagents' words too, not only what they do. A variable and not
         # the flag: an older Claude Code would refuse to start with that.
         env["CLAUDE_CODE_FORWARD_SUBAGENT_TEXT"] = "1"
+        timeout = self.change_timeout if edit else self.timeout
+        # Else it gives up on agents that still work ten minutes after its answer.
+        env["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"] = str(int(timeout * 1000))
         # A saved session is a change on the person's own machine.
         stream = ClaudeStream(outputs=session is not None)
         if resumes:
@@ -959,7 +965,6 @@ class _ProcessAgent:
         now = ClaudeDoing()
         before = session_cost(log_dir, session_id) if session_id else 0.0
         seen = [False]
-        timeout = self.change_timeout if edit else self.timeout
         info = SessionInfo()
 
         def on_line(line: str) -> None:
@@ -1085,6 +1090,8 @@ class ClaudeCode(_ProcessAgent):
             return ASK_TOOLS
         else:
             tools = READ_TOOLS
+        if edit and self.trusted and task_shell():
+            tools += WORKFLOW_TOOL
         return tools + OWN_TOOLS if self.trusted else tools
 
     def _talks(self, prompt: str, edit: bool, session: Optional[str]) -> bool:

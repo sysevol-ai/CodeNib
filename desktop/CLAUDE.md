@@ -26,6 +26,11 @@ checks did not run, so run them yourself.
   skips a file that is not, goes on along `PATH` and starts the real one, on the
   account of whoever runs the check.
 
+In a window step, `.tp-events[data-live=no]` also matches the page of a subagent
+or a workflow, which ends before its thread does. To wait for the thread, use
+`.tv-events[data-live=no]`; a fixed pause passed here and failed on the Mac
+(#1319).
+
 A new check goes into `.github/workflows/desktop.yml` in the same change, or
 nothing runs it: `inbox-check` crashed unnoticed from #1271 on.
 

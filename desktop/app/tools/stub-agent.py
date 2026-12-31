@@ -13,6 +13,7 @@ says "add <CODE>" edits ``shop/pricing.py``; anything else is answered. With
 ``STUB_AGENT_PATCH`` it makes the change in that file, and says what stands
 above its first ``diff --git``. Asked to make "the scale kernel faster" it
 measures versions of one, and told to "Unroll" it, writes another unmeasured.
+"Subagents" in a request has it start some, and "workflow" has it run one.
 """
 
 import json
@@ -21,6 +22,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -37,34 +39,6 @@ EXPLAINED = (
 )
 
 
-# A crew's plan for the shop: checkout uses what the first part changes, and
-# receipts touch neither.
-PLAN = {
-    "summary": "Teach discounts TENOFF, show the saving at checkout, print receipts.",
-    "parts": [
-        {
-            "title": "Show the saving at checkout",
-            "task": "Crew part: checkout. Return the total and what the code saved.",
-            "files": ["shop/checkout.py"],
-            "symbols": ["shop/checkout.py:checkout"],
-            "after": [],
-        },
-        {
-            "title": "Add the TENOFF code",
-            "task": "Crew part: codes. discount() takes ten percent off for TENOFF.",
-            "files": ["shop/pricing.py"],
-            "symbols": ["shop/pricing.py:discount"],
-            "after": [],
-        },
-        {
-            "title": "Print a receipt",
-            "task": "Crew part: receipt. Add receipt(items) in shop/receipt.py.",
-            "files": ["shop/receipt.py"],
-            "symbols": [],
-            "after": [],
-        },
-    ],
-}
 #: What it has to offer, as Claude Code answers ``initialize``.
 OFFERS = {
     "commands": [
@@ -108,24 +82,6 @@ OFFERS = {
             ("claude-old-1", "Old 1", "", [], 1),
         )
     ],
-}
-#: What each part of it changes: file, old text ("" for a new file), new text.
-PARTS = {
-    "codes": (
-        "shop/pricing.py",
-        "    return total\n",
-        '    if code == "TENOFF":\n        return total * 0.9\n    return total\n',
-    ),
-    "checkout": (
-        "shop/checkout.py",
-        "    return round(total, 2)\n",
-        "    saved = full - total\n    return round(total, 2), round(saved, 2)\n",
-    ),
-    "receipt": (
-        "shop/receipt.py",
-        "",
-        '"""Receipts."""\n\n\ndef receipt(items):\n    return "\\n".join(items)\n',
-    ),
 }
 
 
@@ -220,6 +176,130 @@ def hand_out(emit, pause, pricing, allowed):
     ]
     came("sub-1", told, tool_use_result={"status": "completed", "content": told})
     came("sub-2", "The notes agree with the code.")
+
+
+SCRIPT = """\
+export const meta = {
+  name: 'prices',
+  description: 'Check how the shop works out a price',
+  phases: [{ title: 'Read' }, { title: 'Check' }],
+}
+const files = ['shop/pricing.py', 'shop/checkout.py']
+const read = await parallel(
+  files.map((f) => () => agent(`Read ${f}. What does it do to a price?`, { phase: 'Read' })),
+)
+return agent(`Check this against the tests: ${read.join()}`, { phase: 'Check' })
+"""
+
+
+def run_workflow(emit, pause, allowed):
+    """A workflow of three agents in two phases. It answers before they are
+    done, and once more when they are, as Claude Code does."""
+
+    run = uuid.uuid4().hex[:6]
+    call = f"wf-{run}"
+    folder = Path(tempfile.mkdtemp(prefix="stub-workflow-"))
+    tests = Path("test/test_pricing.py")
+    agents = {
+        "read:pricing": ("Read", "shop/pricing.py", "Halves it for `HALF`."),
+        "read:checkout": ("Read", "shop/checkout.py", "Passes the code through."),
+        "check:tests": ("Check", str(tests), "The tests cover `HALF`, both ways."),
+    }
+    stand = {}
+
+    def says(words):
+        emit({"type": "assistant", "message": {"content": [text_of(words)]}})
+
+    def text_of(words):
+        return {"type": "text", "text": words}
+
+    def tells(subtype, **more):
+        emit({"type": "system", "subtype": subtype, **more})
+
+    def beside(*tasks):
+        tells("background_tasks_changed", tasks=list(tasks))
+
+    def stands(label, state):
+        stand[label] = state
+        parts = [
+            {
+                "type": "workflow_agent",
+                "index": n,
+                "label": each,
+                "phaseTitle": agents[each][0],
+                "agentId": f"a{run}{n}",
+                "promptPreview": f"Look at {agents[each][1]}.",
+                "state": stand[each],
+                "startedAt": 1,
+                **({"resultPreview": agents[each][2]} if stand[each] == "done" else {}),
+            }
+            for n, each in enumerate(agents, 1)
+            if each in stand
+        ]
+        tells("task_progress", tool_use_id=call, workflow_progress=parts)
+        time.sleep(pause)
+
+    def wrote(label, *blocks, kind="assistant"):
+        name = f"agent-a{run}{list(agents).index(label) + 1}.jsonl"
+        with (folder / name).open("a", encoding="utf-8") as file:
+            file.write(json.dumps({"type": kind, "message": {"content": blocks}}))
+            file.write("\n")
+
+    def reads(label):
+        data = {"file_path": str(Path(agents[label][1]).resolve())}
+        wrote(label, {"type": "tool_use", "id": label, "name": "Read", "input": data})
+        stands(label, "progress")
+
+    def ends(label):
+        came = {"type": "tool_result", "tool_use_id": label, "content": "Read."}
+        wrote(label, came, kind="user")
+        wrote(label, text_of(agents[label][2]))
+        stands(label, "done")
+
+    data = {"script": SCRIPT}
+    block = {"type": "tool_use", "id": call, "name": "Workflow", "input": data}
+    emit({"type": "assistant", "message": {"content": [block]}})
+    if allowed is not None:
+        request = {
+            "subtype": "can_use_tool",
+            "tool_name": "Workflow",
+            "input": data,
+            "permission_suggestions": [],
+            "tool_use_id": call,
+        }
+        emit({"type": "control_request", "request_id": "ask-wf", "request": request})
+        while not allowed:
+            time.sleep(0.05)
+    told = {"status": "async_launched", "taskType": "local_workflow"}
+    came = {"type": "tool_result", "tool_use_id": call, "content": "It started."}
+    if allowed == [False]:
+        came = {**came, "content": "The person said no.", "is_error": True}
+    emit(
+        {
+            "type": "user",
+            "message": {"content": [came]},
+            "tool_use_result": {**told, "transcriptDir": str(folder)},
+        }
+    )
+    if allowed == [False]:
+        return
+    beside({"task_id": run, "task_type": "local_workflow", "tool_use_id": call})
+    says("Three agents are looking at it.")
+    done = {"type": "result", "subtype": "success", "is_error": False}
+    emit({**done, "result": "Three agents are looking at it."})
+    for label in list(agents)[:2]:
+        stands(label, "start")
+        reads(label)
+    time.sleep(pause * 6)  # both at work, for as long as a slow machine needs
+    ends("read:pricing")
+    ends("read:checkout")
+    stands("check:tests", "start")
+    reads("check:tests")
+    time.sleep(pause * 3)
+    ends("check:tests")
+    tells("task_notification", tool_use_id=call, status="completed", summary="")
+    beside()
+    tells("init", cwd=os.getcwd(), model="claude-stub-1")
 
 
 KERNEL = """\
@@ -501,48 +581,6 @@ def main() -> int:
         done = {"type": "result", "subtype": "success", "result": answer, **spent}
         emit({**done, "is_error": False, "structured_output": {"results": results}})
         return 0
-    if '"parts"' in schema:
-        say(
-            text("I'll read what a sale touches."), tool("Read", file_path=str(pricing))
-        )
-        say(tool("Grep", pattern="discount"))
-        done = {"type": "result", "subtype": "success", "result": "", **spent}
-        emit({**done, "structured_output": PLAN})
-        return 0
-    part = re.search(r"Crew part: (\w+)", prompt)
-    if part:
-        name, old, new = PARTS[part.group(1)]
-        path = Path(name).resolve()
-        say(text(f"My part is `{name}`."), tool("Read", file_path=str(path)))
-        for near in ("shop/pricing.py", "shop/checkout.py"):
-            say(tool("Read", file_path=str(Path(near).resolve())))
-        say(tool("Grep", pattern="discount"))
-        time.sleep(pause)
-        if part.group(1) == "checkout":
-            body = path.read_text().replace(
-                "    if code:\n", "    full = total\n    if code:\n"
-            )
-            path.write_text(body)
-        path.write_text(path.read_text().replace(old, new) if old else new)
-        say(tool("Edit", file_path=str(path)))
-        lines = [f"+{line}" for line in new.splitlines()]
-        hunk = {"oldStart": 1, "oldLines": 0, "newStart": 1, "newLines": len(lines)}
-        came("Edit", "updated", {"structuredPatch": [{**hunk, "lines": lines}]})
-        for command, output in (
-            ("git diff --stat", f" {name} | {len(lines)} +"),
-            ("python -m pytest -q", "4 passed in 0.02s"),
-        ):
-            say(tool("Bash", command=command))
-            came("Bash", output, {"stdout": output, "stderr": ""})
-        answer = f"Done in `{name}`, and nothing outside it."
-        if heard:
-            answer += "\n\nAlso heard: " + "; ".join(heard)
-        say(text(answer))
-        ids = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
-        results = [{"annotation": i, "answer": answer} for i in ids]
-        done = {"type": "result", "subtype": "success", "result": answer, **spent}
-        emit({**done, "structured_output": {"results": results}})
-        return 0
     patch = os.environ.get("STUB_AGENT_PATCH")
     if patch and os.environ.get("CODENIB_TASK_EDIT") == "1":
         answer, _, diff = Path(patch).read_text().partition("diff --git ")
@@ -571,9 +609,11 @@ def main() -> int:
         # Sent along with the words; it looks at one again, as it reads a file.
         say(tool("Read", file_path=str(Path("docs/till.png").resolve())))
         came("Read", [{"type": "image", "source": pictures[0]}], {"type": "image"})
+    asks = allowed if "--permission-prompt-tool" in argv else None
     if "subagents" in prompt:
-        asks = allowed if "--permission-prompt-tool" in argv else None
         hand_out(emit, pause, pricing, asks)
+    if "workflow" in prompt:
+        run_workflow(emit, pause, asks)
     if parent and "ask your parent" in prompt:
         Path(".codenib/send").mkdir(parents=True, exist_ok=True)
         Path(f".codenib/send/{parent.group(1)}.md").write_text(

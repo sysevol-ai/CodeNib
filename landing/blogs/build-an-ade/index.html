@@ -416,7 +416,7 @@ refs/codenib/... in the repository's .git   the code after each turn</pre>
 <tr><td>Subagent</td><td>The agent sends it out, in the same copy, and it reports back</td><td>Looking things up in parallel</td></tr>
 <tr><td>Fork</td><td>A new task from any reply, with the code of that moment</td><td>Trying another way</td></tr>
 <tr><td>Messages</td><td>One task leaves a note for another, which sees it at its next step</td><td>Two pieces of work that touch</td></tr>
-<tr><td>Crew</td><td>A goal split into parts, each with its own copy, joined into one change</td><td>Parts that are truly independent</td></tr>
+<tr><td>Workflow</td><td>The agent writes a script that starts other agents in phases, and takes up what they find</td><td>The same work on many independent parts</td></tr>
 </tbody></table></div>
 <p>Handing work to another agent is close to standard: Lody passes the same conversation on, Paseo transfers a task with its background, and so do we. The more interesting question is <strong>who keeps several agents from stepping on each other.</strong></p>
 <p>Some decisions we made:</p>
@@ -428,8 +428,8 @@ refs/codenib/... in the repository's .git   the code after each turn</pre>
 <li><strong>Conflicts go to whoever wrote the code.</strong> The agent that wrote a part resolves its conflict, because only it knows why it wrote it that way.</li>
 <li><strong>Look at dependencies before splitting.</strong> The graph helps again. Two parts that change the same function become one. A part that uses another's code waits for it, and the line is named. If the work cannot be split, we suggest a single agent.</li>
 </ul>
-<figure class="shot wide"><img width="1936" height="564" loading="lazy" src="/assets/blogs/build-an-ade/crew.webp" alt="A Gantt chart of four agents: three side by side, the fourth waiting for them"><figcaption>A real run: three parts at once and a fourth that waits for them, 4 minutes 9 seconds in all. A diamond is a merge; the arrow shows who waits for whom.</figcaption></figure>
-<p>If work cannot be split, do not split it; we have measured what it costs. On 103 coding problems, one agent solved 59% and a team only about 52%, at a higher cost. Each problem is a single piece of work and was never meant to be divided, so what this shows is that <strong>splitting one job among many agents does not make them smarter.</strong> They save time only when you really have several jobs that do not depend on each other.</p>
+<figure class="shot wide"><img width="1936" height="564" loading="lazy" src="/assets/blogs/build-an-ade/crew.webp" alt="A Gantt chart of four agents: three side by side, the fourth waiting for them"><figcaption>A real run of our own first version, which split a goal between agents: three parts at once and a fourth that waits for them, 4 minutes 9 seconds in all. A diamond is a merge; the arrow shows who waits for whom.</figcaption></figure>
+<p>If work cannot be split, do not split it; we have measured what it costs. On 103 coding problems, one agent solved 59% and a team only about 52%, at a higher cost. Each problem is a single piece of work and was never meant to be divided, so what this shows is that <strong>splitting one job among many agents does not make them smarter.</strong> They save time only when you really have several jobs that do not depend on each other. So we took our own splitting out again: Claude Code and Codex now start agents of their own, and the ADE shows what each of them does.</p>
 <p>Finally, agents should be able to use the ADE itself. We made opening projects, starting tasks, handing over and checking progress into a command line and MCP tools, so that one sentence can have an agent direct others. It <strong>cannot merge, approve permissions or agree to a plan for you.</strong></p>
 
 <h2 id="s14">Build your own, in this order</h2>

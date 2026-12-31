@@ -1024,7 +1024,34 @@
   box-shadow: none;
 }
 
-.nt-crew-note {
+/* Who gets a fork: one agent, or each of several. */
+.fork-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.fork-pick svg {
+  width: 14px;
+  height: 14px;
+}
+
+.fork-pick:hover {
+  color: var(--ink);
+  background: var(--line-soft);
+}
+
+.fork-pick[aria-pressed="true"] {
+  color: var(--nib);
+  background: var(--nib-soft);
+}
+
+.nt-note {
   margin: 0;
   font-size: 13px;
   color: var(--muted-ink);

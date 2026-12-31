@@ -264,8 +264,7 @@
   margin: 0 6px;
 }
 
-/* How a task stands and where it works: the bar along the bottom. A crew
-   keeps its own at the top, with the switch between its two views. */
+/* How a task stands and where it works: the bar along the bottom. */
 .window-body .window-main .task-view {
   grid-template-rows: minmax(0, 1fr) auto;
 }
@@ -806,7 +805,7 @@ input:is([type="radio"], [type="checkbox"]) {
   padding: 0;
 }
 
-.start :is(.nt-crew-note, .nt-folder, .start-opening) {
+.start :is(.nt-note, .nt-folder, .start-opening) {
   max-width: 836px;
   margin-left: 24px;
 }
@@ -859,7 +858,7 @@ input:is([type="radio"], [type="checkbox"]) {
 /* A narrow window keeps the choices and drops the words that repeat. */
 @container start (max-width: 760px) {
   .start .composer-hint .wb-chev,
-  .start .crew-pick:not([aria-pressed="true"]) {
+  .start .fork-pick:not([aria-pressed="true"]) {
     font-size: 0;
   }
 
@@ -916,7 +915,7 @@ input:is([type="radio"], [type="checkbox"]) {
   mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 
-.sb-task:not(:hover, :focus-visible) .sb-task-age {
+.sb-task:not(:hover, :focus-visible) .sb-task-age:not([data-count]) {
   display: none;
 }
 
@@ -3637,6 +3636,19 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--nib);
 }
 
+/* A workflow's agents, under the phase they work in. */
+.tp-phase + .tp-phase {
+  margin-top: 12px;
+}
+
+.tp-phase h4 {
+  margin: 0 0 2px 24px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
 .sub-view,
 .tv-log > .sub-view {
   margin: 0;
@@ -3744,6 +3756,11 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .sub-asked button:hover {
   color: var(--ink);
+}
+
+.sub-asked .tp-output {
+  margin-top: 8px;
+  padding-inline: 0;
 }
 
 .sub-waits {

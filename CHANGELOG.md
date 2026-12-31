@@ -39,6 +39,11 @@ All notable user-facing changes are recorded here. CodeNib follows
   everywhere in the app.
 - Threads in the Mac app can be renamed: right-click one in the sidebar, or
   *Go > Rename Task…*. An empty name goes back to the words it began with.
+- Claude Code can run a workflow in a thread of the Mac app: a script of its own
+  that starts agents in phases. The thread shows the phase, how many agents are
+  at work and what each of them does, and in Manual mode you read the script
+  before it starts. See
+  [Several agents on one goal](desktop/README.md#several-agents-on-one-goal).
 - *Ask CodeNib* in the Mac app: say what you want done, in which project and by
   whom, and CodeNib starts the threads in your projects, follows them, hands
   work from Claude Code to Codex or back, and reports. It cannot merge a change,
@@ -267,11 +272,14 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- Agents that Codex starts in a thread are no longer stopped when Codex answers
+  before they are done. The thread waits for them, and Codex then takes up what
+  they did. Tokens they used are counted too.
 - The buttons at the top right of the Mac app stand at equal distances, and the
   last one lines up with the column under it. Menus opened with the mouse no
   longer have a white ring.
 - In the Mac app the edge that widens the docs and files no longer takes the
-  clicks on a button in the bar under it, such as *Crew*.
+  clicks on a button in the bar under it.
 - Bold words that end in Chinese, Japanese or Korean punctuation, such as
   `**完成。**接着`, show as bold in the Mac app and the web Wiki. The asterisks
   showed instead.
@@ -292,8 +300,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   and answers are now saved in `.codenib/notes/`, where they were kept in one
   window before, and a comment the agent did not get to can be sent again.
 - What an agent changes in a git submodule no longer goes missing from its
-  change. CodeNib looks at the parts of a crew while they work, and could lock
-  git just as a part ended; the edits in the submodule were then left out and
+  change. CodeNib looks at threads while they work, and could lock git just as
+  one ended; the edits in the submodule were then left out and
   nothing said so. Where git cannot read a submodule at all, the thread now says
   so and its folder stays, with the edits in it.
 - A thread that only answered a question in a large project no longer shows
@@ -368,10 +376,6 @@ All notable user-facing changes are recorded here. CodeNib follows
   TypeScript, and left out projects below its root. Only C and C++ are built.
 - A session handed over from an earlier one is titled by your own first words,
   not by the note that opens it.
-- The board of a crew in the desktop app is a Gantt chart: a bar for each agent
-  on one clock, an arrow from the part one had to wait for, and the one change
-  they make under them. It drew a colour for each agent, crossing branches and
-  a key to three kinds of stroke.
 - Subthreads in the desktop app's sidebar hang from their thread as a tree, in
   the order they were started. They stood level with it, with the line drawn
   through their marks. The finished ones can be folded away.

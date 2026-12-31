@@ -38,8 +38,7 @@ TWO = "22222222-2222-4222-8222-222222222222"
 # Claude Code reading its stdin as it works. It takes a step for each file
 # ``step-<n>`` that appears, printing back what came meanwhile, and answers
 # once ``answer`` is there; what comes after that is a turn of its own.
-FAKE = textwrap.dedent(
-    """
+FAKE = textwrap.dedent("""
     import json, os, queue, re, sys, threading, time
     from pathlib import Path
     argv = sys.argv[1:]
@@ -101,8 +100,7 @@ FAKE = textwrap.dedent(
     while not ended.wait(0.01):
         if (gate / "more").exists() and inbox:
             answer("And: " + ", ".join(hear()), 0.75)
-    """
-)
+    """)
 
 
 class Gate:
@@ -419,6 +417,64 @@ def test_a_long_message_does_not_keep_the_agents_output_waiting():
     os.close(read)
     assert not talk.say(TWO, "Anyone?")
     assert talk.take_back(TWO)
+
+
+def _quiet_talk():
+    written = io.StringIO()
+    closed = []
+    written.close = lambda: closed.append(True)  # type: ignore[method-assign]
+    talk = live_input.Talk()
+    talk.open(written, "Go")
+    return talk, closed
+
+
+def _beside(*kinds: str):
+    tasks = [{"task_id": k, "task_type": k, "description": k} for k in kinds]
+    return {"type": "system", "subtype": "background_tasks_changed", "tasks": tasks}
+
+
+INIT = {"type": "system", "subtype": "init"}
+
+
+@pytest.mark.parametrize("kind", ["local_agent", "local_workflow"])
+def test_the_input_stays_open_while_agents_work_beside_it(kind, monkeypatch):
+    """One of them may ask for a permission, and the agent goes on by itself."""
+
+    monkeypatch.setattr(live_input, "GOES_ON_SECONDS", 60)
+    talk, closed = _quiet_talk()
+    talk.follow(_beside(kind))
+    talk.follow({"type": "result"}, "Started.")
+    assert not closed
+
+    talk.follow(_beside())
+    assert not closed
+    talk.follow(INIT)
+    talk.follow({"type": "result"}, "Both are done.")
+    assert closed
+
+
+def test_an_agent_that_does_not_go_on_is_let_go(monkeypatch):
+    monkeypatch.setattr(live_input, "GOES_ON_SECONDS", 0.01)
+    talk, closed = _quiet_talk()
+    talk.follow(_beside("local_agent"))
+    talk.follow({"type": "result"}, "Started.")
+    talk.follow(_beside())
+    _until(lambda: closed)
+
+
+def test_a_server_left_running_does_not_hold_the_run_open():
+    talk, closed = _quiet_talk()
+    talk.follow(_beside("local_bash"))
+    talk.follow({"type": "result"}, "It runs on port 8000.")
+    assert closed
+
+
+def test_a_workflow_is_asked_for_in_its_own_words():
+    script = "export const meta = { name: 'x', description: 'Check both files' }"
+    request = {"tool_name": "Workflow", "input": {"script": script}}
+    asked = live_input.ask_event("r", request)
+    assert asked["command"] == "workflow: Check both files"
+    assert asked["text"] == script
 
 
 def test_a_permission_waits_for_the_person() -> None:

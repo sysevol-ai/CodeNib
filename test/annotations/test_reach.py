@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from codenib.annotations.crew_plan import Code
 from codenib.annotations.hunks import all_hunks, parse_patch
 from codenib.annotations.reach import changed_lines, reach
+from codenib.annotations.uses import Code
 
 PRICING = """def price_of(sku):
     return {"apple": 3}.get(sku, 0)
@@ -93,6 +93,19 @@ def test_lines_taken_out_count_where_they_were():
 
 def test_nothing_changed_reaches_nothing(shop):
     assert reach(shop, []) == []
+
+
+def test_the_graph_is_believed_only_while_it_matches_the_files(shop):
+    node = "shop/pricing.py:discount()"
+    right = Code(shop, lambda _: [("shop/checkout.py", 6)])
+    stale = Code(shop, lambda _: [("shop/checkout.py", 5)])
+    none = Code(shop, lambda _: [])
+
+    # A stale one is not asked again: the files' own words are.
+    assert right.uses(node) == [("shop/checkout.py", 6)]
+    assert ("shop/checkout.py", 5) not in stale.uses(node)
+    assert ("shop/checkout.py", 6) in stale.uses(node)
+    assert none.uses(node) == []
 
 
 def test_a_word_of_the_same_spelling_is_not_a_use(shop):

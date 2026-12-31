@@ -432,35 +432,28 @@ Questions still run read-only in the Wiki source; they need no worktree.
 
 ## Several agents on one goal
 
-This is an experiment, and the app does not offer it until you turn it on: in
-our one test, a crew solved fewer tasks than one agent did (see below). Press
-⌘K and choose **Experiments: offer Crew**; the same entry turns it off again.
+Claude Code and Codex can start agents of their own, by themselves or when you
+ask. CodeNib shows what each of them does; there is nothing to set up.
 
-For a goal with parts that do not depend on each other, choose **Crew** in the
-new task box. One agent reads the code and proposes the parts; CodeNib checks
-them against the code and shows the order, and nothing starts until you press
-**Start**.
+- **Subagents** look something up or do a part of the work. Each is a line in
+  the conversation that opens what it was asked, read, ran and wrote. Codex
+  works on up to four at once.
+- **A workflow** is a script that Claude Code writes to start many agents in
+  phases, such as reviewing every file first and then checking what was found.
+  Ask for one with "use a workflow". Its line says which phase it is in, how
+  many agents are at work and how many are done; click it for all of them by
+  phase, and for the script. In Manual mode you read the script and press
+  **Allow** before anything starts. Codex has no workflows.
 
-- **The order comes from the code.** Parts that change the same function become
-  one part. A part that uses a function another part changes waits for it, and
-  the window names the line, such as `checkout` uses `discount`
-  (`shop/checkout.py:10`). The rest run side by side.
-- **You see every agent on one clock.** Each has a track that leaves the
-  change, shows what it read, ran and edited, and joins the change again.
-  Click a track for its steps, and write to that agent while it works.
-- **It ends as one change.** Each part has a worktree of its own. When two
-  parts conflict, the agent that finished later settles it. Then the tests run
-  on the whole, and you review it like any other change. A part that failed, or
-  whose edit to an ignored file such as `.env` does not fit another's, can run
-  again on top of those that are in.
+They all work in the one copy of the code that the thread has, so there is one
+change to review at the end. Each agent counts against your plan.
 
-**One agent instead** gives the whole goal to a single agent, with the places
-in the code the planning found. For most work that is the better choice: in
-our test of 103 coding tasks, one agent solved more of them than a team did,
-at two thirds of the cost. When a goal does not split well, CodeNib says so and
-suggests one agent.
+Use several for parts that do not depend on each other. In our test of 103
+coding tasks a team of agents solved no more of them than one agent did, and
+cost half as much again. So CodeNib never splits a goal by itself; that is for
+you and the agent to decide.
 
-Up to three agents work at once; set `CODENIB_TASK_PARALLEL` to change it.
+Up to three threads work at once; set `CODENIB_TASK_PARALLEL` to change it.
 
 ## Ask CodeNib
 
