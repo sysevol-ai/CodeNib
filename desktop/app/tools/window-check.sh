@@ -1737,13 +1737,16 @@ for size in 1320x860 1000x650; do
 done
 fi
 
-# The data path: a project of two kernels with measurements beside them, one
-# version of which only a worktree has. The screen lays the versions of each
-# chip beside each other, points at the lines the fullest part is loaded by,
-# and starts a thread from what was measured.
+# Measurement files that no thread wrote: a project of kernels with records
+# beside them, of a Mac and of a server GPU, one of which only a worktree has.
+# They were made somewhere and checked in, so the window shows none of them: a
+# reading is shown in the thread that measured it.
 KERNELS="$WORK/blur"
 cp -R "$APP_DIR/../examples/blur" "$KERNELS"
 cp -R "$APP_DIR/../../test/web/fixtures/datapath" "$KERNELS/measurements"
+cp "$APP_DIR/../examples/transpose/measurements/"h100-*.json "$KERNELS/measurements/"
+cp "$APP_DIR/../examples/transpose/kernels/"*.cu "$KERNELS/kernels/"
+cp -R "$APP_DIR/../examples/transpose/pipeline" "$KERNELS/"
 git_ -C "$KERNELS" init -q -b main
 git_ -C "$KERNELS" add .
 git_ -C "$KERNELS" commit -qm init
@@ -1782,111 +1785,24 @@ KERNELS_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$KERNEL
 KERNELS_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$KERNELS_LOG" | head -1 | cut -d= -f2)"
 [[ -n "$KERNELS_API" && -n "$KERNELS_KEY" ]] || { cat "$KERNELS_LOG"; echo "no API port or session key" >&2; exit 1; }
 python3 - "$KERNELS" > "$WORK/kernel-steps.json" <<'PY'
-import json, os, sys
+import json, sys
 repo = sys.argv[1]
 print(json.dumps([
-    # Its first page says where each chip is held up, a click from the screen.
-    {"name": "18-start", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start-row-tight", "timeout": 40000, "settle": 500,
-     "expect": "[...document.querySelectorAll('.start-row')].map((r) => r.textContent).join('|').match(/Apple M3 Max.*Compute 77%.*NVIDIA H100.*L2 88%/) && " + os.environ["BELOW"]},
-    {"name": "18a-path", "click": ".start-row >> nth=0", "wait": ".dp-path", "timeout": 20000, "settle": 800,
-     # Both chips, the worktree's version beside the others, and the newest of
-     # the first chip drawn large with its fullest part chosen.
-     "expect": "document.querySelectorAll('.dp-chip').length === 2 && document.querySelectorAll('.dp-chip >> nth=0'.split(' >>')[0])[0].querySelectorAll('.dp-row').length === 3"
-               " && /on rows-in-shared-memory/.test(document.querySelector('.dp-row.is-on').textContent)"
-               " && /Compute\\s*77%/.test(document.querySelector('.dp-about h3').textContent)"
-               " && /measured with another compiler/.test(document.querySelector('.dp-row.is-on').textContent)"
-               " && /wrong\\.json is not shown.*0 to 1/.test(document.querySelector('.dp-problems').textContent)"
-               " && !/notes\\.json/.test(document.querySelector('.dp').textContent)"},
-    # Another version, at the part it was held up by: the lines that load it.
-    {"name": "18b-baseline", "click": ".dp-chip >> nth=0 >> .dp-row >> nth=0 >> .dp-cell.is-tight", "wait": ".dp-line.is-at", "settle": 500,
-     "expect": "/Unified memory\\s*94%/.test(document.querySelector('.dp-about h3').textContent)"
-               " && document.querySelectorAll('.dp-line.is-at').length === 2"
-               " && /src\\.read\\(p\\)\\.a/.test(document.querySelector('.dp-code').textContent)"
-               " && /read twice/.test(document.querySelector('.dp-why').textContent)"},
-    # The same change did little on the other chip, which is held up elsewhere.
-    {"name": "18c-other-chip", "click": ".dp-chip >> nth=1 >> .dp-part-in.is-tight", "wait": ".dp-about h3:has-text('L2')", "settle": 500,
-     "expect": "/blur\\.cu:13/.test(document.querySelector('.dp-place-at').textContent) && /baseline on NVIDIA H100/.test(document.querySelector('.dp-about').textContent)"},
-    # A thread starts from what was measured, for the person to finish.
-    {"name": "18d-thread", "click": ".dp-ask", "wait": ".start textarea", "settle": 500,
-     "expect": "/On NVIDIA H100, blur 3x3 is held up at L2: it is 88%/.test(document.querySelector('.start textarea').value)"
-               " && /\"from\": \"baseline\"/.test(document.querySelector('.start textarea').value)"},
-    # A project with nothing measured says what the screen is for.
-    # Over sizes: synthetic sweeps for the Mac reader.
-    # The version that reads each texel once is no faster, and is said so.
-    {"name": "18d1-sweep", "local": {"kind": "datapath", "repo": repo}, "reload": True, "wait": ".sw-line", "timeout": 20000, "settle": 400},
-    {"name": "18d2-shown", "run": "document.querySelector('.sw').scrollIntoView()", "settle": 400,
-     "expect": "/From 8 MB to 64 MB of data, a pixel comes to cost 2\\.\\d× as much/.test(document.querySelector('.sw-says').textContent)"
-               " && /moving the data sets the speed/.test(document.querySelector('.sw-says').textContent)"
-               " && /^one read0\\.099 nsbaselineno fasterno faster5%$/.test(document.querySelector('.sw-version.is-on').textContent)"
-               " && document.querySelectorAll('.sw-other, .sw-copy').length === 2"
-               # The few numbers it comes down to stand above the sentences.
-               " && [...document.querySelectorAll('.sw-readings dd')].map((d) => d.textContent).join(' ') === '0.099ns 2.2× 1.0×'"},
-    {"name": "18d3-point", "hover": ".sw-chart svg", "wait": ".sw-tip", "settle": 300,
-     "expect": "/plain copy: 0\\.\\d+ ns/.test(document.querySelector('.sw-tip').textContent)"},
-    {"name": "18d4-other", "click": ".sw-version >> nth=0", "wait": ".sw-version.is-on >> text=baseline", "settle": 300,
-     "expect": "/where it started/.test(document.querySelector('.sw-version.is-on').textContent)"},
-    # The sweep offers each of the project's Metal kernels to run.
-    {"name": "18d5-run", "click": "text=Sweep a kernel", "wait": ".sw-run select", "settle": 200,
-     "expect": "[...document.querySelectorAll('.sw-run option')].map((o) => o.textContent).join() === 'kernels/blur-one-read.metal,kernels/blur.metal'"},
-    # A drag across sizes reads them alone: the numbers and a row for each.
-    {"name": "18d6-pick", "drag": [".sw-chart svg", -400], "wait": ".sw-range", "settle": 400,
-     "expect": "document.querySelectorAll('.sw-table tbody tr').length > 3"
-               " && !document.querySelector('.sw-says')"
-               " && /the middle of \\d+ sizes/.test(document.querySelector('.sw-readings').textContent)"
-               " && /the speed of one read here/.test(document.querySelector('.sw-readings').textContent)"
-               " && !!document.querySelector('.sw-picked')"},
-    # The keys read it too: an arrow moves the mark, with Shift it picks.
-    {"name": "18d6a-keys", "run": "document.querySelector('.sw-chart').focus(); window.__at = document.querySelector('.sw-tip strong')?.textContent", "press": "ArrowRight", "wait": ".sw-read-words", "settle": 150,
-     "expect": "document.querySelector('.sw-tip strong').textContent !== window.__at"},
-    {"name": "18d6b-keys-pick", "press": "Shift+ArrowRight", "settle": 100},
-    {"name": "18d6c-keys-more", "press": "Shift+ArrowRight", "settle": 200,
-     "expect": "document.querySelectorAll('.sw-table tbody tr').length === 3"},
-    {"name": "18d7-whole", "click": "text=Whole sweep", "wait": ".sw-says", "settle": 200,
-     "expect": "!document.querySelector('.sw-range') && !document.querySelector('.sw-picked')"},
-    # A sweep is drawn as it is measured: each size as it comes, the rest ahead.
-    {"name": "18d8-live", "click": "text=Run on this Mac", "wait": ".sw-live .sw-came >> nth=2", "timeout": 20000, "settle": 100,
-     "expect": "/of 8/.test(document.querySelector('.sw-live .sw-readings').textContent)"
-               " && document.querySelectorAll('.sw-live .sw-ahead').length === 8"
-               " && !document.querySelector('.sw-live .sw-says')"},
-    {"name": "18d9-kept", "wait": "[data-sonner-toast] >> text=Swept: measurements/blur-version-3-sweep.json", "timeout": 30000, "settle": 500,
-     "expect": "!document.querySelector('.sw-live') && document.querySelectorAll('.sw-version').length === 3"},
-    {"name": "18e-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
-    {"name": "18e1-palette", "type": "data path", "wait": "[cmdk-item] >> text=Data path", "settle": 200},
-    {"name": "18f-back", "press": "Enter", "wait": ".dp-path", "settle": 400},
+    # Its first page lists nothing of them, once the project is read...
+    {"name": "18-start", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 40000, "settle": 2500,
+     "expect": "!/H100|M3 Max|megakernel|Held up|System ADE/.test(document.querySelector('.window-main').textContent)"},
+    # ...the palette does not lead to them...
+    {"name": "18a-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
+    {"name": "18b-palette", "type": "data path", "settle": 500,
+     # What it finds for these words is in the project's files, not a screen.
+     "expect": "[...document.querySelectorAll('[cmdk-item]')].every((i) => i.closest('[cmdk-group]')?.querySelector('[cmdk-group-heading]')?.textContent === 'In files')"},
+    {"name": "18c-closed", "press": "Escape", "settle": 300},
+    # ...and a bookmark of the screen that drew them opens the project.
+    {"name": "18d-bookmark", "local": {"kind": "datapath", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 40000, "settle": 1500,
+     "expect": "!document.querySelector('.dp, .sw, .ade-lane, .ka-matrix-row')"},
 ]))
 PY
 KERNEL_REPOS="[{\"path\":\"$KERNELS\",\"name\":\"blur\",\"remote\":\"example/blur\",\"port\":$KERNELS_API,\"session\":\"$KERNELS_KEY\"}]"
 (cd "$APP_DIR" && STEPS="$(cat "$WORK/kernel-steps.json")" \
-  node tools/check.mjs "$OUT" "$KERNEL_REPOS" "http://127.0.0.1:$PORT") || exit 1
-# Replay the checked-in H100 evidence through the same reader, without
-# installing CUDA or running any project kernels in the window check.
-cp "$APP_DIR/../examples/transpose/measurements/"h100-*.json "$KERNELS/measurements/"
-cp "$APP_DIR/../examples/transpose/kernels/"*.cu "$KERNELS/kernels/"
-cp -R "$APP_DIR/../examples/transpose/pipeline" "$KERNELS/"
-python3 - "$KERNELS" > "$WORK/cuda-steps.json" <<'PY'
-import json, sys
-repo = sys.argv[1]
-print(json.dumps([
-    {"name": "18f1-pipeline", "local": {"kind":"datapath", "repo": repo}, "reload": True, "wait": ".ade-lane",
-     "expect":"document.querySelector('.ade-summary').textContent.includes('0.83×') && document.querySelectorAll('.ade-rail [data-recorded=true]').length === 4"},
-    {"name": "18f1a-runs", "click": ".ade-footer button:text-is('Runs')", "wait": ".ade-record"},
-    {"name": "18f1b-earlier", "click": ".ade-record >> nth=1",
-     "expect":"document.querySelector('.ade-footer').textContent.includes('07:23 UTC')"},
-    {"name": "18f2-capped", "click": "[aria-label=Against] button >> nth=2", "expect":"document.querySelector('.ade-question').textContent.includes('Capped')"},
-    {"name": "18f3-pair", "click": ".ade-rail [data-recorded=true] >> nth=1", "wait":"[aria-label=Kernel]"},
-    {"name": "18f4-second", "click": "[aria-label=Kernel] button >> nth=1", "expect":"document.querySelector('.ade-device').textContent.includes('transpose_scaled')"},
-    {"name": "18f5-overview", "click": ".ade-rail [data-recorded=true] >> nth=0", "wait":"[aria-label=Against]"},
-    {"name": "18g-regression", "click": ".ade-footer button:text-is('Kernel pairs')", "wait": ".ka-matrix-row", "timeout": 20000,
-     "expect": "document.querySelectorAll('.ka-matrix-row').length === 3 && document.querySelector('.ka-history strong').textContent === 'regression' && document.querySelectorAll('.ka-strip [data-verdict=slower]').length === 7"},
-    {"name": "18h-padded", "click": ".ka-matrix-row >> nth=1 >> .ka-strip button >> nth=4",
-     "expect": "document.querySelector('.ka-history strong').textContent === 'gain' && document.querySelector('.ka-metrics strong').textContent === '2.96×' && document.querySelector('.ka-link').textContent.includes('padded.cu:8')"},
-    {"name":"18i-workload", "click": ".ka-system summary", "wait": ".ka-system input"},
-    {"name":"18j-budget", "run": "document.querySelectorAll('.ka-system input')[2].select()", "type":"100", "settle":200,
-     "expect":"document.querySelector('.ka-system summary').textContent.includes('133 → 111 µs')"},
-    {"name":"18k-draft", "click":".ka-history .dp-ask", "wait":".start textarea",
-     "expect":"document.querySelector('.start textarea').value.includes('100 µs of fixed work') && document.querySelector('.start textarea').value.includes('transpose_scaled')"},
-]))
-PY
-(cd "$APP_DIR" && STEPS="$(cat "$WORK/cuda-steps.json")" \
   node tools/check.mjs "$OUT" "$KERNEL_REPOS" "http://127.0.0.1:$PORT") || exit 1
 FINISHED=yes

@@ -11,7 +11,6 @@ import {
   History,
   Inbox,
   Keyboard,
-  Cpu,
   ListTree,
   MessageCircleQuestion,
   PanelLeft,
@@ -277,17 +276,6 @@ export function CommandPalette() {
             icon: <History />,
             keys: ["⇧", "⌘", "H"],
             run: () => go({ kind: "replay", repo: here, ...(view.kind === "files" && view.file ? { file: view.file } : {}) }),
-          },
-        ]
-      : []),
-    ...(here
-      ? [
-          {
-            id: "datapath",
-            title: "System ADE · Data path",
-            words: "kernel ade megakernel persistent cuda nsight gpu chip kernel bottleneck memory cache bandwidth profile measurement performance systems",
-            icon: <Cpu />,
-            run: () => go({ kind: "datapath", repo: here }),
           },
         ]
       : []),
