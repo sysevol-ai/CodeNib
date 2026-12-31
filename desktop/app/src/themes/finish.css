@@ -257,7 +257,7 @@
 }
 
 .toolbar > .pane-toggle + .pane-toggle {
-  margin-left: -8px;
+  margin-left: -10px;
 }
 
 .crumbs .crumb-sep {
@@ -886,7 +886,9 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .toolbar-own .tv-actions [data-slot="button"] {
+  height: 26px;
   margin: 0;
+  padding: 0 5px;
   border-color: transparent;
   background: transparent;
   box-shadow: none;
@@ -1311,6 +1313,11 @@ input:is([type="radio"], [type="checkbox"]) {
   top: 36px;
 }
 
+/* The bar along the bottom goes on under both sides, and is pressed there. */
+.window-body > .context-pane[data-view="start"] + .side-edge {
+  bottom: 34px;
+}
+
 .tv-tree:first-child {
   padding-top: 0;
   border-top: 0;
@@ -1479,6 +1486,12 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .start .start-opening {
   margin-top: 12px;
+}
+
+/* What waits is a part of its own, apart from the words and where they run. */
+.start .start-tasks {
+  max-width: 852px; /* the box's 836, and 8 on either side for the hover */
+  margin-top: 28px;
 }
 
 .start .nt-box::before {
@@ -1806,7 +1819,7 @@ input:is([type="radio"], [type="checkbox"]) {
   align-items: center;
   gap: 4px;
   height: 34px;
-  padding-right: 10px;
+  padding-right: 14px;
   border-bottom: 1px solid var(--line-soft);
 }
 

@@ -18,7 +18,8 @@ const [out, reposJson, base = "http://127.0.0.1:8735"] = process.argv.slice(2);
 const repos = JSON.parse(reposJson);
 const engines = (process.env.ENGINES || "chromium,webkit").split(",");
 const schemes = (process.env.SCHEMES || "dark").split(",");
-const steps = JSON.parse(process.env.STEPS || "null");
+// STEPS_FILE for a long list: Linux takes no more than 128 KB in one variable.
+const steps = JSON.parse(process.env.STEPS_FILE ? readFileSync(process.env.STEPS_FILE, "utf8") : process.env.STEPS || "null");
 
 async function audit(page, label) {
   const report = await page.evaluate(() => {
