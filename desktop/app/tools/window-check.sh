@@ -1212,7 +1212,9 @@ print(json.dumps([
      "expect": "!document.querySelector('.crew-pick')"},
     {"name": "14x0a-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
     {"name": "14x0b-palette", "type": "experiment crew", "wait": "[cmdk-item] >> text=Experiments: offer Crew", "settle": 200},
-    {"name": "14x-crew", "press": "Enter", "wait": ".crew-pick", "settle": 500},
+    # The edge of the docs and files ends above the bar: it takes no click there.
+    {"name": "14x-crew", "press": "Enter", "wait": ".crew-pick", "settle": 500,
+     "expect": "((edge, bar) => edge.bottom <= bar.top + 1)(document.querySelector('.side-edge').getBoundingClientRect(), document.querySelector('.crew-pick').getBoundingClientRect())"},
     {"name": "14x1-goal", "click": ".crew-pick", "type": "Add a TENOFF code, show the saving at checkout, and print receipts", "settle": 200,
      "expect": "document.activeElement.matches('.start textarea')"},
     {"name": "14x2-planning", "press": "Enter", "wait": ".cw-tracks[data-stage=planning] .cw-now", "timeout": 20000, "settle": 900},

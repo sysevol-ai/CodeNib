@@ -1313,6 +1313,11 @@ input:is([type="radio"], [type="checkbox"]) {
   top: 36px;
 }
 
+/* The bar along the bottom goes on under both sides, and is pressed there. */
+.window-body > .context-pane[data-view="start"] + .side-edge {
+  bottom: 34px;
+}
+
 .tv-tree:first-child {
   padding-top: 0;
   border-top: 0;
