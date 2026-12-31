@@ -365,6 +365,7 @@ class Tune:
             found.append((other["at"], verdict))
             if verdict.state == "wrong":
                 self._replace(version, asked.chip, _result(verdict))
+                self._not_best(version, asked.chip)
                 break
             known.append(
                 {
@@ -377,6 +378,22 @@ class Tune:
             after = left[i + 1]["at"] if left[i + 1 :] else ""
             self._set(version, asked.chip, at=known, timing=after)
         return found
+
+    def _not_best(self, version: str, chip: str) -> None:
+        """No version is held against one that was found wrong: the next best
+        takes its place."""
+
+        trials = self.trials
+        if trials.get("best") != version:
+            return
+        others = [
+            (v["on"][chip]["saved"], v["id"])
+            for v in trials["versions"]
+            if v["id"] != version
+            and v["on"].get(chip, {}).get("verdict") == "faster"
+            and v["on"][chip].get("again", {}).get("state") != "wrong"
+        ]
+        self._save({**trials, "best": max(others)[1] if others else ""})
 
     def _moved(self, asked: launch.Launch, now: lens.Sight, folder: Path) -> str:
         """What a version changed in where the time goes, for the agent."""
@@ -459,6 +476,8 @@ class Tune:
         turn(0, judge.ALL, 0.0)
         verdict = judge.judge(asked, root, before, library, turn)
         self._set(version, asked.chip, again=_result(verdict))
+        if verdict.state == "wrong":
+            self._not_best(version, asked.chip)
         if verdict.state == "faster":  # sizes there was no time for before
             there = self._elsewhere(asked, root, version, library)
             if there and there[-1][1].state == "wrong":

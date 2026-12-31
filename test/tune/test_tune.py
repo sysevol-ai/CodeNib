@@ -513,6 +513,32 @@ def test_a_version_wrong_on_new_data_at_another_size_is_wrong(
 
 
 @needs_compiler
+@pytest.mark.parametrize("found", ["again", "elsewhere"])
+def test_one_found_wrong_as_it_is_kept_is_no_longer_the_best(
+    project, tune, monkeypatch, found
+):
+    tune.start(project, {**LAUNCH, "also": [{"n": 100000}]})
+    source = project / "src" / "scale.c"
+    half = KERNEL.replace("TIMES; k++", "TIMES; k += 2").replace("0.125f", "0.25f")
+    source.write_text(half)
+    tune.attempt(project, "Half the additions")
+    stops = judge.Stopped("stopped")
+    monkeypatch.setattr(judge, "at_size", lambda *a: (_ for _ in ()).throw(stops))
+    source.write_text(QUICK)
+    with pytest.raises(judge.Stopped):
+        tune.attempt(project, "A sixth of the additions")
+    tune.settle(project)
+    assert tune.trials["best"] == "2"
+
+    bad = judge.Verdict("wrong", note="y[3] is 2")
+    monkeypatch.setattr(judge, "at_size", lambda *a: bad)
+    if found == "again":
+        monkeypatch.setattr(judge, "judge", lambda *a: bad)
+    assert tune.check(project, "2").state == "wrong"
+    assert tune.trials["best"] == "1"
+
+
+@needs_compiler
 def test_a_version_whose_measuring_is_stopped_is_not_called_wrong(
     project, tune, monkeypatch
 ):
