@@ -5,6 +5,7 @@
 // as something to review, never as scrollback.
 
 import {
+  MoreHorizontal,
   AlertTriangle,
   BookOpen,
   Bot,
@@ -33,6 +34,8 @@ import {
 } from "lucide-react";
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { whatFailed } from "@/lib/failed";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { type Doing, type DoingNow, doingLine, doingNow, doingShort, passedAtOnce, secondsSay, stillAway, tokensSay } from "@/lib/doing";
@@ -1826,7 +1829,7 @@ function useLeftBehind(repo: string, base: string | null, edits: number): LeftBe
 
 /** The code the change did not touch and may still affect, looked up again
  *  as it edits. */
-function useReach(repo: string, base: string | null, edits: number): Reached[] {
+export function useReach(repo: string, base: string | null, edits: number): Reached[] {
   const { call } = useStore();
   const [places, setPlaces] = useState<Reached[]>([]);
   useEffect(() => {
@@ -2471,7 +2474,8 @@ export function TaskView({
               </ul>
             </section>
           )}
-          {reach.length > 0 && (
+          {/* Once it rests, the conversation ends with these, each with its line. */}
+          {reach.length > 0 && (running || task.status !== "needs_review") && (
             <section className="tv-files tv-reach">
               <h3>Uses what it changed</h3>
               <ul>
@@ -2538,6 +2542,7 @@ export function TaskView({
     </>
   );
   sideNow.current = { run: runOf(task), first, events: shownEvents, goal: goalPart, parts: sideParts };
+  const failed = useMemo(() => whatFailed(task, events), [task, events]);
   return (
     <section
       className="task-view"
@@ -2602,6 +2607,13 @@ export function TaskView({
                   : need === "needs"
                     ? "Waiting for your review"
                     : task.status.replace("_", " ")}
+          {/* What failed is said where the eye rests, not only where it happened. */}
+          {!running && task.status === "needs_review" && failed && (
+            <span className="tv-failed" title={failed.detail}>
+              {" · "}
+              {failed.words}
+            </span>
+          )}
           {task.status === "running" && runSince(events, task.started) && (
             <>
               {" · "}
@@ -3041,21 +3053,6 @@ export function TaskView({
                     <GitMerge />
                     {armed ? `${commits.length ? "Add" : "Merge"} to ${target ?? "main"}?` : commits.length ? "Add commit" : "Merge"}
                   </Button>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label="Push and open a pull request"
-                    title="Push and open a pull request"
-                    disabled={busy}
-                    onClick={() =>
-                      void act(async () => {
-                        const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode: "pull_request" });
-                        if (r?.pull_request) void backend.openExternal(r.pull_request);
-                      }, "Pushed the branch")
-                    }
-                  >
-                    <GitPullRequest />
-                  </Button>
                 </>
               )}
               {task.pull_request && (
@@ -3064,47 +3061,61 @@ export function TaskView({
                   Pull request
                 </Button>
               )}
+              {(task.status === "needs_review" || (task.kind === "change" && task.branch && !running) || checkout) && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="icon-xs" variant="ghost" aria-label="More for this thread" title="Pull request, fork, its worktree, discard">
+                      <MoreHorizontal />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="wb-menu tv-more">
+              {task.status === "needs_review" && (
+                  <DropdownMenuItem
+                    title="Push and open a pull request"
+                    disabled={busy}
+                    onSelect={() =>
+                      void act(async () => {
+                        const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode: "pull_request" });
+                        if (r?.pull_request) void backend.openExternal(r.pull_request);
+                      }, "Pushed the branch")
+                    }
+                  >
+                    <GitPullRequest />
+                  Push and open a pull request
+                </DropdownMenuItem>
+              )}
               {task.kind === "change" && task.branch && !running && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Fork"
-                  onClick={() => setFork({ repo, parent: task.id })}
+                <DropdownMenuItem
+                  onSelect={() => setFork({ repo, parent: task.id })}
                   title="Start a new task from this change, in a worktree of its own"
                 >
                   <GitFork />
-                </Button>
+                  Fork into a new thread
+                </DropdownMenuItem>
               )}
               {checkout && !own && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Browse its worktree"
-                  onClick={() => go({ kind: "page", repo, page: "", checkout })}
+                <DropdownMenuItem
+                  onSelect={() => go({ kind: "page", repo, page: "", checkout })}
                   title="The files of the task's worktree"
                 >
                   <BookOpen />
-                </Button>
+                  Browse its worktree
+                </DropdownMenuItem>
               )}
               {checkout && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Open in Terminal"
+                <DropdownMenuItem
                   title="Open its worktree in Terminal"
-                  onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}
+                  onSelect={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}
                 >
                   <TerminalSquare />
-                </Button>
+                  Open in Terminal
+                </DropdownMenuItem>
               )}
               {!running && checkout && (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Discard"
+                <DropdownMenuItem
                   title="Discard the change and its worktree"
                   disabled={busy}
-                  onClick={() =>
+                  onSelect={() =>
                     void act(async () => {
                       if (task.status === "needs_review") await call(repo, "POST", `${base}/reject`, {});
                       else await call(repo, "DELETE", `${base}/worktree`);
@@ -3113,7 +3124,11 @@ export function TaskView({
                   }
                 >
                   <Trash2 />
-                </Button>
+                  Discard the change
+                </DropdownMenuItem>
+              )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
             </div>,
             tools,

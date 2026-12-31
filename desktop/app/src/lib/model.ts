@@ -170,7 +170,9 @@ export interface Subagent {
 
 export interface Task {
   id: string;
-  /** The name the person gave it; "" or absent to go by its first input. */
+  /** The name the person gave it, or a short one its agent gave it when its
+   *  first words are too long for a list or the same as another thread's; ""
+   *  or absent to go by its first input. */
   title?: string;
   /** The agent that ran it: "claude-code", "codex" or "antigravity". */
   agent?: string;

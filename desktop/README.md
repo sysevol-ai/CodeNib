@@ -411,6 +411,10 @@ Questions still run read-only in the Wiki source; they need no worktree.
 
 ## Several agents on one goal
 
+This is an experiment, and the app does not offer it until you turn it on: in
+our one test, a crew solved fewer tasks than one agent did (see below). Press
+⌘K and choose **Experiments: offer Crew**; the same entry turns it off again.
+
 For a goal with parts that do not depend on each other, choose **Crew** in the
 new task box. One agent reads the code and proposes the parts; CodeNib checks
 them against the code and shows the order, and nothing starts until you press
@@ -504,6 +508,123 @@ exception: their graph needs a build, which runs in a copy.
 Without the tool a language needs, names are matched in the text, and the app
 says *matched by name*. In Rust, uses written inside a procedural macro are not
 seen.
+
+## Data path
+
+Open **System ADE · Data path** with ⌘K to compare changes against
+GPU measurements. The [H100 example](examples/transpose) includes
+recorded data you can explore without a GPU.
+
+### System ADE and CUDA pairs
+
+**System ADE** shows the verdict, speedup by size and the GPU work for
+the chosen comparison. Select a program tab. **Kernel**, **Against** and
+**Timing** appear when a run has multiple choices. Click a bar, drag across
+bars, or use the arrow keys. Hover to inspect a measurement and its field
+in the exported experiment. **Runs** switches between saved measurements,
+shows timing ranges and exports the experiment JSON.
+
+The view uses the same launch, work, memory and timing fields for a
+schedule comparison and an edited CUDA pair. It marks logical traffic and
+occupancy as derived, labels profiler coverage by size and calls out
+unchecked outputs. **Replay** steps through saved measurements.
+**Run pipeline** requires a trusted project and checks the GPU before launch.
+
+**Kernel pairs** links an edited function to compiled CUDA entries, checks
+outputs, and compares time, effective bandwidth and cost per element.
+Each row compares an edit with its own baseline. Choose a cell and
+adjust call counts in **Serial workload estimate** to explore a possible
+workload. **Draft next iteration** prepares a thread with the selected
+measurements, source digests and checks.
+
+For the GPU setup, supported input shapes, comparison rule and commands,
+see [Measure a change](examples/transpose#measure-a-change). GPU execution
+from the window is opt-in for one trusted project. Saved reports also
+open on machines without the CUDA tools.
+
+### Imported paths
+
+- **One path for each chip.** The parts stand in the order the data passes
+  them, each with how full it was. The fullest is marked *Tightest*.
+- **Versions beside each other.** Each later version says how much faster it is
+  than the one it came from, whether the tightest part moved, and what became of
+  the part it aimed at. A version measured with another compiler or driver says
+  so, because the two numbers are then not a fair pair.
+- **From a part to its code.** Choose a part to see the lines the measurement
+  names for it, read from the checkout the version was measured in. A version
+  in a task's worktree is listed with its branch, before it is merged.
+- **From a part to a thread.** *Start a thread* writes what was measured into a
+  new thread for you to finish and send.
+
+The path reader accepts JSON files in
+the project's `measurements/` folder, tracked with the code so that an agent's
+change can bring its own. **Add a measurement** copies a file there. One file
+holds one measurement, or several under `"measurements"`:
+
+```json
+{
+  "schema": "codenib.datapath/1",
+  "kernel": "blur 3x3",
+  "chip": "Apple M3 Max",
+  "version": { "name": "one read", "from": "baseline", "aims": "Unified memory" },
+  "speed": { "value": 5.1, "unit": "ms", "runs": 20 },
+  "error": { "value": 2e-7, "limit": 1e-6 },
+  "environment": { "os": "macOS 15.2", "compiler": "metal 32023.404" },
+  "path": [
+    { "name": "Unified memory", "used": 0.58, "of": "memory bandwidth",
+      "at": ["kernels/blur.metal:14"] },
+    { "name": "L2", "used": 0.81,
+      "at": [{ "file": "kernels/blur.metal", "line": 11, "end": 13,
+               "why": "Three rows of the picture are live at once." }] }
+  ]
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `kernel`, `chip` | What was measured and on what. Versions are compared within one pair. |
+| `version.name`, `version.from` | This version and the one it is compared with. `aims` names the part it set out to change, `aim` says how. |
+| `speed` | A number and its unit. Lower is better unless `"better": "higher"`. |
+| `path[].used` | How full the part was, from 0 to 1. `of` says of what. |
+| `path[].at` | The lines that load the part: `"file:line"`, `"file:line-end"`, or an object with `why`. |
+| `error`, `environment`, `measured`, `tool`, `version.commit` | Shown as written. |
+
+Only files that name the schema are read, so other JSON in the folder is left
+alone; one that names it and cannot be read is listed with the reason.
+[`examples/blur`](examples/blur) contains the Metal source for trying a sweep.
+
+### Over sizes
+
+The code of a kernel does not say where the chip holds it up, and for a Mac's
+GPU the sizes of its caches are not published. A size sweep finds out by
+experiment. **Sweep a kernel** runs one of the project's Metal kernels on this
+Mac's GPU, on pictures from 64×64 to 8192×8192, and draws what one pixel costs
+against the data the kernel works on. Beside it runs a kernel that only copies
+each pixel, the least a kernel can do with one read and one write.
+
+Under the curve the screen says what the times show:
+
+- **Where a pixel comes to cost more**, and how many times as much. Data that
+  no longer fits near the GPU has to come from further away.
+- **How the kernel stands beside the plain copy**, below that size and past it.
+  Where the two take the same time, moving the data sets the speed, and less
+  work in the kernel will not show. Where the kernel takes longer, its own work
+  does.
+- **Whether a version is faster than the one it came from**, below and past the
+  step. A difference smaller than the runs of one size lie apart is called none.
+
+Every size is timed over as many pixels (a small picture is run many times in
+one go), from the GPU's own clock, best of seven runs after two to warm up.
+The band behind the line reaches to the worst run. From a terminal:
+
+```bash
+python -m codenib.lens.sweep kernels/blur.metal --name baseline
+```
+
+The kernel must read texture 0, write texture 1 and take no other argument.
+It needs `swift` from Apple's command line tools (`xcode-select --install`).
+A sweep is a `codenib.sweep/1` file in `measurements/`, so one measured
+elsewhere can be added like any other measurement.
 
 ## The time machine
 

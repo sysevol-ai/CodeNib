@@ -21,6 +21,7 @@ import { usePastedPictures } from "./Pictures";
 import { aimThread, chooseThread, comingProject, filesAway, holdThread, moveThread, onScreen, theThread, unholdThread, useNewThreads, writeThread, type Place } from "@/lib/newThreads";
 import { forgetPlacing, isGoing, stopPlacing, usePlaceProject, usePlacing } from "@/lib/placing";
 import { canStart, chosenFor, expandCommand, runBy, useSendThread, type RepoCommand } from "@/lib/sending";
+import { useExperiment } from "@/lib/experiments";
 
 /** The box a task starts from, not tied to a page or to lines of a file: a
  *  change runs in a worktree of its own, a question just answers. Typing @
@@ -88,8 +89,10 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
   const opening = there !== here && !data[there]?.info;
   const agents = useAgentsAt(there, unsent?.to?.alias);
   /** Several agents: the goal is split first, and starts on a go. */
+  const crewOffered = useExperiment("crew");
   const [crewNext, setCrewNext] = useState(false);
-  const crew = own?.crew ?? crewNext;
+  // Turned off again, a goal is not split unasked.
+  const crew = (own?.crew ?? crewNext) && crewOffered;
   const box = useRef<HTMLTextAreaElement>(null);
   const d = data[here];
   const project = repos.find((r) => r.path === here);
@@ -426,7 +429,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
               <SettingPicks repo={here} settings={settings} />
             </>
           )}
-          {!fork && !home && (
+          {!fork && !home && crewOffered && (
             <button
               type="button"
               className="crew-pick"
@@ -436,7 +439,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
                 if (own) chooseThread(here, thread, { ...own, crew: !crew });
                 box.current?.focus();
               }}
-              title="Several agents: the goal is split into parts that run side by side where the code allows it"
+              title="An experiment: several agents, the goal split into parts that run side by side where the code allows it"
             >
               <Network />
               Crew

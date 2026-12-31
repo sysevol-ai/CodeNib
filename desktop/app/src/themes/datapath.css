@@ -1,0 +1,1158 @@
+/* The data path: how full each part of a chip's path was while a kernel ran.
+   The path and its numbers are the show; nothing is drawn around them. */
+
+.dp,
+.dp-wait {
+  padding: 28px 28px 48px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+
+.dp h1 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.018em;
+  line-height: 1.26;
+}
+
+.dp-quiet {
+  color: var(--muted-ink);
+}
+
+.dp-good {
+  color: var(--ok);
+}
+
+.dp-bad {
+  color: var(--danger);
+}
+
+.dp-warn {
+  color: var(--warn);
+}
+
+.dp-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.dp-head > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.dp-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+}
+
+.dp-add:hover {
+  background: var(--hover);
+}
+
+.dp-add > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.dp-none {
+  max-width: 46em;
+}
+
+.dp-none > p {
+  margin: 12px 0 0;
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.dp-none > .dp-add {
+  margin-top: 20px;
+}
+
+.dp-problems {
+  margin: 16px 0 0;
+  color: var(--warn);
+}
+
+.dp-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 40px;
+  margin-top: 28px;
+}
+
+.dp-chips {
+  flex: 1;
+  min-width: 0;
+}
+
+.dp-chip + .dp-chip {
+  margin-top: 44px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.dp-chip > h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 14px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.dp-chip > h2 > span {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* ---------- the path, drawn large ---------- */
+.dp-path {
+  display: flex;
+  align-items: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dp-part {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.dp-then {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0 6px;
+  color: var(--faint);
+}
+
+.dp-part:first-child .dp-part-in,
+.dp-part:first-child .dp-cell {
+  margin-left: 0;
+}
+
+.dp-part-in {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px 10px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+.dp-part-in:hover,
+.dp-part-in.is-on {
+  background: var(--well);
+}
+
+.dp-part-name {
+  overflow: hidden;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dp-part-used {
+  margin: 2px 0 8px;
+  color: var(--ink);
+  font-size: 28px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 32px;
+}
+
+.dp-part-in.is-tight .dp-part-used,
+.dp-part-in.is-tight .dp-part-of {
+  color: var(--warn);
+}
+
+.dp-part-of {
+  margin-top: 8px;
+  color: var(--muted-ink);
+}
+
+.dp-fill {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.dp-fill > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ink-2);
+}
+
+.dp-fill.is-tight > span {
+  background: var(--warn);
+}
+
+/* ---------- the versions, each a small path in the same columns ---------- */
+.dp-versions {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dp-row {
+  padding: 10px 0 8px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.dp-version {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0 10px;
+  text-align: left;
+}
+
+.dp-version-name {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dp-version-name > span:first-child {
+  flex: none;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+.dp-row.is-on .dp-version-name > span:first-child {
+  color: var(--nib);
+}
+
+.dp-version:hover .dp-version-name > span:first-child {
+  color: var(--ink);
+}
+
+.dp-commit,
+.dp-aim,
+.dp-outcome {
+  color: var(--muted-ink);
+}
+
+.dp-commit {
+  flex: none;
+}
+
+.dp-aim {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dp-speed {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink);
+}
+
+.dp-small {
+  display: flex;
+  margin-top: 4px;
+}
+
+/* As wide as the arrow of the large path, so the columns agree. */
+.dp-small .dp-then {
+  width: 26px;
+  height: 0;
+  margin: 0;
+}
+
+.dp-cell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 10px 6px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+button.dp-cell:hover,
+.dp-cell.is-on {
+  background: var(--well);
+}
+
+.dp-cell.is-tight {
+  color: var(--warn);
+}
+
+/* ---------- the part chosen: its code ---------- */
+.dp-about {
+  flex: none;
+  width: 380px;
+  position: sticky;
+  top: 16px;
+}
+
+.dp-about > h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.dp-about-used {
+  margin-left: 6px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.dp-places {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dp-place + .dp-place {
+  margin-top: 16px;
+}
+
+.dp-place-at {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  color: var(--ink);
+}
+
+.dp-place-at > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+.dp-place-at > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dp-place-at:hover {
+  color: var(--nib);
+}
+
+.dp-why {
+  margin: 2px 0 0 22px;
+  color: var(--ink-2);
+}
+
+.dp-code {
+  margin: 8px 0 0;
+  padding: 6px 0;
+  border-radius: 6px;
+  overflow-x: auto;
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dp-line {
+  display: flex;
+  min-width: max-content;
+  padding-right: 12px;
+}
+
+.dp-line.is-at {
+  background: var(--code-hl);
+}
+
+.dp-no {
+  flex: none;
+  width: 44px;
+  padding-right: 12px;
+  color: var(--faint);
+  text-align: right;
+  user-select: none;
+}
+
+.dp-line.is-at > .dp-no {
+  color: var(--ink-2);
+}
+
+.dp-about > .dp-quiet {
+  margin: 4px 0 0;
+}
+
+.dp-ask {
+  margin-top: 16px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--primary-line);
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.dp-ask:hover {
+  background: var(--primary-hover);
+}
+
+.dp-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 16px;
+  margin: 20px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.dp-facts dt {
+  color: var(--muted-ink);
+}
+
+.dp-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+}
+
+/* A narrow window: the code goes under the path it belongs to. */
+@container main (max-width: 900px) {
+  .dp-body {
+    flex-direction: column;
+    gap: 28px;
+  }
+
+  .dp-about {
+    position: static;
+    width: 100%;
+  }
+}
+
+/* ---------- on a project's first page ---------- */
+.start-tasks {
+  display: grid;
+  gap: 20px;
+}
+
+.start-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+  text-align: left;
+}
+
+.start-row:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+
+.start-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start-row-on,
+.start-row-end,
+.start-more {
+  color: var(--muted-ink);
+}
+
+.start-row-end {
+  flex: none;
+}
+
+.start-row-tight {
+  color: var(--warn);
+}
+
+.start-more {
+  margin: 2px 0 0;
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+/* ---------- over sizes: the sweep ---------- */
+.sw {
+  margin-top: 36px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.sw-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.sw-head h2,
+.sw-one h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.sw-head p {
+  max-width: 620px;
+  margin: 4px 0 0;
+}
+
+.sw-one {
+  margin-top: 28px;
+}
+
+.sw-one h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 15px;
+}
+
+.sw-one h3 .dp-quiet {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.sw-chart {
+  position: relative;
+  margin-top: 10px;
+}
+
+.sw-chart svg {
+  display: block;
+}
+
+.sw-grid {
+  stroke: var(--line-soft);
+}
+
+.sw-tick,
+.sw-step-words {
+  fill: var(--muted-ink);
+  font-size: 13px;
+}
+
+.sw-step {
+  fill: var(--warn);
+  opacity: 0.09;
+}
+
+.sw-step-words {
+  fill: var(--warn);
+}
+
+.sw-line,
+.sw-other,
+.sw-copy {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.sw-line {
+  stroke: var(--nib);
+  stroke-width: 2;
+}
+
+.sw-other {
+  stroke: var(--ink-2);
+  stroke-width: 1.5;
+}
+
+.sw-copy {
+  stroke: var(--faint);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+
+.sw-reach {
+  fill: var(--nib-soft);
+}
+
+.sw-cross {
+  stroke: var(--line-strong);
+}
+
+.sw-dot {
+  fill: var(--nib);
+  stroke: var(--sheet);
+  stroke-width: 2;
+}
+
+.sw-tip {
+  position: absolute;
+  top: 30px;
+  display: grid;
+  gap: 2px;
+  margin-left: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--ink-2);
+  font-size: 13px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.sw-tip[data-left] {
+  margin-left: -10px;
+  transform: translateX(-100%);
+}
+
+.sw-tip strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.sw-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin: 4px 0 0 52px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.sw-key {
+  display: inline-block;
+  width: 18px;
+  margin-right: 6px;
+  border-top: 2px solid var(--nib);
+  vertical-align: middle;
+}
+
+.sw-key-other {
+  border-color: var(--ink-2);
+}
+
+.sw-key-copy {
+  border-top: 2px dashed var(--faint);
+}
+
+.sw-says {
+  margin: 14px 0 0;
+  padding: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 22px;
+  list-style: none;
+}
+
+.sw-says li + li {
+  margin-top: 4px;
+}
+
+.sw-versions {
+  margin: 14px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line-soft);
+  list-style: none;
+}
+
+.sw-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sw-version:hover {
+  background: var(--hover);
+}
+
+.sw-version-name {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.sw-version.is-on .sw-version-name {
+  color: var(--nib);
+}
+
+.sw-version-says.is-same {
+  color: var(--warn);
+}
+
+.sw-facts {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.sw-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sw-run select,
+.sw-run input {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+/* One paired experiment. The plot and the hardware counters share their
+   baseline and candidate colours. Only resolved differences get a fill. */
+.ka {
+  container-type: inline-size;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.ka + .dp-head {
+  margin-top: 24px;
+}
+
+.ka-row,
+.ka h1,
+.ka h3,
+.ka h1 span,
+.ka-legend,
+.ka .dp-ask,
+.ka-impact,
+.ka-entries,
+.ka-link,
+.ka-run,
+.ka-run label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ka-row {
+  justify-content: space-between;
+}
+
+.ka h1,
+.ka-history select,
+.ka-entries {
+  flex: 1;
+  min-width: 0;
+}
+
+.ka h1 span {
+  margin-left: 6px;
+  color: var(--muted-ink);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.ka h3 {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.ka svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+
+.ka .dp-ask {
+  margin-top: 0;
+}
+
+.ka select {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink);
+  background: var(--sheet);
+  height: 30px;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+}
+
+.ka-run {
+  width: 100%;
+  padding: 10px 0;
+}
+
+.ka-run select {
+  max-width: 26cqw;
+}
+
+.ka-history {
+  padding: 12px 0;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ka-history strong {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ka-impact {
+  margin-top: 14px;
+  gap: 12px;
+}
+
+.ka-link,
+.ka-entries button {
+  color: var(--ink);
+  font-family: var(--font-mono);
+}
+
+.ka-link span,
+.ka details,
+.ka-metrics span,
+.ka-metrics small {
+  color: var(--muted-ink);
+}
+
+.ka-link:enabled:hover,
+.ka-entries button:hover,
+.ka-entries button[aria-pressed=true] {
+  color: var(--nib);
+}
+
+.ka-entries button {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--well);
+}
+
+.ka-metrics,
+.ka-bars {
+  display: grid;
+  gap: 20px;
+}
+
+.ka-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 20px 0;
+}
+
+.ka-metrics strong {
+  display: block;
+  color: var(--ink);
+  margin: 2px 0;
+  font: 500 28px/1.25 var(--font-mono);
+  letter-spacing: -0.04em;
+}
+
+.ka-metrics small {
+  font-size: 15px;
+  letter-spacing: 0;
+}
+
+.ka [data-status=gain],
+.ka [data-status=faster] {
+  color: var(--ok);
+}
+
+.ka [data-status=rejected],
+.ka [data-status=slower],
+.ka [data-status=regression] {
+  color: var(--danger);
+}
+
+.ka [data-status="no gain"],
+.ka [data-status=incomplete],
+.ka [data-status=overlap] {
+  color: var(--warn);
+}
+
+.ka-legend {
+  gap: 16px;
+  font-family: var(--font-mono);
+}
+
+.ka-legend i {
+  display: inline-block;
+  width: 18px;
+  border-top: 2px solid var(--ink-2);
+  margin: 0 6px 3px 0;
+}
+
+.ka-legend .candidate {
+  border-color: var(--nib);
+}
+
+.ka-legend .copy_us {
+  border: 0;
+  border-top: 2px dashed var(--muted-ink);
+}
+
+.ka-plot > svg {
+  margin-top: 10px;
+  display: block;
+  cursor: crosshair;
+}
+
+.ka-plot text {
+  font-size: 13px;
+  fill: var(--muted-ink);
+}
+
+.ka-grid {
+  stroke: var(--line);
+}
+
+.ka-cursor,
+.ka-step {
+  stroke: var(--faint);
+}
+
+.ka-step {
+  stroke-dasharray: 3 4;
+}
+
+.ka-plot polyline {
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  stroke: var(--ink-2);
+}
+
+.ka-plot polyline.candidate {
+  stroke: var(--nib);
+  stroke-width: 2.5;
+}
+
+.ka-plot polyline.copy_us {
+  stroke: var(--muted-ink);
+  stroke-dasharray: 4 5;
+  stroke-width: 1.5;
+}
+
+.ka-plot circle {
+  stroke: var(--sheet);
+  stroke-width: 1;
+  fill: var(--nib);
+}
+
+.ka-plot circle.base {
+  fill: var(--ink-2);
+}
+
+.ka-plot polygon.faster {
+  fill: var(--add-bg);
+}
+
+.ka-plot polygon.slower {
+  fill: var(--del-bg);
+}
+
+.ka-samples,
+.ka-strip {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.ka-samples {
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+}
+
+.ka b {
+  color: var(--ink);
+  font-weight: 500;
+  font-family: var(--font-mono);
+}
+
+.ka-matrix {
+  margin-top: 10px;
+}
+
+.ka-matrix-row {
+  display: grid;
+  grid-template-columns: minmax(105px, 22%) 1fr 56px;
+  align-items: center;
+  gap: 10px;
+  text-align: right;
+}
+
+.ka-revision {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-family: var(--font-mono);
+  color: var(--muted-ink);
+}
+
+.ka-revision:hover,
+.ka-revision[aria-pressed=true] {
+  color: var(--ink);
+}
+
+.ka-strip {
+  min-width: 0;
+}
+
+.ka-strip button {
+  flex: 1;
+  padding: 5px 0;
+}
+
+.ka-strip i {
+  display: block;
+  height: 10px;
+  border-radius: 6px;
+  background: var(--line);
+}
+
+.ka-strip [data-verdict=faster] i {
+  background: var(--ok);
+}
+
+.ka-strip [data-verdict=slower] i {
+  background: var(--danger);
+}
+
+.ka-strip [data-verdict=overlap] i {
+  background: var(--faint);
+}
+
+.ka-strip [data-picked=true] i,
+.ka-strip button:hover i {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.ka-profile {
+  margin: 16px 0;
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+}
+
+.ka-bars {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 12px 0;
+}
+
+.ka-bar {
+  margin-top: 4px;
+  background: var(--line-soft);
+}
+
+.ka-bar i {
+  display: block;
+  height: 4px;
+  background: var(--ink-2);
+}
+
+.ka-bar .candidate {
+  background: var(--nib);
+}
+
+.ka-profile .ka-row + .ka-row {
+  margin-top: 8px;
+}
+
+.ka details {
+  margin-bottom: 12px;
+}
+
+.ka summary {
+  cursor: pointer;
+}
+
+.ka pre {
+  white-space: pre-wrap;
+  margin-top: 10px;
+}
+
+@container (max-width: 790px) {
+  .ka-matrix-row {
+    grid-template-columns: minmax(108px, 30%) 1fr 50px;
+  }
+  .ka-bars {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 20px;
+  }
+  .ka-metrics strong {
+    font-size: 22px;
+  }
+  .ka-entries {
+    flex: auto;
+  }
+}
+
+.ka-system {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.ka-system summary {
+  color: var(--ink);
+}
+
+.ka-system summary .mono {
+  color: var(--ink-2);
+  float: right;
+}
+
+.ka-system input {
+  width: 68px;
+  background: var(--well);
+  border-radius: 6px;
+  padding: 4px;
+  color: var(--ink);
+}
+
+.ka-model {
+  display: block;
+  margin: 0 0 8px;
+}

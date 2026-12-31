@@ -47,6 +47,8 @@ export type View =
   | { kind: "uncommitted"; repo: string }
   /** The project's commits played back; one file followed when it is named. */
   | { kind: "replay"; repo: string; file?: string }
+  /** How data moves through the chip while a kernel runs, as it was measured. */
+  | { kind: "datapath"; repo: string }
   /** The repository's files, as a mode of the page the person came from. */
   | { kind: "files"; repo: string; page: string; file?: string; checkout?: string; line?: number }
   /** The repository's architecture (the page is where the person came from). */

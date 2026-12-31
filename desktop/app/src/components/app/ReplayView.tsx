@@ -1,6 +1,6 @@
 import { Pause, Play, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { LineField, type Spot } from "@/lib/lineField";
+import { FEW, LineField, type Spot } from "@/lib/lineField";
 import { ago } from "@/lib/model";
 import { message } from "@/lib/backend";
 import { repoPath, useStore } from "@/lib/store";
@@ -97,7 +97,7 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
     };
   }, [base, call, repo, file]);
 
-  const field = useMemo(() => (story ? new LineField(story.files, story.steps) : null), [story]);
+  const field = useMemo(() => (story ? Object.assign(new LineField(story.files, story.steps), story.files.length <= FEW ? { widest: 180 } : {}) : null), [story]);
   const last = (story?.steps.length ?? 1) - 1;
   /** The steps played: all of them, or those that changed the one file. */
   const stops = useMemo(() => (field && only !== null ? field.touching(only) : null), [field, only]);
@@ -246,6 +246,11 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
           onClick={() => setOnly(over ? (over.file === only ? null : over.file) : null)}
         >
           <canvas ref={canvas} role="img" aria-label={`${story.files.length} files, each line a stroke`} data-over={over ? "yes" : undefined} />
+          {/* Said once, where the field is: what the strokes are. */}
+          <p className="rp-legend">
+            Each strip is a file and each stroke one of its lines. <span className="rp-legend-new">Bright</span> was just written; it cools as later commits
+            come. Click a file to follow it.
+          </p>
           {labels.map((l) => (
             <span key={l.text + l.x} className="rp-label" style={{ left: l.x, maxWidth: Math.max(l.room + 12, 0) }} title={l.text}>
               {l.room >= 34 ? l.text.split("/").pop() : ""}

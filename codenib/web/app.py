@@ -78,7 +78,7 @@ from ..wiki.store import WikiGenerationBusyError
 from ..wiki.story import derive_story_from_markdown
 from ..wiki.visual_ir import page_visual_contract_report
 from . import annotations as wiki_annotations
-from . import behaviours, control, crews, doc_updates
+from . import behaviours, control, crews, datapath, doc_updates
 from . import overlay as wiki_overlay
 from . import replay, repo_memory, threads_inbox, walk_narration, wiki_revise
 from .card_summary import card_summary
@@ -385,6 +385,7 @@ app.include_router(wiki_overlay.router)
 app.include_router(threads_inbox.router)
 app.include_router(repo_memory.router)
 app.include_router(replay.router)
+app.include_router(datapath.router)
 app.include_router(walk_narration.router)
 app.include_router(wiki_revise.router)
 app.include_router(doc_updates.router)

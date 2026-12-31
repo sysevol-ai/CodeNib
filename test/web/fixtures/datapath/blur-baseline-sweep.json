@@ -1,0 +1,85 @@
+{
+  "schema": "codenib.sweep/1",
+  "kernel": "blur",
+  "chip": "Apple M6",
+  "tool": "Synthetic test fixture",
+  "element": "pixel",
+  "version": {
+    "name": "baseline",
+    "from": ""
+  },
+  "points": [
+    {
+      "bytes": 1048576,
+      "ns": {
+        "best": 0.24,
+        "median": 0.2424,
+        "worst": 0.252
+      },
+      "copy_ns": 0.17
+    },
+    {
+      "bytes": 4194304,
+      "ns": {
+        "best": 0.11,
+        "median": 0.1111,
+        "worst": 0.1155
+      },
+      "copy_ns": 0.07
+    },
+    {
+      "bytes": 8388608,
+      "ns": {
+        "best": 0.1,
+        "median": 0.101,
+        "worst": 0.10500000000000001
+      },
+      "copy_ns": 0.06
+    },
+    {
+      "bytes": 16777216,
+      "ns": {
+        "best": 0.13,
+        "median": 0.1313,
+        "worst": 0.1365
+      },
+      "copy_ns": 0.08
+    },
+    {
+      "bytes": 33554432,
+      "ns": {
+        "best": 0.16,
+        "median": 0.1616,
+        "worst": 0.168
+      },
+      "copy_ns": 0.14
+    },
+    {
+      "bytes": 67108864,
+      "ns": {
+        "best": 0.22,
+        "median": 0.2222,
+        "worst": 0.231
+      },
+      "copy_ns": 0.22
+    },
+    {
+      "bytes": 134217728,
+      "ns": {
+        "best": 0.22,
+        "median": 0.2222,
+        "worst": 0.231
+      },
+      "copy_ns": 0.22
+    },
+    {
+      "bytes": 268435456,
+      "ns": {
+        "best": 0.23,
+        "median": 0.2323,
+        "worst": 0.24150000000000002
+      },
+      "copy_ns": 0.23
+    }
+  ]
+}
