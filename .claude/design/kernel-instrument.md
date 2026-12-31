@@ -172,11 +172,18 @@ before stage 2.
 - Whether the parts that no thread can feed are deleted: the import of a
   measurement file, `told()` and its routes, and the recorded runs under
   `desktop/examples/`.
-- The public pages that show recorded runs: the README's first figure and its
-  section "Compare versions across sizes", `desktop/README.md` § Data path, the
-  landing page's hero and `/system-ade/`. They describe the removed screen.
-- Open PR #1321 adds to the removed screen and to the thread's chart; only the
-  second fits this note.
+- The public pages that say the screen is in the app. Each is untrue of a
+  build of this cut, so they are decided before it merges:
+  - `README.md`: the caption of its first figure ("The System ADE from the
+    app") and the point "Counted size by size" under *Make a kernel faster*.
+  - `desktop/README.md` § Data path, which opens the screen from ⌘K.
+  - `CHANGELOG.md`: the unreleased entry on the board's *even* and *unclear*.
+  - codenib.ai: the figure below its hero, `/system-ade/`, and the answer that
+    the System ADE "comes with the next release".
+- #1321, merged on 2026-12-31, added to the removed screen (a bar for every
+  size, *even* and *unclear*, colours in the changed code) and to the thread's
+  chart. The first is in the parts that are mounted nowhere; only the second
+  fits this note.
 - `kernel-measurement.md` asks whether `tune` and `lens` share one measuring
   path. Stage 2 answers it for the sweep: `lens` measures, `tune`'s channel
   asks and keeps.
