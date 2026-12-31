@@ -915,6 +915,16 @@ mark.anchor.is-focus {
   gap: 6px;
 }
 
+/* Beside a page there is no room for both: the buttons go below. */
+.composer > .composer-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.composer > .composer-row .model-picks {
+  flex-wrap: wrap;
+}
+
 .composer-hint {
   margin-right: auto;
   min-width: 0;
@@ -927,43 +937,11 @@ mark.anchor.is-focus {
   white-space: nowrap;
 }
 
-/* Which agent a question or change goes to. */
-.agent-pick {
-  display: inline-flex;
-  padding: 1px;
-  margin-right: 4px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.agent-pick-option {
-  white-space: nowrap;
-  padding: 1px 7px;
-  border-radius: 6px;
-  font: inherit;
-  color: var(--muted-ink);
-  background: transparent;
-  cursor: pointer;
-}
-
-.agent-pick-option.is-on {
-  color: var(--ink);
-  background: var(--nib-soft);
-  box-shadow: 0 0 0 1px var(--nib-line);
-}
-
-/* An agent that is not set up says so in words, not by a strike. */
-.agent-pick-option.is-off {
-  color: var(--muted-ink);
-}
-
-.agent-pick-why {
-  margin-left: 5px;
-  opacity: 0.8;
-}
-
-.agent-pick-why::before {
-  content: "· ";
+/* An agent's logo takes the colour and the line of the name beside it. */
+.agent-logo {
+  flex: none;
+  width: 14px;
+  height: 14px;
 }
 
 /* ---------- status marks ---------- */

@@ -1907,9 +1907,9 @@ input:is([type="radio"], [type="checkbox"]) {
   align-items: center;
   gap: 6px;
   height: 24px;
-  margin-right: -6px;
   padding: 0 6px;
   border-radius: 6px;
+  background: var(--hover);
   color: var(--ink-2);
   white-space: nowrap;
 }
@@ -1921,7 +1921,7 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .ss-open:hover,
 .ss-open[data-state="open"] {
-  background: var(--well);
+  background: var(--line);
   color: var(--ink);
 }
 
@@ -2228,20 +2228,32 @@ input:is([type="radio"], [type="checkbox"]) {
   align-items: center;
 }
 
+.tv-by .model-picks {
+  gap: 4px;
+}
+
+.tv-by-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+}
+
+/* On this line what can be changed has a ground, and what only tells has none. */
 .tv-by .mp-pick {
   padding: 0 6px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--ink-2);
+}
+
+.tv-by .mp-pick:is(:hover, [data-state="open"]) {
+  background: var(--line);
+  color: var(--ink);
 }
 
 .tv-by .wb-chev {
   display: none;
-}
-
-/* Without their icons the choices are words in a row: a dot keeps one from
-   reading on into the next. */
-.tv-by .mp-pick + .mp-pick::before {
-  content: "·";
-  margin: 0 8px 0 -4px;
-  color: var(--faint);
 }
 
 .mp-menu {
@@ -2253,7 +2265,7 @@ input:is([type="radio"], [type="checkbox"]) {
   gap: 8px;
 }
 
-.mp-item .wb-check {
+.mp-item :is(.wb-check, .agent-logo) {
   margin-top: 2px;
 }
 
@@ -2888,6 +2900,17 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .tv-head > :not(.tv-state, .tp-sub) {
   flex-shrink: 0;
+}
+
+/* With those words gone, in the smallest window, the worktree's name is cut and
+   not the buttons. */
+.tv-head > .tp-sub {
+  flex-shrink: 1000;
+}
+
+.tv-head > .tv-where-runs {
+  flex-shrink: 1;
+  min-width: 48px;
 }
 
 /* ---------- the project's web page, in a tab ---------- */

@@ -86,6 +86,7 @@ const RUN_QUOTE_LINES = 40;
 const GO_ON = "Go on from where you stopped.";
 import { LONG, useLongList } from "@/hooks/use-long-list";
 import { cn } from "@/lib/utils";
+import { AgentLogo } from "./AgentLogo";
 import { Coloured } from "./CodeLines";
 import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
@@ -2640,7 +2641,12 @@ export function TaskView({
           </span>
         )}
         <span className="tv-by">
-          {settings.setAgent ? null : <span className="tv-by-agent">{agentName(task.agent)}</span>}
+          {settings.setAgent ? null : (
+            <span className="tv-by-agent">
+              <AgentLogo id={task.agent} />
+              {agentName(task.agent)}
+            </span>
+          )}
           <SettingPicks repo={repo} settings={settings} plain />
         </span>
         {where && (

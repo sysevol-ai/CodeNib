@@ -1,4 +1,4 @@
-import { Bot, Check, ChevronDown, SquareTerminal } from "lucide-react";
+import { Check, ChevronDown, SquareTerminal } from "lucide-react";
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import {
   DropdownMenu,
@@ -13,6 +13,7 @@ import { useAgentsAt, type Machine } from "@/lib/machines";
 import { agentName } from "@/lib/model";
 import { comingProject, type Place } from "@/lib/newThreads";
 import { repoPath, useStore } from "@/lib/store";
+import { AgentLogo } from "./AgentLogo";
 import { MachinePick } from "./Machine";
 import { ProjectPick, type ProjectChoice } from "./ProjectPick";
 
@@ -43,10 +44,11 @@ export function Pick({ icon, label, title, children, box, disabled, onOpen }: { 
   );
 }
 
-export function Choice({ on, label, detail, onPick, disabled }: { on: boolean; label: string; detail?: string; onPick: () => void; disabled?: boolean }) {
+export function Choice({ on, icon, label, detail, onPick, disabled }: { on: boolean; icon?: ReactNode; label: string; detail?: string; onPick: () => void; disabled?: boolean }) {
   return (
     <DropdownMenuItem onSelect={onPick} disabled={disabled}>
       <Check className="wb-check" data-on={on ? "yes" : "no"} />
+      {icon}
       <span className="wb-name">{label}</span>
       {detail && <span className="wb-detail">{detail}</span>}
     </DropdownMenuItem>
@@ -60,13 +62,14 @@ export function AgentPick({ repo, alias, agent, onPick }: { repo: string; alias?
   const chosen = agent ?? taskAgent;
   const agents = useAgentsAt(repo, alias);
   return (
-    <Pick icon={<Bot />} label={agentName(chosen)} title="The agent that does it">
+    <Pick icon={<AgentLogo id={chosen} />} label={agentName(chosen)} title="The agent that does it">
       {AGENT_IDS.map((id) => {
         const problem = agentProblem(agents, id);
         return (
           <Choice
             key={id}
             on={chosen === id}
+            icon={<AgentLogo id={id} />}
             label={agentName(id)}
             detail={problem ? (/not installed/.test(problem) ? "not installed" : "not signed in") : undefined}
             onPick={() => {
