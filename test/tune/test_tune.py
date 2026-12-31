@@ -24,7 +24,18 @@ from codenib.annotations import confine, runner, versions
 from codenib.annotations.hunks import all_hunks, parse_patch
 from codenib.annotations.model import AnnotationError
 from codenib.annotations.tasks import TaskStore
-from codenib.tune import build, change, cli, gpu, judge, launch, lens, loop, worker
+from codenib.tune import (
+    build,
+    change,
+    cli,
+    gpu,
+    judge,
+    launch,
+    lens,
+    loop,
+    record,
+    worker,
+)
 
 needs_compiler = pytest.mark.skipif(not shutil.which("cc"), reason="needs cc")
 
@@ -388,6 +399,64 @@ def test_versions_are_measured_kept_and_taken_back(project, tune, monkeypatch):
     assert tune.check(project, "1") and "saves" in tune.listed()
     tune.put(project, "0")
     assert source.read_text() == KERNEL and tune.trials["now"] == "0"
+
+
+def _dropped(given, kept, at=""):
+    """Where ``kept`` leaves out what ``given`` holds. Nothing may differ."""
+
+    if isinstance(given, dict):
+        assert isinstance(kept, dict) and set(kept) <= set(given), at
+        gone = [f"{at}{key}" for key in given if key not in kept]
+        return gone + [
+            path
+            for key in kept
+            for path in _dropped(given[key], kept[key], f"{at}{key}.")
+        ]
+    if isinstance(given, list):
+        assert isinstance(kept, list) and len(kept) == len(given), at
+        return [
+            path
+            for old, new in zip(given, kept, strict=True)
+            for path in _dropped(old, new, f"{at}[].")
+        ]
+    assert given == kept, at
+    return []
+
+
+@needs_compiler
+def test_what_codenib_measures_is_a_record_a_service_could_send(project, tune):
+    # One record, whoever measures: what this writes, the window draws, and so
+    # a measuring service that sends the same is drawn the same.
+    source = project / "src" / "scale.c"
+    tune.start(project, LAUNCH)
+    source.write_text(QUICK)
+    tune.attempt(project, "Fewer additions", "The sum is the same")
+    source.write_text(QUICK.replace("v = 0;", "v = 0.0f;"))
+    tune.attempt(project, "The same again")
+    source.write_text(QUICK.replace("0.75f", "0.76f"))
+    tune.attempt(project, "Nearly right")
+    tune.put(project, "1")
+    tune.check(project, "1")
+    source.write_text(QUICK.replace("* 0.75f", "* 0"))
+    tune.probe(project, "Nothing computed")
+
+    measured = json.loads(json.dumps(tune.trials))
+    states = {v["on"]["cpu"]["state"] for v in measured["versions"]}
+    assert states == {"timed", "wrong"} and measured["probes"]
+    kept = record.check({**measured, "schema": record.SCHEMA})
+    assert kept.pop("schema") == record.SCHEMA
+    # Left out: the sizes CodeNib runs the other workloads with, and what a
+    # version held beside the best says more than the window reads of it.
+    gone = {
+        path.replace("versions.[].on.cpu.", "") for path in _dropped(measured, kept)
+    }
+    assert gone <= {
+        "chips.[].also.[].sizes",
+        "over.state",
+        "over.range",
+        "over.ms",
+        "over.checked",
+    }
 
 
 @needs_compiler

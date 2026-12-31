@@ -1,7 +1,9 @@
 # How the app measures a kernel
 
-> **Status, 2026-12-30:** two packages measure kernels on main. Whether they
-> should share one measuring path is open; ask before removing either.
+> **Status, 2026-12-31:** two packages measure kernels on main. Whether they
+> should share one measuring path is open; ask before removing either. Where
+> readings are shown, and that they come only from a thread, is in
+> [kernel-instrument.md](kernel-instrument.md).
 
 ## What is on main
 

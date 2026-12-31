@@ -5,7 +5,7 @@
 
 import { X } from "lucide-react";
 import { useMemo, type CSSProperties } from "react";
-import { atItsLeast, BEFORE, descent, ms, type Chip, type Step, type Trials } from "@/lib/trials";
+import { atItsLeast, baselineOf, BEFORE, calledOf, descent, ms, type Chip, type Step, type Trials } from "@/lib/trials";
 
 const TALL = 148;
 /** Room above the slowest and below the quickest, in px. */
@@ -30,14 +30,15 @@ const times = (n: number) => `${n.toFixed(n < 9.95 ? 1 : 0)}×`;
 function readings(chip: Chip, steps: Step[], one: Step, trials: Trials): [string, string][] {
   const before = chip.before!;
   const r = trials.versions.find((v) => v.id === one.id)?.on[chip.id];
-  const name = one.id === BEFORE ? "the code before" : `version ${one.id}`;
+  const name = one.id === BEFORE ? baselineOf(chip) : `version ${calledOf(trials, one.id)}`;
   if (one.state === "wrong") return [["Wrong", `${name}, so it is not timed`], ["", ""], ["", ""]];
-  if (one.ms === undefined) return [["…", one.state === "measuring" ? `${name}: checking its answer` : `${name} was not measured`], ["", ""], ["", ""]];
+  if (one.state === "failed") return [["Not timed", r?.stage ? `${name} stopped at ${r.stage}` : name], ["", ""], ["", ""]];
+  if (one.ms === undefined) return [["…", one.state === "measuring" ? `${name}: ${trials.source ? "being measured" : "checking its answer"}` : `${name} was not measured`], ["", ""], ["", ""]];
   const lead = [...steps].reverse().find((s) => s.led)?.id ?? BEFORE;
   const live = one.state === "measuring" && r?.turns;
   return [
     [ms(one.ms), one.id === lead && one.id !== BEFORE ? `${name}, the quickest so far` : name],
-    one.id === BEFORE ? ["1×", "what every version is timed against"] : [times(before / one.ms), one.ms <= before ? "as quick as the code before" : "of the speed there was"],
+    one.id === BEFORE ? ["1×", "what every version is timed against"] : [times(before / one.ms), one.ms <= before ? `as quick as ${baselineOf(chip)}` : "of the speed there was"],
     live
       ? [`${live[0]} of ${live[1]}`, `turns taken, quicker in ${one.turns.filter((t) => t < before).length}`]
       : r?.timing
@@ -91,7 +92,7 @@ export function Descent({
   const best = steps[steps.length - 1].best;
   // Names at the edge, from the top down, none over another.
   const names = [
-    { key: "before", at: y(chip.before!), text: `${ms(chip.before!)} before`, title: "What the code took before" },
+    { key: "before", at: y(chip.before!), text: `${ms(chip.before!)} ${chip.baseline ? chip.baseline.replace(/^the /, "") : "before"}`, title: chip.baseline ? `What ${chip.baseline} takes` : "What the code took before" },
     ...(best < chip.before! ? [{ key: "best", at: y(best), text: `${ms(best)} best`, title: "The quickest version so far" }] : []),
     ...(least ? [{ key: "least", at: near ? y(least) : TALL - EDGE, text: `${near ? "" : "↓ "}${ms(least)} data alone`, title: `${chip.limit!.why}: ${ms(least)}` }] : []),
   ].sort((a, b) => a.at - b.at);
@@ -133,8 +134,8 @@ export function Descent({
                 ))}
                 {s.ms !== undefined && <i className="vs-mid" style={{ top: y(s.ms) }} />}
                 {s.waits !== undefined && <i className="vs-waits" style={{ "--share": s.waits } as CSSProperties} />}
-                {s.state === "wrong" && <X className="vs-not" style={{ top: y(s.best) }} />}
-                <span>{i % every ? "" : s.id === BEFORE ? "before" : s.id}</span>
+                {(s.state === "wrong" || s.state === "failed") && <X className="vs-not" style={{ top: y(s.best) }} />}
+                <span>{i % every ? "" : s.id === BEFORE ? (chip.baseline ? "" : "before") : calledOf(trials, s.id)}</span>
               </button>
             );
           })}

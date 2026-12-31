@@ -488,7 +488,6 @@ button.dp-cell:hover,
   white-space: nowrap;
 }
 
-.start-row-on,
 .start-row-end,
 .start-more {
   color: var(--muted-ink);
@@ -496,10 +495,6 @@ button.dp-cell:hover,
 
 .start-row-end {
   flex: none;
-}
-
-.start-row-tight {
-  color: var(--warn);
 }
 
 .start-more {

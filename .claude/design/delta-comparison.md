@@ -602,7 +602,8 @@ where the chip holds the kernel up, at which lines, version beside version.
 
 - **Delta has nothing here, and neither has t3code.** Both manage agents for
   any software. Neither knows what a kernel, a chip or a measurement is.
-- **Now.** A Data path screen reads measurements kept with the code
+- **Now.** (Taken out of the window on 2026-12-31, see the end of this
+  note.) A Data path screen reads measurements kept with the code
   (`measurements/*.json`): each chip's path with how full each part was, the
   fullest marked, the lines that load it, and each version against the one it
   came from. A version in a task's worktree stands beside the others before it
@@ -940,3 +941,28 @@ the pointer leaves; the older view of kernel pairs still says "inconclusive";
 the page's title and count still speak of the reported path and not of
 what was measured; the light scheme was not looked at; nothing was seen in
 WebKit or on the Mac, and WebKit is not installed where this was checked.
+
+### No screen of its own for kernel readings (2026-12-31)
+
+The person, shown that the System ADE was a page apart from threads and that it
+drew recorded files no thread had measured: it should not be a place of its
+own, such recorded readings are not to appear, and the app is to be cut from
+that screen now.
+
+- **Gone from the window.** The first page lists no measurement files, ⌘K has
+  no entry for them, and the Data path screen with its System ADE board is
+  mounted nowhere. Its size sweep went with it, until a thread can run one.
+- **What a thread shows instead.** What that thread measured, at the end of its
+  conversation. A thread whose agent works in a search of a measuring service
+  on another machine shows that search, under the name of who measured it
+  ([measuring-service.md](measuring-service.md)).
+- **Delta and t3code** have neither. The difference to them is now in the
+  thread, where they have a conversation and nothing measured.
+- **Still there.** The board's parts and the recorded runs of
+  `desktop/examples/transpose`: `ade-check.mjs` draws the board from them, and
+  codenib.ai shows it as an example on recorded runs.
+- **Not seen.** A real measuring service and a real agent: both were stand-ins
+  in the checks.
+
+The reasons and what is open are in
+[kernel-instrument.md](kernel-instrument.md).

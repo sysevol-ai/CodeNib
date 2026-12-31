@@ -38,15 +38,16 @@ SPDX-License-Identifier: Apache-2.0
   <a href="https://codenib.ai/system-ade/">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/system-ade.png">
-      <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/system-ade.webp" alt="CodeNib's System ADE on an NVIDIA H100 PCIe, answering three questions in turn. Does padded.cu beat tiled.cu? Yes, at all 17 sizes, 2.96 times faster at 1536 squared. Does Persistent beat Fused? No, it never wins in Graph mode. Does swizzled.cu beat padded.cu? No, it never wins. A dot per size shows the speedup; open dots are too close to call." width="830">
+      <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/system-ade.webp" alt="Recorded runs on an NVIDIA H100 PCIe answer three questions in turn. Does padded.cu beat tiled.cu? Yes, at all 17 sizes, 2.96 times faster at 1536 squared. Does Persistent beat Fused? No, it never wins in Graph mode. Does swizzled.cu beat padded.cu? No, it never wins. A dot per size shows the speedup; open dots are too close to call." width="830">
     </picture>
   </a>
 </p>
 <p align="center"><sub>
-  The System ADE from the app, on the recorded runs of the
+  The recorded runs of the
   <a href="https://github.com/sysevol-ai/CodeNib/tree/main/desktop/examples/transpose">transpose example</a> on an NVIDIA H100
-  PCIe. <a href="https://codenib.ai/system-ade/">Open it</a> to pick a version,
-  a size or a counter.
+  PCIe, drawn on codenib.ai. <a href="https://codenib.ai/system-ade/">Open the page</a> to pick a version,
+  a size or a counter. In the app, a kernel's readings are in the thread that
+  measured them.
 </sub></p>
 
 ## Make a kernel faster
@@ -56,9 +57,10 @@ the agent, builds and times every version.
 
 - **Why it is slow.** Before anything changes, CodeNib shows how much of the
   kernel's time waits for memory, and the lines that take it.
-- **Counted size by size.** In the System ADE, a size counts only when every
-  run of one version beats every run of the other, and their medians are more
-  than 3% apart.
+- **Counted only when it holds.** The code before and each new version take
+  turns on data neither has seen. A gain counts when it is 3% or more and shows
+  in nearly every turn; a faster version is then timed at other sizes, and
+  says where it is slower.
 - **You keep the version.** **Keep** makes a version the change; **Go back**
   returns to the code before.
 

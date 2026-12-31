@@ -13,6 +13,8 @@ says "add <CODE>" edits ``shop/pricing.py``; anything else is answered. With
 ``STUB_AGENT_PATCH`` it makes the change in that file, and says what stands
 above its first ``diff --git``. Asked to make "the scale kernel faster" it
 measures versions of one, and told to "Unroll" it, writes another unmeasured.
+Asked to "Follow the search" it tells CodeNib which search of the person's
+measuring service it works in, as an agent with that service's tools would.
 "Subagents" in a request has it start some, and "workflow" has it run one.
 """
 
@@ -311,6 +313,22 @@ void scale(const float *x, float *y, int n) {
   }
 }
 """
+
+
+def follow(say, tool, came, begun):
+    """Tells CodeNib which search of the person's measuring service this thread
+    is about. A real agent works in that search with the service's own tools."""
+
+    # A search of its own, which the stand-in service starts from its beginning;
+    # one that has ``begun`` stays there, with nothing timed yet.
+    words = ["show", "gpu-box", f"{'begun' if begun else 'softmax'}-{os.getpid()}"]
+    say(tool("Bash", command=shlex.join(["tune", *words])))
+    argv = [sys.executable, "-I", os.environ["STUB_AGENT_TUNE"], *words]
+    done = subprocess.run(argv, capture_output=True, text=True, check=False)
+    came("Bash", done.stdout, {"stdout": done.stdout, "stderr": done.stderr})
+    return (
+        "The search goes on at gpu-box. Its versions are in this thread as they come."
+    )
 
 
 def make_faster(say, tool, came, goes_on):
@@ -643,6 +661,8 @@ def main() -> int:
         think(pause * 4)
     if "kernel faster" in prompt:
         answer = make_faster(say, tool, came, "do not stop" in prompt)
+    elif "Follow the search" in prompt:
+        answer = follow(say, tool, came, "just begun" in prompt)
     elif "Unroll this one" in prompt:
         # Goes on with that kernel, and leaves measuring it to the person.
         source = Path("fast/scale.c")
