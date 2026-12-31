@@ -275,6 +275,60 @@ class Tune:
             said.append(self._moved(asked, sight, folder))
         return "\n".join(said)
 
+    def probe(self, root: Path, title: str) -> str:
+        """Time what is in the worktree as an experiment, which need not be
+        right: the kernel without its arithmetic, say, to see what its reads
+        take alone. Then the version it was made from is put back."""
+
+        asked = self._launch()
+        trials = self.trials
+        probes = list(trials.get("probes", ()))
+        if len(probes) >= MOST_VERSIONS:
+            raise TuneError(f"{MOST_VERSIONS} experiments were made: start again")
+        of = str(trials.get("now") or "0")
+        made = self.folder / f"v{of}"
+        changed: List[Dict[str, str]] = []
+
+        def back() -> None:
+            for one in changed:
+                was = made / "tree" / one["path"]
+                leave(root, one["path"], was.read_bytes() if was.is_file() else None)
+
+        folder = self.folder / "probe"
+        shutil.rmtree(folder, ignore_errors=True)
+        try:
+            build.snapshot(asked, root, folder / "tree")
+            changed = diffs(made / "tree", folder / "tree")
+            if not changed:
+                return f"This is {_called(of)}: leave something out of it first"
+            library = build.build(asked, root, folder / "tree", folder / "build")
+        except build.BuildError as exc:
+            shutil.rmtree(folder, ignore_errors=True)
+            if build.STOPPED.get()():  # nobody is there to go on with it
+                back()
+            return _not_built(exc, self.folder)
+        title = _short(title, 200) or "An experiment"
+        self._save({**trials, "probes": [*probes, {"title": title, "of": of}]})
+        again = f"The worktree holds {_called(of)} again."
+        try:
+            share, ms = judge.side_by_side(
+                asked, root, made / "build" / "kernel.so", library
+            )
+            probes.append(
+                {"title": title, "of": of, "share": round(share, 4), "ms": ms}
+            )
+        except judge.RunError as exc:
+            raise TuneError(f"It did not run: {exc}. {again}") from exc
+        finally:
+            self._save({**self.trials, "probes": probes})
+            back()
+        return (
+            f"{ms:.4g} ms: that is {share:.0%} of the time of {_called(of)}, so no "
+            "better way to do what was left out saves more than the rest. It is no "
+            "least time: what is still there can be done in another way too, and "
+            f"take less. {again}"
+        )
+
     def _measure(
         self, asked: launch.Launch, root: Path, version: str, library: Path
     ) -> judge.Verdict:
@@ -318,6 +372,7 @@ class Tune:
             found.append((other["at"], verdict))
             if verdict.state == "wrong":
                 self._replace(version, asked.chip, _result(verdict))
+                self._not_best(version, asked.chip)
                 break
             known.append(
                 {
@@ -330,6 +385,22 @@ class Tune:
             after = left[i + 1]["at"] if left[i + 1 :] else ""
             self._set(version, asked.chip, at=known, timing=after)
         return found
+
+    def _not_best(self, version: str, chip: str) -> None:
+        """No version is held against one that was found wrong: the next best
+        takes its place."""
+
+        trials = self.trials
+        if trials.get("best") != version:
+            return
+        others = [
+            (v["on"][chip]["saved"], v["id"])
+            for v in trials["versions"]
+            if v["id"] != version
+            and v["on"].get(chip, {}).get("verdict") == "faster"
+            and v["on"][chip].get("again", {}).get("state") != "wrong"
+        ]
+        self._save({**trials, "best": max(others)[1] if others else ""})
 
     def _moved(self, asked: launch.Launch, now: lens.Sight, folder: Path) -> str:
         """What a version changed in where the time goes, for the agent."""
@@ -412,6 +483,8 @@ class Tune:
         turn(0, judge.ALL, 0.0)
         verdict = judge.judge(asked, root, before, library, turn)
         self._set(version, asked.chip, again=_result(verdict))
+        if verdict.state == "wrong":
+            self._not_best(version, asked.chip)
         if verdict.state == "faster":  # sizes there was no time for before
             there = self._elsewhere(asked, root, version, library)
             if there and there[-1][1].state == "wrong":
@@ -470,6 +543,8 @@ class Tune:
             return self.start(root, asked.get("launch"), str(asked.get("inputs") or ""))
         if do == "try":
             return self.attempt(root, asked.get("title", ""), asked.get("why", ""))
+        if do == "probe":
+            return self.probe(root, asked.get("title", ""))
         if do == "use":
             version = str(asked.get("version") or "0")
             self.put(root, version)

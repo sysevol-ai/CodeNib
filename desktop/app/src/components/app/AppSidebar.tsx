@@ -451,12 +451,18 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
                 data-depth={depth}
                 data-ended={need === "working" ? undefined : "yes"}
                 style={{ "--depth": depth } as CSSProperties}
-                title={`${sub.name}\nSubagent of “${t.title}”`}
+                title={`${sub.name}\n${sub.agents === undefined ? "Subagent" : "Workflow"} of “${t.title}”`}
               >
                 <StatusMark status={need} />
                 <Tree lines={lines[i]} />
                 <span className="sb-task-name">{sub.name}</span>
-                <span className="sb-task-age">{ago(sub.at)}</span>
+                {need === "working" && sub.agents ? (
+                  <span className="sb-task-age" data-count="yes" title="Agents that are done, of those it started">
+                    {sub.over} of {sub.agents}
+                  </span>
+                ) : (
+                  <span className="sb-task-age">{ago(sub.at)}</span>
+                )}
               </SidebarMenuSubButton>
             </SidebarMenuSubItem>
           );

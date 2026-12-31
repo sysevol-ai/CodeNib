@@ -1,4 +1,4 @@
-import { ArrowUp, Bot, Laptop, LoaderCircle, Network, Server } from "lucide-react";
+import { ArrowUp, Bot, Laptop, LoaderCircle, Server } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,6 @@ import { usePastedPictures } from "./Pictures";
 import { aimThread, chooseThread, comingProject, filesAway, holdThread, moveThread, onScreen, theThread, unholdThread, useNewThreads, writeThread, type Place } from "@/lib/newThreads";
 import { forgetPlacing, isGoing, stopPlacing, usePlaceProject, usePlacing } from "@/lib/placing";
 import { canStart, chosenFor, expandCommand, runBy, useSendThread, type RepoCommand } from "@/lib/sending";
-import { useExperiment } from "@/lib/experiments";
 
 /** The box a task starts from, not tied to a page or to lines of a file: a
  *  change runs in a worktree of its own, a question just answers. Typing @
@@ -88,11 +87,6 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
   };
   const opening = there !== here && !data[there]?.info;
   const agents = useAgentsAt(there, unsent?.to?.alias);
-  /** Several agents: the goal is split first, and starts on a go. */
-  const crewOffered = useExperiment("crew");
-  const [crewNext, setCrewNext] = useState(false);
-  // Turned off again, a goal is not split unasked.
-  const crew = (own?.crew ?? crewNext) && crewOffered;
   const box = useRef<HTMLTextAreaElement>(null);
   const d = data[here];
   const project = repos.find((r) => r.path === here);
@@ -215,7 +209,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
     // Read again only for another repository or once it opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [here, ready]);
-  const next = useNextSettings(agent, !crew && !home);
+  const next = useNextSettings(agent, !home);
   const settings = own
     ? {
         ...next,
@@ -246,7 +240,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
       return;
     }
     if (!fork) {
-      const by = own ?? chosenFor(agent, crew);
+      const by = own ?? chosenFor(agent);
       if (to || !ready || (unsent && filesAway(unsent).length)) holdThread(here, thread, by);
       else void sendThread(here, thread, by);
       if (to && !isGoing(thread)) void place(here);
@@ -306,8 +300,6 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
               ? "What should the fork do next? Type @ to point at a file."
               : home
                 ? "Say what you want done, in which project, and by whom. CodeNib starts the threads and follows them."
-              : crew
-                ? "State a goal. One agent splits it, CodeNib checks the split against the code, and you say go."
                 : `Ask, or say what to change. Type @ to point at a file, / for commands.`
           }
           onChange={(e) => {
@@ -340,23 +332,20 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
         />
       )}
       {parent && there !== here && (
-        <p className="nt-crew-note">
+        <p className="nt-note">
           {opening
             ? `Opening the project on ${machines.find((m) => m.path === there)?.host}…`
             : "It goes on there with its commits and what was said, in that machine's environment and with its sign-in. Merge it back from there."}
         </p>
       )}
       {parent && there === here && takers.some((id) => id !== parent.agent) && (
-        <p className="nt-crew-note">
+        <p className="nt-note">
           {takers.length > 1 ? "Each works on a fork of its own. " : ""}
           {takers.filter((id) => id !== parent.agent).map(agentName).join(" and ")} cannot open {agentName(parent.agent)}'s session, so CodeNib hands
           over what was said there and every change made.
         </p>
       )}
       {home && !text.trim() && <HomeExamples onPick={(words) => { setText(words); box.current?.focus(); }} />}
-      {crew && text.trim() && (
-        <p className="nt-crew-note">One agent plans the split and CodeNib checks it against the code. Nothing starts until you say go.</p>
-      )}
       {!fork && project && !to && <FolderNote project={project} held={held} />}
       {about && to && (
         <MachineNote
@@ -409,7 +398,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
                 <button
                   key={id}
                   type="button"
-                  className="crew-pick"
+                  className="fork-pick"
                   aria-pressed={takers.includes(id)}
                   title={agentProblem(agents, id) || `${takers.includes(id) ? "Leave out" : "Give a fork to"} ${agentName(id)}`}
                   onClick={() => {
@@ -425,25 +414,9 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
             </>
           ) : (
             <>
-              <AgentPick repo={here} alias={to?.alias} agent={agent} onPick={(id) => own && chooseThread(here, thread, chosenFor(id, crew))} />
+              <AgentPick repo={here} alias={to?.alias} agent={agent} onPick={(id) => own && chooseThread(here, thread, chosenFor(id))} />
               <SettingPicks repo={here} settings={settings} />
             </>
-          )}
-          {!fork && !home && crewOffered && (
-            <button
-              type="button"
-              className="crew-pick"
-              aria-pressed={crew}
-              onClick={() => {
-                setCrewNext(!crew);
-                if (own) chooseThread(here, thread, { ...own, crew: !crew });
-                box.current?.focus();
-              }}
-              title="An experiment: several agents, the goal split into parts that run side by side where the code allows it"
-            >
-              <Network />
-              Crew
-            </button>
           )}
         </span>
         {onCancel && (
@@ -520,7 +493,7 @@ function HomeExamples({ onPick }: { onPick: (words: string) => void }) {
   const { projects: open } = useStore();
   const projects = projectsOnce(open, "");
   const name = (i: number) => projects[i % projects.length]?.repo.name.split("/").pop();
-  if (!projects.length) return <p className="nt-crew-note">Open a project first, or name a folder or a GitHub repository and CodeNib opens it.</p>;
+  if (!projects.length) return <p className="nt-note">Open a project first, or name a folder or a GitHub repository and CodeNib opens it.</p>;
   const examples = [
     `In ${name(0)}, have Claude fix the failing tests, then let Codex review the change.`,
     `Ask Claude and Codex the same in ${name(0)}: where would a new contributor get stuck? Compare their answers.`,

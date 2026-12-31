@@ -11,6 +11,7 @@ check has to hold after both.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -34,6 +35,7 @@ from codenib.annotations.runner import (
     run_task,
 )
 from codenib.annotations.tasks import TaskStore
+from codenib.work.changes import compute
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX shell")
 
@@ -253,6 +255,46 @@ def test_a_fork_is_not_merged_into_a_thread_git_cannot_read(home: Path) -> None:
         accept(repo, fork.id, mode="parent")
     assert (into / "a").read_text() == "x\n"
     assert TaskStore(repo).get(fork.id).status == "needs_review"
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_edits_in_a_submodule_come_together(home: Path, locked: bool) -> None:
+    """Also where another git has the submodule's index as the agent ends."""
+
+    add = "git -c protocol.file.allow=always submodule add -q ../sub lib"
+    _sh(home / "sub", "seq 5 > s; git commit -qam lines")
+    repo = _repo(home / "repo", f"echo x > a; {add}", "")
+    end = 'touch "$(git -C lib rev-parse --absolute-git-dir)/index.lock"'
+    end = end if locked else "true"
+    first = _task(repo, home, f"sed -i.old s/1/one/ lib/s; rm lib/s.old; {end}")
+    assert first.status == "needs_review", first.error
+    fork = _task(
+        repo, home, f"sed -i.old s/5/five/ lib/s; rm lib/s.old; {end}", parent=first.id
+    )
+    assert fork.status == "needs_review", fork.error
+
+    accept(repo, fork.id, mode="parent")
+    accept(repo, first.id, mode="merge")
+    assert (repo / "lib/s").read_text() == "one\n2\n3\n4\nfive\n"
+
+
+def test_a_look_at_a_checkout_leaves_git_to_the_agents(home: Path) -> None:
+    """Git notes what a look found in the index, and locks it meanwhile. An
+    agent's own git, or the end of its turn, would fail in that moment."""
+
+    add = "git -c protocol.file.allow=always submodule add -q ../sub lib"
+    repo = _repo(home / "repo", f"echo x > a; {add}", "")
+    base = _sh(repo, "git rev-parse HEAD").stdout.strip()
+    # The same as before, but git has to look.
+    os.utime(repo / "a", (1, 1))
+    os.utime(repo / "lib/s", (1, 1))
+    where = "for at in . lib; do git -C $at rev-parse --absolute-git-dir; done"
+    indexes = [Path(at) / "index" for at in _sh(repo, where).stdout.split()]
+    before = [index.read_bytes() for index in indexes]
+
+    compute(repo, base)
+
+    assert [index.read_bytes() for index in indexes] == before
 
 
 def test_a_secret_is_reviewed_but_never_put_in_git(home: Path) -> None:
