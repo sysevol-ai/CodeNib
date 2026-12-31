@@ -1,0 +1,507 @@
+/* SPDX-FileCopyrightText: 2025-2026 CodeNib Contributors
+   SPDX-License-Identifier: Apache-2.0 */
+
+/* The CodeNib window, drawn in the page from recorded runs. Its colours are
+   the app's own (desktop/app/src/themes/tokens.css and code.css), and so are
+   its faces: IBM Plex, because this is a picture of the app. */
+@font-face { font-family: "IBM Plex Sans"; src: url("/assets/fonts/plex/IBMPlexSans-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; src: url("/assets/fonts/plex/IBMPlexSans-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "IBM Plex Sans"; src: url("/assets/fonts/plex/IBMPlexSans-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/assets/fonts/plex/IBMPlexMono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/assets/fonts/plex/IBMPlexMono-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+
+:where(.appwin, .ed, .own-bar) {
+  --desk: #0c0f10;
+  --sheet: #101315;
+  --well: #15181a;
+  --raised: #181b1d;
+  --hover: #1e2123;
+  --w-ink: #e2e4e6;
+  --w-ink-2: #b2b4b6;
+  --w-muted: #8a8e91;
+  --w-line: #282b2e;
+  --w-line-soft: #202325;
+  --w-faint: #6b7178;
+  --nib: #3db8f0;
+  --nib-soft: rgba(61, 184, 240, 0.14);
+  --ok: #7fc27a;
+  --danger: #e07a80;
+  --add-bg: #1c2c24;
+  --add-fg: #8fc98a;
+  --del-bg: #351c22;
+  --del-fg: #e28389;
+  --code-bg: #0c0f10;
+  --hl-text: #c8ccd4;
+  --hl-kw: #b98ad2;
+  --hl-fn: #73ade9;
+  --hl-type: #6eb4bf;
+  --hl-str: #a1c181;
+  --hl-num: #d3a06c;
+  --hl-attr: #dd7f85;
+  --hl-punct: #a4a8b3;
+  --gutter-ink: #50555d;
+  --w-sans: "IBM Plex Sans", "Geist", ui-sans-serif, system-ui, sans-serif;
+  --w-mono: "IBM Plex Mono", "Geist Mono", ui-monospace, monospace;
+  --side: 264px;
+  --ctx: 300px;
+}
+
+.appwin {
+
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--side) minmax(0, 1fr);
+  --win-h: clamp(500px, min(46vw, 100svh - 400px), 664px);
+  height: var(--win-h);
+  border: 1px solid rgba(232, 234, 237, 0.16);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--sheet);
+  color: var(--w-ink);
+  font: 400 14px/1.5 var(--w-sans);
+  letter-spacing: 0;
+  box-shadow: 0 0 0 0.5px #000, 0 48px 120px -48px rgba(0, 0, 0, 0.9), 0 18px 40px -24px rgba(0, 0, 0, 0.7);
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+}
+/* With the tighter hero of short laptop screens the window takes what is left
+   of the first screen. */
+@media (min-width: 1181px) and (max-height: 880px) {
+  .appwin { --win-h: clamp(440px, 100svh - 330px, 664px); }
+}
+.appwin svg.i, .ed svg.i, .own-bar svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.appwin button, .ed button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left; }
+.appwin button:focus-visible, .appwin [tabindex]:focus-visible, .appwin input:focus-visible, .ed button:focus-visible { outline: 2px solid var(--nib); outline-offset: -2px; border-radius: 5px; }
+.appwin .mono, .appwin code, .ed code { font-family: var(--w-mono); font-variant-ligatures: none; font-size: 1em; color: inherit; }
+/* What is hidden stays hidden, whatever its own display. */
+.appwin [hidden] { display: none !important; }
+.appwin.is-folded .aw-toast { left: 18px; }
+/* The visitor's own layout: the sidebar or the side panel put away. */
+.appwin.is-folded { grid-template-columns: minmax(0, 1fr); }
+.appwin.is-folded .aw-side { display: none; }
+.appwin.is-bare .aw-body { grid-template-columns: minmax(0, 1fr); }
+.appwin.is-bare .aw-stage .aw-ctx { display: none; }
+/* An icon in a bar that acts: drawn at the icon's size, lit like the app's. */
+.aw-ico { display: inline-grid; place-items: center; width: 26px; height: 26px; margin: -5px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; }
+.aw-ico:hover { background: var(--hover); color: var(--w-ink); }
+.aw-ico[aria-pressed="true"] { color: var(--w-ink); }
+/* The sidebar's rows that say what they do in the app. */
+button.aw-row, button.aw-accounts { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.aw-row:hover, button.aw-accounts:hover { background: var(--hover); color: var(--w-ink); }
+button.aw-row:active, button.aw-accounts:active { transform: translateY(1px); }
+button.aw-row.aw-open { width: calc(100% - 16px); color: var(--w-muted); }
+button.aw-accounts { border-top: 1px solid var(--w-line); color: var(--w-ink-2); border-radius: 0; }
+/* Rows and parts that answer a click, drawn as the app draws them. */
+.appwin [role="button"]:is([data-tell], [data-fold]) { cursor: pointer; }
+.aw-brand[role="button"], .aw-project[role="button"], .aw-subs li[role="button"], .ctx-thread li[role="button"], .ctx-tree li[role="button"], .ctx-files li[role="button"], .tv-fold[role="button"] { border-radius: 5px; }
+.aw-brand[role="button"]:hover, .aw-project[role="button"]:hover, .aw-subs li[role="button"]:hover, .ctx-thread li[role="button"]:hover, .ctx-tree li[role="button"]:hover, .ctx-files li[role="button"]:hover { background: var(--hover); color: var(--w-ink); }
+.tv-fold[role="button"]:hover, .tv-cmd[role="button"]:hover, .tv-cmd[role="button"]:hover code, .aw-status [role="button"]:hover, .seg [role="button"]:hover { color: var(--w-ink); }
+.tv-you[role="button"]:hover > .i { color: var(--w-ink); }
+.aw-project[aria-expanded="false"] > .i:first-child, .ctx-tree [aria-expanded="false"] > .i:first-child { transform: rotate(-90deg); }
+.tv-cmd.is-open { align-items: flex-start; white-space: normal; }
+.tv-cmd.is-open code { white-space: pre-wrap; word-break: break-all; overflow: visible; }
+.tv-cmd.is-open > .i { transform: rotate(90deg); }
+.aw-ico:active { transform: translateY(1px); }
+.ctx-h .aw-ico { margin: -5px -5px -5px 0; }
+/* Rows that open what they name. */
+.aw-ctx [data-open] { cursor: pointer; border-radius: 5px; }
+.aw-ctx .ctx-files [data-open], .aw-ctx .ctx-tree [data-open] { margin-inline: -6px; padding-inline: 6px; }
+.aw-ctx .ctx-tree li.in[data-open] { padding-left: 28px; }
+.aw-ctx [data-open]:hover { background: var(--hover); color: var(--w-ink); }
+.aw-ctx [data-open]:focus-visible { outline: 2px solid var(--nib); outline-offset: -2px; }
+.ed-side .tree-go { display: flex; align-items: center; gap: 8px; width: calc(100% + 16px); height: 26px; margin-inline: -8px; padding: 0 8px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ed-side .tree-go:hover { background: var(--hover); color: var(--w-ink); }
+.ed-side .tree-go .pip { margin-left: auto; }
+.why-card .wc-go { display: block; width: calc(100% + 16px); margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: 5px; background: none; color: var(--w-ink); font: inherit; text-align: left; cursor: pointer; }
+.why-card .wc-go:hover { background: var(--hover); }
+.why-card .wc-go > span:first-child { display: block; }
+.why-card .wc-go .by { display: block; margin-top: 2px; color: var(--w-muted); font-size: 13px; }
+.why-card .wc-go.use, .why-card .wc-go.doc { display: flex; justify-content: space-between; gap: 16px; }
+.rv-file.is-flash, .tv-you.is-flash { box-shadow: 0 0 0 2px rgba(61, 184, 240, 0.6); border-radius: 6px; transition: box-shadow .3s; }
+/* Keys inside the app are plain muted letters, as the app draws them; boxed
+   keys belong to the page's own captions. */
+.appwin kbd { min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--w-muted); font: inherit; }
+
+/* ---- the sidebar ---- */
+.aw-side { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; background: var(--well); border-right: 1px solid var(--w-line); color: var(--w-ink-2); }
+.aw-brand { display: flex; align-items: center; gap: 9px; height: 52px; padding: 0 14px 0 16px; color: var(--w-ink); font-weight: 600; font-size: 15px; }
+.aw-brand img { width: 20px; height: 24px; }
+.aw-brand .i { margin-left: auto; color: var(--w-muted); }
+.aw-rows { display: grid; padding: 0 8px; }
+.aw-row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 5px; white-space: nowrap; }
+.aw-row kbd, .aw-row .aw-n { margin-left: auto; font: inherit; color: var(--w-muted); }
+.aw-row .aw-n { display: inline-flex; align-items: center; gap: 7px; color: var(--w-ink); }
+.aw-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--nib); flex: none; }
+.aw-label { padding: 18px 16px 6px; color: var(--w-muted); font-size: 13px; font-weight: 500; }
+.aw-project { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 8px; padding: 0 8px; color: var(--w-ink); }
+.aw-project .spin { margin-left: auto; color: var(--w-muted); }
+.aw-tasks { list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); }
+.aw-tasks > li { min-width: 0; }
+.aw-task { display: flex; align-items: center; gap: 12px; width: 100%; height: 32px; padding: 0 16px 0 26px; color: var(--w-ink); white-space: nowrap; position: relative; }
+.aw-task > span:not(.aw-dot):not(.aw-subn) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+button.aw-task:hover { background: var(--hover); }
+.appwin button.aw-task { color: var(--w-ink); }
+.aw-task.is-on { background: var(--hover); }
+.aw-task.is-on::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--nib); }
+.aw-subn { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; color: var(--w-muted); }
+.aw-subs { list-style: none; margin: 0 0 2px 39px; border-left: 1px solid var(--w-line); }
+.aw-subs li { display: flex; align-items: center; gap: 10px; height: 30px; padding-left: 12px; color: var(--w-ink-2); white-space: nowrap; overflow: hidden; min-width: 0; }
+.aw-subs li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.aw-subs .i { color: var(--w-muted); }
+.aw-open { margin: 4px 8px 0; color: var(--w-muted); }
+.aw-accounts { display: flex; align-items: center; gap: 10px; margin-top: auto; height: 40px; padding: 0 16px; border-top: 1px solid var(--w-line); color: var(--w-ink-2); }
+
+/* ---- the stage: title bar, body, status bar ---- */
+.aw-stage { display: grid; grid-template-rows: 44px minmax(0, 1fr) 38px; min-width: 0; min-height: 0; position: relative; }
+/* A task or subagent the recording has no conversation for, over the stage. */
+.aw-sheet { position: absolute; inset: 0; z-index: 8; display: grid; grid-template-rows: 44px minmax(0, 1fr); background: var(--sheet); }
+.aw-sheet .aw-acts { margin-left: auto; }
+.sh-body { overflow: auto; padding: 28px 32px; max-width: 72ch; color: var(--w-ink-2); font-size: 15px; line-height: 1.6; }
+.sh-body > * + * { margin-top: 12px; }
+.sh-body .sh-h { color: var(--w-ink); font-size: 16px; font-weight: 600; }
+.sh-body .sh-h span { color: var(--w-muted); font-weight: 400; }
+.sh-body blockquote { margin: 14px 0; padding-left: 14px; border-left: 2px solid var(--w-line); color: var(--w-ink); }
+.sh-body code { font: 400 13.5px/1.5 var(--w-mono); color: var(--w-ink); }
+.sh-body .sh-note { color: var(--w-muted); }
+.sh-body .w-btn { margin-top: 8px; box-shadow: inset 0 0 0 1px var(--w-line); color: var(--w-ink); }
+.sh-body .sh-cmd { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 6px 10px; border-radius: 5px; background: var(--raised); }
+.aw-side .is-sheet { background: var(--hover); color: var(--w-ink); }
+.tv-cmd.is-flash, .tv-said.is-flash { box-shadow: 0 0 0 2px rgba(61, 184, 240, 0.6); border-radius: 6px; }
+.aw-bar { display: flex; align-items: center; gap: 14px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--w-line); color: var(--w-muted); white-space: nowrap; min-width: 0; }
+.aw-crumb { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; color: var(--w-ink-2); }
+.aw-crumb .i { width: 14px; height: 14px; color: var(--w-faint); }
+.aw-crumb .aw-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.aw-acts { display: flex; align-items: center; gap: 14px; color: var(--w-ink-2); }
+.aw-act { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 5px; font-weight: 500; }
+button.aw-act:hover { background: var(--hover); color: var(--w-ink); }
+.aw-act.is-nib { color: var(--nib); }
+.aw-acts .gap { width: 10px; }
+.aw-body { display: grid; grid-template-columns: minmax(0, 1fr) var(--ctx); min-height: 0; }
+.aw-body.no-ctx { grid-template-columns: minmax(0, 1fr); }
+.aw-status { display: flex; align-items: center; gap: 14px; padding: 0 16px; border-top: 1px solid var(--w-line); color: var(--w-muted); font-size: 13px; white-space: nowrap; overflow: hidden; }
+.aw-status .aw-dot { margin-right: -4px; }
+.aw-status .sep { width: 1px; height: 18px; background: var(--w-line); }
+.aw-status .add { color: var(--add-fg); }
+.aw-status .del { color: var(--del-fg); }
+.aw-status .right { display: flex; align-items: center; gap: 16px; margin-left: auto; }
+.aw-status .right span { display: inline-flex; align-items: center; gap: 6px; }
+.aw-status .ring { width: 14px; height: 14px; }
+.aw-status.is-working .aw-dot { background: transparent; }
+
+/* ---- the conversation ---- */
+.aw-talk { position: relative; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 10px); mask-image: linear-gradient(to bottom, transparent, #000 10px); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--w-line) transparent; }
+.tv { list-style: none; display: grid; gap: 16px; max-width: 680px; padding: 24px 28px 20px 24px; }
+.tv-you { display: flex; gap: 12px; color: var(--w-ink); font-weight: 600; font-size: 15px; line-height: 1.5; }
+.tv-you .i { margin-top: 4px; color: var(--nib); }
+.tv-in { padding-left: 28px; display: grid; gap: 16px; }
+.tv-cmd { display: flex; align-items: center; gap: 12px; color: var(--w-ink-2); font: 400 14px/1.5 var(--w-mono); white-space: nowrap; min-width: 0; }
+.tv-cmd code { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tv-cmd .c { color: var(--hl-type); }
+.tv-cmd .i { color: var(--w-muted); margin-left: auto; }
+.tv-cmd .t { color: var(--w-muted); font-family: var(--w-sans); }
+.tv-fold { display: flex; align-items: center; gap: 8px; color: var(--w-muted); }
+.tv-read { color: var(--w-muted); font: 400 14px/1.5 var(--w-mono); }
+.tv-said { color: var(--w-ink); font-size: 15px; line-height: 1.6; max-width: 62ch; }
+.tv-file { display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 28px; margin-left: -6px; padding: 0 6px; border-radius: 5px; color: var(--w-ink-2); font: 400 14px/1.5 var(--w-mono); }
+.tv-file .add { color: var(--add-fg); }
+.tv-file .del { color: var(--del-fg); margin-left: -4px; }
+.tv-file .i { color: var(--w-muted); width: 14px; height: 14px; transition: transform .15s ease-out; }
+button.tv-file:hover { background: var(--hover); color: var(--w-ink); }
+.tv-file[aria-expanded="false"] .i { transform: rotate(-90deg); }
+.tv-file[aria-expanded="false"] + .diff { display: none; }
+.tv-note { color: var(--w-muted); font-size: 14px; }
+.tv-no { color: var(--w-muted); font-size: 14px; }
+.tv-no code { color: var(--w-ink-2); }
+
+/* A diff: number, sign, code. Lines are cut at the edge, as in the app. */
+.diff { margin-top: 8px; border: 1px solid var(--w-line); border-radius: 6px; background: var(--code-bg); overflow: hidden; font: 400 13.5px/22px var(--w-mono); color: var(--hl-text); font-variant-ligatures: none; }
+.diff > div { display: grid; grid-template-columns: 40px 22px minmax(0, 1fr); white-space: pre; }
+.diff > div > span:first-child { text-align: right; color: var(--gutter-ink); padding-right: 8px; font-variant-numeric: tabular-nums; }
+.diff > div > span:nth-child(2) { color: var(--gutter-ink); }
+/* Code that reaches the right edge fades out there, as cut lines do, instead
+   of stopping mid-letter; shorter lines never reach the fade. */
+.diff > div > span:last-child { overflow: hidden; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+.diff .a { background: var(--add-bg); }
+.diff .a > span:first-child, .diff .a > span:nth-child(2) { color: var(--add-fg); }
+.diff .d { background: var(--del-bg); }
+.diff .d > span:first-child, .diff .d > span:nth-child(2) { color: var(--del-fg); }
+.diff .h > span:last-child { color: var(--w-muted); }
+.diff.flush { margin-top: 0; border: 0; border-radius: 0; }
+.k { color: var(--hl-kw); }
+.f { color: var(--hl-fn); }
+.s { color: var(--hl-str); }
+.n { color: var(--hl-num); }
+.m { color: var(--hl-attr); }
+
+/* The agent asks: what it wants to do, and yes or no. */
+.tv-ask { display: grid; gap: 4px; padding: 14px 16px 16px; border: 1px solid var(--w-line); border-radius: 8px; background: var(--raised); }
+.tv-ask-head { display: flex; align-items: center; gap: 10px; color: var(--w-ink); font-weight: 600; font-size: 15px; }
+.tv-ask-head .i { color: var(--nib); }
+.tv-ask .diff { margin: 8px 0 6px; }
+.tv-ask-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.w-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 12px; border-radius: 5px; color: var(--w-ink-2); font-weight: 500; transition: background .12s, color .12s; }
+.w-btn:hover { background: var(--hover); color: var(--w-ink); }
+.w-btn.is-main { background: #0d4766; color: #d9f2ff; box-shadow: inset 0 0 0 1px #1b6a92; }
+.w-btn.is-main:hover { background: #115679; }
+.w-btn.is-pressed { transform: translateY(1px); background: #115679; }
+.w-btn:active, button.aw-act:active, .tv-file:active, .rv-name:active, .aw-task:active { transform: translateY(1px); background: var(--raised); }
+.w-btn.is-icon { width: 30px; padding: 0; justify-content: center; color: var(--w-muted); }
+.w-btn kbd { font: 400 13px var(--w-mono); color: var(--w-muted); }
+
+/* What you would type. */
+.aw-box { display: flex; align-items: center; gap: 12px; margin: 0 24px 14px; padding: 10px 12px 10px 14px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--w-muted); }
+.aw-box .i { color: var(--w-muted); }
+.aw-box > .i:first-child { color: var(--nib); }
+.aw-box input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--w-ink); font: 400 14px/1.5 var(--w-sans); text-overflow: ellipsis; }
+.aw-box input::placeholder { color: var(--w-muted); }
+.aw-box input:focus { outline: none; }
+.aw-box:focus-within { border-color: var(--nib); box-shadow: 0 0 0 1px var(--nib); }
+.aw-box .clip { color: var(--w-muted); }
+.aw-main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
+
+/* ---- the context pane ---- */
+.aw-ctx { overflow: hidden; border-left: 1px solid var(--w-line); padding: 16px 18px; color: var(--w-ink); -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent); }
+.aw-ctx .ctx-h { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; color: var(--w-muted); font-size: 13px; font-weight: 500; }
+.aw-ctx .ctx-h + * { margin-bottom: 18px; }
+.aw-ctx .i { color: var(--w-muted); }
+.ctx-thread { list-style: none; display: grid; gap: 2px; }
+.ctx-thread li { padding: 4px 8px; margin: 0 -8px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctx-thread li.is-on { background: var(--hover); }
+.seg { display: inline-flex; gap: 2px; margin-bottom: 8px; }
+.seg span { padding: 3px 10px; border-radius: 5px; color: var(--w-muted); }
+.seg span.is-on { background: var(--hover); color: var(--w-ink); }
+.ctx-files { list-style: none; display: grid; gap: 4px; }
+.ctx-files li { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.ctx-files .where { color: var(--w-muted); }
+.ctx-files .num { margin-left: auto; font-variant-numeric: tabular-nums; }
+.ctx-files .add { color: var(--add-fg); }
+.ctx-files .del { color: var(--del-fg); }
+.ctx-tree { list-style: none; display: grid; gap: 2px; }
+.ctx-tree li { display: flex; align-items: center; gap: 8px; height: 26px; white-space: nowrap; }
+.ctx-tree li.in { padding-left: 22px; }
+.ctx-tree .pip { width: 6px; height: 6px; border-radius: 50%; margin-left: auto; background: var(--w-faint); }
+.ctx-tree .pip.nib { background: var(--nib); }
+
+/* ---- the review ---- */
+.rv { display: grid; align-content: start; gap: 12px; padding: 10px 24px 24px; max-width: 980px; }
+.rv-count [hidden] { display: none; }
+.rv-hunk + .rv-hunk { border-top: 1px solid var(--w-line); }
+.rv-hunk.is-discarded .diff { opacity: 0.45; }
+.hunk-acts { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
+.hunk-acts [data-hunk-acts] { display: inline-flex; gap: 2px; }
+/* Where the recording ends, the drawing fades out rather than guess. */
+.diff.rv-cut { -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+.rv-unshown { padding: 10px 14px 12px 40px; color: var(--w-muted); }
+.tv [data-at].is-sought { position: relative; }
+.tv [data-at].is-sought::before { content: ""; position: absolute; inset: -8px -12px -8px -16px; border-radius: 8px; background: rgba(255, 255, 255, 0.045); box-shadow: inset 2px 0 0 var(--w-ink-2); pointer-events: none; }
+.aw-stage.is-replaying [data-after] { visibility: hidden; }
+.aw-stage.is-replaying .aw-ctx [data-after] { display: none; }
+.tv [tabindex="-1"]:focus { outline: none; }
+.rv-count { display: flex; justify-content: space-between; gap: 16px; color: var(--w-muted); }
+/* What a decision did, said in the row above the files, where it covers nothing. */
+.rv-count .note { color: var(--w-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-count .hint.is-away { display: none; }
+.rv-count kbd { font: 400 13px var(--w-mono); }
+.rv-file { border: 1px solid var(--w-line); border-radius: 6px; background: var(--code-bg); overflow: hidden; }
+.rv-head { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px 0 10px; border-bottom: 1px solid var(--w-line); }
+.rv-file.is-seen .rv-head { border-bottom: 0; }
+.rv-name { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 6px; border-radius: 5px; color: var(--w-ink); font: 400 14px/1.5 var(--w-mono); }
+.rv-name .i { color: var(--w-muted); width: 14px; height: 14px; transform: rotate(90deg); transition: transform .15s ease-out; }
+.rv-file.is-seen .rv-name .i { transform: none; }
+.rv-name:hover { background: var(--hover); }
+.rv-sum { font: 400 14px var(--w-mono); white-space: nowrap; }
+.rv-sum .add { color: var(--add-fg); }
+.rv-sum .del { color: var(--del-fg); }
+.rv-seen { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; min-height: 32px; color: var(--w-ink-2); cursor: pointer; }
+.rv-seen input { appearance: none; width: 16px; height: 16px; margin: 0; border: 1px solid #3a3e44; border-radius: 4px; background: transparent; display: grid; place-items: center; cursor: pointer; }
+.rv-seen input:checked { background: var(--nib); border-color: var(--nib); }
+.rv-seen input:checked::after { content: ""; width: 9px; height: 5px; border: 2px solid #0c0f10; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.rv-hunk-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 40px; padding: 4px 10px 4px 14px; color: var(--w-muted); font: 400 13.5px var(--w-mono); }
+.rv-hunk-head .grow { flex: 1; }
+.rv-hunk-head .w-btn { font-family: var(--w-sans); font-size: 14px; }
+.rv-file.is-seen .rv-hunk, .rv-file.is-seen .rv-unshown { display: none; }
+.rv-gone { padding: 10px 14px; color: var(--w-muted); }
+.rv-bar-acts .aw-act { font-size: 14.5px; }
+
+/* A line longer than the pane is cut at its edge, as in the app; it fades
+   there so the cut reads as more to the right. */
+.tv .diff, .tv-ask .diff { max-width: calc(62px + 64ch); }
+.diff .cut > span:last-child, .ed-code .cut { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+.aw-stage.no-status { grid-template-rows: 44px minmax(0, 1fr); }
+.hunk-done { padding: 0 6px; color: var(--w-ink); font-weight: 500; font-family: var(--w-sans); font-size: 14px; }
+
+/* ---- a toast, as the app says what happened ---- */
+.aw-toast { position: absolute; left: calc(var(--side) + 18px); right: auto; bottom: 54px; z-index: 5; max-width: 340px; padding: 10px 14px; border: 1px solid var(--w-line); border-radius: 8px; background: var(--raised); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); color: var(--w-ink); opacity: 0; transform: translateY(6px); transition: opacity .18s ease-out, transform .18s ease-out; pointer-events: none; }
+.aw-toast.is-on { opacity: 1; transform: none; }
+/* Moved up when its usual place would cover a file's header or the reply box. */
+.aw-toast.is-top { top: 58px; bottom: auto; left: auto; right: 18px; }
+.aw-toast.is-right { left: auto; right: 18px; }
+.aw-toast small { display: block; color: var(--w-muted); font-size: 13px; }
+.aw-toast small.is-path { font-family: var(--w-mono); }
+
+/* ---- replay: what is still to come is held back ---- */
+.appwin [data-at].is-later { visibility: hidden; }
+.appwin [data-at].is-now { animation: aw-in .32s cubic-bezier(.16, 1, .3, 1) both; }
+.diff > div.is-now { animation: aw-row .26s ease-out both; }
+@keyframes aw-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes aw-row { from { opacity: 0; } }
+@keyframes aw-turn { to { transform: rotate(360deg); } }
+.spin.is-turning { animation: aw-turn 1s linear infinite; } /* turns only while the agent works */
+.caret::after { content: ""; display: inline-block; width: 2px; height: 1.05em; margin-left: 1px; vertical-align: -0.15em; background: var(--nib); animation: aw-blink 1s steps(1) infinite; }
+@keyframes aw-blink { 50% { opacity: 0; } }
+
+/* ---- the editor and the Why card ---- */
+.ed { position: relative; min-height: 528px; border: 1px solid rgba(232, 234, 237, 0.16); border-radius: 12px; background: var(--sheet); overflow: hidden; color: var(--w-ink); font: 400 14px/1.5 var(--w-sans); box-shadow: 0 0 0 0.5px #000, 0 40px 100px -48px rgba(0, 0, 0, 0.9); text-align: left; -webkit-font-smoothing: antialiased; }
+.ed .k { color: var(--hl-kw); } .ed .f { color: var(--hl-fn); } .ed .s { color: var(--hl-str); } .ed .m { color: var(--hl-attr); }
+.ed-bar { display: flex; align-items: center; gap: 10px; white-space: nowrap; overflow: hidden; height: 44px; padding: 0 14px 0 18px; border-bottom: 1px solid var(--w-line); color: var(--w-muted); font: 400 14px var(--w-mono); }
+.ed-bar .k { font-family: var(--w-mono); }
+.ed-bar .grow { flex: 1; }
+.ed-bar .seg { margin: 0; font-family: var(--w-sans); }
+.ed-tab { display: flex; align-items: center; height: 40px; padding: 0 18px; border-bottom: 1px solid var(--w-line); font: 400 14px var(--w-sans); color: var(--w-ink); }
+.ed-tab { justify-content: space-between; padding-right: 10px; }
+.ed-tab > span { display: inline-flex; align-items: center; gap: 10px; height: 40px; border-bottom: 2px solid var(--nib); padding-right: 4px; }
+.ed-tab > span .i { width: 14px; height: 14px; color: var(--w-muted); }
+.ed-tab > .ed-tools { gap: 20px; border: 0; padding: 0 8px 0 0; color: var(--w-muted); }
+.ed-tools .i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* The app's chip by the chosen lines (desktop.css .fe-ask): Why, until asked. */
+.ed-code li.is-here { position: relative; }
+.ed-ask { position: absolute; right: 20px; top: -34px; z-index: 6; display: inline-flex; border: 1px solid var(--w-line); border-radius: 6px; background: var(--sheet); box-shadow: 0 4px 14px rgb(0 0 0 / 0.18); overflow: hidden; font-family: var(--w-sans); white-space: normal; }
+.ed-ask button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 10px; font-size: 13px; color: var(--w-ink); white-space: nowrap; }
+.ed-ask button:hover { background: var(--hover); }
+.ed-ask button:active { transform: translateY(1px); }
+.ed-ask kbd { font: 400 13px/1.4 var(--w-mono); color: var(--w-muted); border-color: var(--w-line); background: transparent; }
+.ed.is-asking .ed-ask { display: none; }
+.ed-code { list-style: none; padding: 14px 0 18px; font: 400 14px/26px var(--w-mono); color: var(--hl-text); font-variant-ligatures: none; }
+.ed-code li { display: grid; grid-template-columns: 56px minmax(0, 1fr); white-space: pre; }
+.ed-code li > span:first-child, .ed-code button > span:first-child { text-align: right; padding-right: 22px; color: var(--gutter-ink); font-variant-numeric: tabular-nums; }
+/* The caret on the line the card is about, as in the recording. */
+.ed-code .is-here .cut { position: relative; }
+.ed-code .is-here .cut::before { content: ""; position: absolute; left: 4ch; top: 4px; bottom: 4px; width: 2px; background: var(--w-ink); }
+.ed-code li > span:last-child, .ed-code button > span:last-child { overflow: hidden; max-width: 58ch; }
+.ed-code li.is-here { display: block; }
+.ed-code button { display: grid; grid-template-columns: 56px minmax(0, 1fr); width: 100%; white-space: pre; font: inherit; cursor: pointer; }
+@media (pointer: coarse) {
+  .ed-code button[data-line] { position: relative; }
+  .ed-code button[data-line]::after { content: ""; position: absolute; inset: -9px 0; }
+}
+.ed-code button:hover, .ed-code .is-here, .ed-code .is-asked { background: rgba(255, 255, 255, 0.035); }
+.ed-code li:has(> button[data-line-n]) { display: block; }
+.ed-code button[data-line-n] { padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
+.ed-code button[data-line-n]:hover { background: rgba(255, 255, 255, 0.035); }
+/* The card for the other lines: what the recording has for them, above the
+   line 5 hint while it is open. */
+.why-note { z-index: 7; }
+.why-note .wn-more { margin-top: 10px; color: var(--w-muted); }
+.why-note .wn-go { margin-left: 4px; padding: 0; border: 0; background: none; color: var(--nib); font: inherit; text-decoration: underline 1px; text-underline-offset: 3px; cursor: pointer; }
+.why-note kbd { font: 500 13px/1.5 var(--w-sans); padding: 0 4px; border: 1px solid var(--w-line); border-radius: 4px; }
+.ed-code .is-here > span:first-child { color: #b5bac1; }
+.ed-body { display: grid; grid-template-columns: minmax(0, 1fr) 212px; min-height: 484px; }
+.ed-main { position: relative; min-width: 0; }
+.ed-side { padding: 14px 16px; }
+.ed-side .ctx-tree li.is-on { margin-inline: -8px; padding-inline: 30px 8px; border-radius: 5px; background: var(--raised); }
+.why-card { position: absolute; left: 18px; right: 14px; top: 186px; padding: 16px 20px 14px; border: 1px solid var(--w-line); border-radius: 8px; background: var(--raised); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); font-size: 14.5px; transition: opacity .2s ease-out, transform .2s ease-out; }
+.why-card[hidden] { display: block; opacity: 0; transform: translateY(-4px); pointer-events: none; visibility: hidden; }
+.why-card section { padding: 2px 0 12px; border-radius: 6px; transition: background .15s; }
+.why-card section + section { padding-top: 10px; }
+.why-card .wc-h { margin: 0 0 4px; color: var(--w-muted); font-size: 14px; font-weight: 500; }
+.why-card .wc-h span { font-weight: 400; }
+.why-card p { margin: 0; color: var(--w-ink); }
+.why-card .by { color: var(--w-muted); margin-top: 4px; }
+.why-card .use { display: flex; justify-content: space-between; gap: 16px; }
+.why-card .use code { color: var(--w-ink); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.why-card .use span, .why-card .doc span { color: var(--w-muted); white-space: nowrap; }
+.why-card .doc .d-name { color: var(--w-ink); }
+.why-card .doc .d-name span { color: var(--w-muted); }
+.why-card .doc { display: flex; justify-content: space-between; gap: 16px; }
+.why-card section.is-lit { background: #22262a; box-shadow: 0 0 0 8px #22262a; }
+
+/* ---- smaller windows: the conversation first ---- */
+@media (max-width: 1180px) {
+  .appwin { --side: 232px; --ctx: 260px; }
+}
+/* The title keeps its room: the title bar's spare icons go first. */
+@media (max-width: 1100px) { .aw-acts .opt { display: none; } }
+@media (max-width: 1080px) {
+  .aw-body { grid-template-columns: minmax(0, 1fr); }
+  .aw-ctx { display: none; }
+  .aw-status .right .opt { display: none; }
+  .ed-body { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 860px) {
+  .appwin { grid-template-columns: minmax(0, 1fr); --win-h: 600px; border-radius: 10px; }
+  .aw-side { display: none; }
+  .aw-toast { left: 14px; }
+  .aw-acts .opt { display: none; }
+  .aw-status .right { display: none; }
+}
+@media (pointer: coarse) { .aw-box input { font-size: 16px; } }
+/* Too narrow for names beside the time line: each lane carries its name. */
+@media (max-width: 860px) {
+  /* Names sit over the lane: tick lines and the wait arrow pass behind them. */
+}
+@media (max-width: 540px) {
+  .appwin { --win-h: 560px; }
+  .tv { padding: 18px 16px 16px 14px; }
+  .tv-in { padding-left: 0; }
+  .aw-bar { padding: 0 10px 0 12px; gap: 10px; }
+  .aw-crumb .shop, .aw-crumb .shop + .i, .aw-crumb > .i:first-child { display: none; }
+  .aw-box { margin: 0 12px 12px; }
+  .rv { padding: 8px 12px 16px; }
+  .rv-count .hint { display: none; }
+  .rv-hunk-head .w-btn kbd { display: none; }
+  .diff > div { grid-template-columns: 30px 18px minmax(0, 1fr); }
+  .ed-bar .seg, .ed-bar .opt { display: none; }
+  .why-card { left: 10px; right: 10px; padding: 14px 16px 12px; }
+  .ed-code li, .ed-code button { grid-template-columns: 40px minmax(0, 1fr); }
+  .ed-code li > span:first-child, .ed-code button > span:first-child { padding-right: 14px; }
+}
+.is-paused .appwin *, .is-paused .appwin *::after { animation-play-state: paused !important; }
+@media (max-width: 360px) {
+  .why-card .doc, .why-card .use { flex-wrap: wrap; column-gap: 12px; row-gap: 0; }
+  .ed { min-height: 656px; }
+  .rv-head { gap: 6px; padding: 0 8px 0 6px; }
+  .rv-name { padding: 0 4px; gap: 6px; }
+  .rv-seen { gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .appwin *, .appwin *::after, .ed *, .ed *::after { animation: none !important; transition: none !important; }
+  .caret::after { display: none; }
+}
+
+kbd.is-pressed { transform: translateY(1px); border-bottom-width: 1px; background: rgba(255, 255, 255, 0.08); }
+
+/* Inside the window the buttons are drawn at the app's size; on a touch screen
+   each reaches past its drawing to a 44px target. */
+@media (pointer: coarse) {
+  .appwin button:not(.aw-task):not(.tab), .appwin label.rv-seen { position: relative; }
+  .appwin button:not(.aw-task):not(.tab)::after, .appwin label.rv-seen::after { content: ""; position: absolute; inset: -7px; }
+  /* A hunk's buttons sit over the diff rows below them, so that reach is theirs. */
+  .rv-hunk-head { position: relative; z-index: 1; }
+}
+
+/* The app's status bar above the facts: the agent and model, the task's
+   worktree and the machine. Pointing at a fact lights what it is about. */
+.own-bar { margin-top: clamp(36px, 4.5vw, 64px); height: 44px; border: 1px solid rgba(232, 234, 237, 0.16); border-radius: 10px; background: var(--sheet); font: 400 14px/1.5 var(--w-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
+.own-bar .aw-status { height: 100%; border-top: 0; }
+.own-bar + .facts { margin-top: 0; border-top: 0; }
+/* At rest the bar names its three parts: what the facts below are about is
+   lit, the rest of the recorded bar is faint. A fact pointed at, or tapped,
+   lights its own part alone. */
+.own-bar .aw-status > :not(.right), .own-bar .right > :not([data-part]) { color: var(--w-muted); }
+.own-bar .lead :is(.add, .del) { opacity: 0.85; }
+.own-bar .aw-dot { opacity: 0.5; }
+.own-bar [data-part] { color: var(--w-ink); }
+.own-bar .aw-status > *, .own-bar .right > * { transition: color .15s, opacity .15s; }
+.own:has(.fact:is(:hover, .is-lit, :focus-visible)) .own-bar [data-part] { color: var(--w-muted); }
+.own:has([data-own="agent"]:is(:hover, .is-lit, :focus-visible)) .own-bar [data-part="agent"],
+.own:has([data-own="machine"]:is(:hover, .is-lit, :focus-visible)) .own-bar [data-part="machine"],
+.own:has([data-own="files"]:is(:hover, .is-lit, :focus-visible)) .own-bar [data-part="files"] { color: var(--w-ink); text-decoration: underline 2px var(--w-ink-2); text-underline-offset: 6px; }
+@media (max-width: 860px) {
+  .own-bar .lead, .own-bar .aw-dot { display: none; }
+  .own-bar .aw-status .right { display: flex; margin-left: 0; }
+}
+@media (max-width: 540px) {
+  .own-bar .aw-status { padding: 0 12px; }
+  .own-bar .aw-status .right { gap: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .own-bar [data-part] { transition: none; } }

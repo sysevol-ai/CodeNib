@@ -16,12 +16,18 @@ every `index.html` here is listed. After deploying, confirm that
 Deploy `landing/` as the document root for `codenib.ai`. It has two pages
 that lead:
 
-- `/` (`index.html`) is the Mac app's page: what the app is, the loop from a
-  request to a merge, why a line is there, and the download. Its screens in
-  `assets/ade/` are the app's own window, captured in a browser from recorded
-  runs; the timeline's caption repeats values shown in it. Download links go
-  to the list of "CodeNib for macOS" releases, so they do not age. A link to
-  one of the Wiki's old sections on this page (`/#requests-auth`,
+- `/` (`index.html`) is the Mac app's page: what the app is, the app's
+  window to try, why a line is there, and the download. The window is drawn
+  in the page (`assets/home/window.css` and `window.js`) in the app's own
+  colours, icons (lucide) and faces (IBM Plex, subset in `assets/fonts/plex/`).
+  Its four scenes and the editor in "Ask any line" repeat what screenshots of
+  recorded Claude Code runs on a small project showed, word for word; a line
+  the screenshot cut off is cut off here too. The tour plays once the window
+  is on screen, stops when the visitor uses it, and stays still under reduced
+  motion; its controls answer as the app's do (`desktop/app/src/components/
+  app/AskCard.tsx`, `ReviewView.tsx`, `CrewView.tsx`). Download links go to
+  the list of "CodeNib for macOS" releases, so they do not age. A link to one
+  of the Wiki's old sections on this page (`/#requests-auth`,
   `/#example-source` and the others in the script in its head) is sent on to
   `/wiki/`; `test/test_landing_home.py` keeps that list equal to the Wiki
   page's sections. `assets/ade/card.png` is its 1600x840 sharing image.
