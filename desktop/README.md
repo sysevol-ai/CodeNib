@@ -277,7 +277,9 @@ The conversation then ends in a sheet that fills as the work goes on.
   much it saves over the code you started from.
 - **Your turn.** The arrow beside a line puts that line in your message, so
   that you can say what to try there. **Keep** makes a version the change; it
-  is measured once more first. **Go back** returns to the code before.
+  is measured once more first. You need not wait for the agent: **Keep** is
+  there as soon as a version was measured, and ends the agent's turn. **Go
+  back** returns to the code before.
 
 CodeNib does the measuring, not the agent. The old and the new code take turns
 on data neither has seen, and a gain counts only when it shows in nearly every
@@ -292,7 +294,9 @@ reads one picture and writes another.
 
 To find what waits for memory, CodeNib runs the kernel a second time with all of
 its data squeezed into one small piece of memory, so that it is always close
-by. The kernel does the same work; the time that goes away was waiting.
+by. The kernel does the same work; the time that goes away was waiting. The rest
+is not all computing: a kernel that follows a list of indexes also loses time on
+reads that are close by but out of order, and the sheet does not tell that apart.
 
 The numbers hold for the machine the project is on, and for the sizes named
 above the sheet.

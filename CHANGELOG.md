@@ -25,7 +25,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 - Make a kernel faster in a thread (C, C++, CUDA or Metal). CodeNib measures why
   it is slow, on which lines, and how little it could take; then each version
   the agent tries, against the code before and with its answer checked. Point at
-  a line to say what to try there, and keep the version you want. See
+  a line to say what to try there, and keep the version you want, also while the
+  agent is still at work. See
   [Make a kernel faster](desktop/README.md#make-a-kernel-faster).
 - Threads in the Mac app can be renamed: right-click one in the sidebar, or
   *Go > Rename Task…*. An empty name goes back to the words it began with.

@@ -23,13 +23,13 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar, copy_context
+from contextvars import copy_context
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..annotations.person_env import own_environ
-from .build import boxed
+from .build import STOPPED, boxed
 from .launch import Launch
 
 WORTH = 0.03
@@ -43,8 +43,6 @@ CLEAR, CLEAR_TURNS = 0.10, 8
 START_TIMEOUT = 120.0
 #: Bytes of data up to which other sizes are checked at the same time.
 SIDE_BY_SIDE = 128 << 20
-#: Asked while a kernel runs: whether nobody waits for it any more.
-STOPPED: ContextVar[Callable[[], bool]] = ContextVar("stopped", default=lambda: False)
 
 #: Told of each turn: how many were taken, of how many, and the share saved.
 OnTurn = Callable[[int, int, float], None]
@@ -177,6 +175,8 @@ def differs(launch: Launch, right: Path, other: Path) -> str:
                 )
                 with np.errstate(invalid="ignore", over="ignore"):
                     near = np.abs(got - want) <= absolute + relative * np.abs(want)
+                # Anything is as near to infinity as anything else.
+                near &= fine
                 bad = ~(near | (want == got) | (np.isnan(want) & np.isnan(got)))
             if bad.any():
                 at = int(np.argmax(bad))

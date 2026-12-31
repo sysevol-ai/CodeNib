@@ -528,7 +528,13 @@ export function ReviewView({
             choose(taskId, v);
             setPicked(v);
           }}
-          onKeep={settled && hunks?.every((h) => h.state === "open") ? keep : undefined}
+          onKeep={
+            (settled && hunks?.every((h) => h.state === "open")) ||
+            (status === "running" && !hunks?.some((h) => h.state !== "open"))
+              ? keep
+              : undefined
+          }
+          working={status === "running"}
           onLine={(file, line) => go({ kind: "files", repo, page: "", file, line, checkout: worktree?.key })}
         />
       )}

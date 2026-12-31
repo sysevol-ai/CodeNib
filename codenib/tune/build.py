@@ -13,10 +13,13 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
+from contextvars import ContextVar
 from pathlib import Path
-from typing import List, Optional, Set
+from typing import Callable, List, Optional, Set
 
 from ..annotations import confine
 from ..annotations.person_env import own_environ
@@ -24,6 +27,8 @@ from .launch import TYPES, Launch, LaunchError
 
 DEVICE = Path(__file__).parent / "device"
 TIMEOUT = 180
+#: Asked while a kernel is built or run: whether nobody waits for it any more.
+STOPPED: ContextVar[Callable[[], bool]] = ContextVar("stopped", default=lambda: False)
 _CPP = (".cc", ".cpp", ".cxx", ".hpp")
 #: Never the person's to set: they decide what is built, not how fast it is.
 _LAST = ("-gdwarf-4", "-fPIC", "-shared")
@@ -136,23 +141,36 @@ def _metal_entry(launch: Launch) -> str:
 
 def _run(argv: List[str], cwd: Path) -> str:
     try:
-        done = subprocess.run(
+        process = subprocess.Popen(
             boxed(argv, cwd),
             cwd=cwd,
             env=own_environ(),
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             errors="replace",
-            timeout=TIMEOUT,
+            # A compiler starts others: they end with it.
+            start_new_session=True,
         )
     except FileNotFoundError:
         raise BuildError(f"{argv[0]} is not installed on this machine") from None
-    except subprocess.TimeoutExpired:
-        raise BuildError(f"{argv[0]} did not end within {TIMEOUT} s") from None
-    if done.returncode:
-        words = (done.stderr or done.stdout).strip()
+    until = time.monotonic() + TIMEOUT
+    with process:
+        while True:
+            try:
+                out, said = process.communicate(timeout=0.2)
+                break
+            except subprocess.TimeoutExpired:
+                late = time.monotonic() > until
+                if late or STOPPED.get()():
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.communicate()
+                    why = f"did not end within {TIMEOUT} s" if late else "was stopped"
+                    raise BuildError(f"{argv[0]} {why}") from None
+    if process.returncode:
+        words = (said or out).strip()
         raise BuildError(words[:4000] or f"{argv[0]} failed")
-    return done.stdout
+    return out
 
 
 def boxed(argv: List[str], folder: Path) -> List[str]:
