@@ -41,9 +41,12 @@ Two of the checks above need care on Linux without a Mac:
 - WebKit runs there without `playwright install`:
   `eval "$(python3 desktop/app/tools/webkit-linux.py <dir>)"`, then
   `ENGINES=webkit desktop/app/tools/window-check.sh <out-dir>`. It is
-  WebKit's Linux port, so say that the Mac's was not run. A page that
-  crashes while the machine is busy with other browsers is not a failed
-  step: run the check again with nothing else running.
+  WebKit's Linux port, so say that the Mac's was not run. That port's
+  compositor crashes now and then, on an idle machine too, and the check
+  stops with `Page crashed` at a different step each time; `dmesg` then
+  shows `ThreadedCompositor … segfault … libWPEWebKit`. That is not a failed
+  step and not the Mac's engine: run the check again, and say how far each
+  run came.
 - `cargo test --locked` does not build without GTK (`gdk-3.0`). Say that it
   was not run.
 

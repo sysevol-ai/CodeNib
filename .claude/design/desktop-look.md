@@ -109,8 +109,10 @@ changing this list.
    percentage on the data path, a ratio or a count of megabytes on the board,
    the milliseconds of a kernel's version and what it saves, the seconds
    beside a command, a tick on a scale. The space between a figure
-   and its unit is drawn at a word's width. A sentence that has a number in it
-   stays in the page's type. The board's two display readouts, the chosen
+   and its unit is drawn at a word's width. A unit set smaller inside a
+   reading takes that share of its own size: the length is inherited as the
+   reading worked it out, and *of 8* read *of8* under a figure of 28 px. A
+   sentence that has a number in it stays in the page's type. The board's two display readouts, the chosen
    ratio and the time of each lane, keep Plex Sans Light as a pair, as #1289
    drew them.
 9. **Corners have a scale**: 6 px for a box, 4 for a key and for a row in a
@@ -118,7 +120,7 @@ changing this list.
    track is a pill. 5, 8, 10 and 12 px are gone.
 10. **One look for a part.** A word key is 24 px high with corners of 4 px,
     whichever size its part was given and wherever it stands: at the foot of a
-    dialog, in a toast, in the editor's find panel. An
+    dialog, in a toast, on the find line. An
     icon alone on a key is 24 px square, or 20 inside a row, quiet until the
     pointer is on it, whether `IconButton` or `Button` made it (they were 26
     and 24). A switch between two views is the `seg` control, also where it is
@@ -162,9 +164,33 @@ changing this list.
     42, 46 or 48; a row of two lines in a menu 44 or 48; the labels of the
     editor's find panel were 10.4 px and a toast's key 12; a choice the
     system opens and a part that folds carried the browser's own arrow and
-    triangle; the last size under a chart was cut at the drawing's edge.
-    They follow the roles now, and the window check's audit holds the ones
-    it can tell on every step.
+    triangle; the last size under a chart was cut at the drawing's edge,
+    and the first mark of its legend stood 16 px further from its name than
+    the others. They follow the roles now, and the window check's audit
+    holds the ones it can tell on every step.
+17. **Find is one line of the page.** ⌘F opens a line of 36 px under the
+    page's bar and its tabs, as wide as the page: a magnifier, the words,
+    which of how many, the one before, the one after, away. The person asked
+    for both halves of it. Of the editor's find, with a picture of a find bar
+    of one line: "搜索栏能不能做的简单一点". It was CodeMirror's panel: two
+    rows with a field to find and one to replace, five keys and three boxes
+    to tick, whatever was wanted. Of the page's find: "你这个查找别飞出去啊".
+    It was a box at the top right that lay over a file's tools and over the
+    head of the files beside the page. Both are the same line now, in the
+    page's flow, so nothing is covered and what is beside the page keeps its
+    place. The first match shows as the words are typed, and the one find is
+    on is marked in full with dark words, in a file as on a page. A word
+    still being composed, as pinyin on its way to a Chinese word, is looked
+    for when it is ended and not letter by letter, and the Enter that ends
+    it is not a step. A file of more than 256 KB is looked through once the
+    typing pauses: a pass over a megabyte takes some 40 ms.
+    Replacing stays, and comes when it is asked for (⌥⌘F, or *Replace…* in
+    the file's menu, for a file that can be written): a second line under
+    the first. Taken away with the panel: its *All* key, which selected
+    every match, and looking for a pattern, a whole word or an exact case.
+    Find looks for the words as they are typed, in any case, as on a page.
+    Do not bring the floating box or the panel's rows back; a thing wanted
+    now and then is a line that comes when asked.
 
 ## The sheet
 
@@ -233,8 +259,8 @@ C4, T3, K2 and X1 are judged by eye, and are the person's to confirm.
 | K3 Icons | 3 | 5 | Main: two strokes of 2 px and an icon of 13 px. Now: 16, 14 and 12 by role, one stroke |
 | X1 The instrument | 4 | 6 | Readings in one face on every page, one frame, and the board pressing with the app's own keys |
 | X2 Motion | 2 | 3 | Ten movements slower than 150 ms on main |
-| X3 Checks | 6 | 2 | `design-check.py` passes. The window check's result on the final build, in Chromium and in WebKit's Linux port, is in the pull request of the round; a pass adds 2 for each |
-| **Total** | **64** | **96** | |
+| X3 Checks | 6 | 6 | `design-check.py` passes, and so does every step of `window-check.sh` in Chromium and in WebKit: in WebKit's Linux port where the round was done, and on a Mac in the Desktop run of the round's pull request |
+| **Total** | **64** | **100** | |
 
 What the scores do not cover: the app was not opened on a Mac in this round,
 no real agent was run (the checks use the stub agent), and `cargo test` cannot
@@ -261,9 +287,16 @@ build in the container the round was done in.
   refuses a key that is not 24 px high, a field with a box that is not 28,
   the head of a picker that is not 36, a reading that stands alone in a face
   that is not mono, text under 13 px also in a toast and in a label, the
-  browser's own arrow or triangle, and a label of a chart that is cut at the
-  edge of its drawing. So a new dialog or menu is measured by the step that
-  opens it, without a line written for it.
+  browser's own arrow or triangle, a label of a chart that is cut at the
+  edge of its drawing, and words that a larger reading's spacing has run
+  together. So a new dialog or menu is measured by the step that opens it,
+  without a line written for it.
+- The find line has steps of its own: in a file (`1c8-find` to `1c9l-away`)
+  that it is one line under the tabs and as wide as the code, with one
+  field and three keys, that it counts and steps, and that replacing is a
+  second line that replaces one and all; on a page (`3-0-find`) that it
+  stands under the tabs and ends where the files beside the page begin.
+  Main's box and main's panel fail them.
 
 ## What follows when the look is confirmed
 

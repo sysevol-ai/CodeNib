@@ -1567,7 +1567,7 @@ input:is([type="radio"], [type="checkbox"]) {
   bottom: var(--bar);
 }
 
-.window-body[data-context="yes"] > .window-main > :not(.toolbar, .find-bar, .start, .file-edge),
+.window-body[data-context="yes"] > .window-main > :not(.toolbar, .start, .file-edge),
 .window-body[data-context="yes"] .start > .start-in {
   margin-right: var(--side-w, 300px) !important;
 }
@@ -4562,6 +4562,13 @@ input:is([type="radio"], [type="checkbox"]) {
   word-spacing: -0.25em;
 }
 
+/* The length above is worked out at the reading's size and inherited as it
+   is: a unit set smaller would lose its spaces, "of 8" read "of8". It takes
+   the same share of its own size. */
+.sw-unit {
+  word-spacing: -0.25em;
+}
+
 /* A row of large figures is a row of readings: the same face as the small
    ones under it, lighter because it is larger. */
 .dp-part-used {
@@ -4820,13 +4827,8 @@ select:not([multiple]) {
   align-items: center;
 }
 
-/* The bar a page is searched in is a bar, and a row of a floating list has
-   corners of 4px, the commands after a slash too. */
-.find-bar {
-  height: var(--bar);
-  padding-block: 0;
-}
-
+/* A row of a floating list has corners of 4px, the commands after a slash
+   too. */
 .ag-menu-item {
   border-radius: 4px;
 }

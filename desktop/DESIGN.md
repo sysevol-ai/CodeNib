@@ -103,8 +103,15 @@ rules are marked ✓. Run it before you commit.
   person types into or chooses in is 28 px, with a box's corners; one that
   draws no box, as where a picker or a find bar is searched, is the line of
   the head it stands in. A key is 24 px high whichever size its part was
-  given: at the foot of a dialog, in a toast, in the editor's find panel and
+  given: at the foot of a dialog, in a toast, on the find line and
   on a board that draws its own.
+- **Find is a line of the page.** ⌘F opens one line of 36 px under the page's
+  bar and its tabs, as wide as the page: what is looked for, which of how
+  many, the one before, the one after, and away. It stands in the page's
+  flow and lies over nothing, so what is beside the page keeps its place. In
+  a file it is the editor's first line, and the same line. What is wanted
+  now and then comes when it is asked for and is not always there: replacing
+  is a second line under the first (⌥⌘F, or the file's menu).
 - **One row of tools.** What stands in a bar, an icon or a word, is a key
   with 5 px around what is drawn in it and 4 px to the next, so what is seen
   is 14 px apart. The last one ends where the text of the column under it
@@ -140,7 +147,9 @@ rest plain.
 - **Readings**: what was measured, in large mono figures where the eye lands:
   how full each part of the chip was, how much faster a version runs, how
   long a step took. A label of a chart ends inside its drawing, which cuts
-  what passes its edge.
+  what passes its edge. A unit set smaller inside a reading sets its own
+  `word-spacing`: the reading's is inherited as a length, and takes the
+  spaces out of smaller words.
 - **The line field** (`src/lib/lineField.ts`): all the code at once, each line
   a stroke, bright when written and cooling with age. The time machine and the
   review by behaviour are drawn with it. The lines themselves are the show;

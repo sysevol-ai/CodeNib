@@ -51,6 +51,7 @@ import { repoPath, useStore } from "@/lib/store";
 import { useCodeView } from "@/lib/codeView";
 import { blameView, type LineNote } from "./blame";
 import { CodeNav, editorSurface, type Surface } from "./CodeNav";
+import { findAndReplace, findLine } from "./editorFind";
 import { Origin, type Asking } from "./Origin";
 
 /** The line a third of the way down what is in sight: the one being read. */
@@ -237,23 +238,10 @@ const look = EditorView.theme({
   ".cm-selectionMatch": { backgroundColor: "color-mix(in oklab, var(--mark) 22%, transparent)" },
   ".cm-matchingBracket": { backgroundColor: "color-mix(in oklab, var(--nib) 20%, transparent)", outline: "none" },
   ".cm-panels": { backgroundColor: "var(--sheet)", color: "var(--ink)", borderColor: "var(--line-soft)" },
-  ".cm-panels-top": { borderBottom: "1px solid var(--line-soft)" },
-  // The find panel. CodeMirror's own rules name `.cm-panel.cm-search`, so
-  // these do too, or its margins and its small labels win. A field is 28px
-  // and a key 24px with corners of 4px, as everywhere in the app.
-  ".cm-panel.cm-search": {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: "6px",
-    padding: "4px 36px 4px 10px",
-    fontSize: "13px",
-  },
-  ".cm-panel.cm-search input, .cm-panel.cm-search button, .cm-panel.cm-search label": { font: "inherit", margin: 0 },
-  ".cm-panel.cm-search br": { display: "none" },
-  ".cm-panel.cm-search .cm-textfield[name=search]": { flex: "1 1 220px" },
-  ".cm-panel.cm-search .cm-textfield[name=replace]": { flex: "1 1 180px" },
-  ".cm-panel.cm-search .cm-button": { textTransform: "capitalize" },
+  // The find line (editorFind.ts) draws its own hairline.
+  ".cm-panels-top": { borderBottom: "0" },
+  // A field is 28px and a key 24px with corners of 4px, as everywhere in the
+  // app: these are what the box that asks for a line number is made of.
   ".cm-textfield": {
     height: "28px",
     padding: "0 8px",
@@ -272,28 +260,11 @@ const look = EditorView.theme({
     color: "var(--ink)",
   },
   ".cm-button:hover": { backgroundColor: "var(--hover)" },
-  ".cm-panel.cm-search label": {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "4px",
-    fontSize: "13px",
-    color: "var(--muted-ink)",
-  },
-  ".cm-panel.cm-search [name=close]": {
-    top: "8px",
-    right: "8px",
-    width: "20px",
-    height: "20px",
-    borderRadius: "4px",
-    fontSize: "16px",
-    lineHeight: "20px",
-    color: "var(--muted-ink)",
-    background: "none",
-    border: "none",
-  },
-  ".cm-panel.cm-search [name=close]:hover": { backgroundColor: "var(--hover)", color: "var(--ink)" },
-  ".cm-searchMatch": { backgroundColor: "color-mix(in oklab, var(--mark) 30%, transparent)" },
-  ".cm-searchMatch-selected": { backgroundColor: "color-mix(in oklab, var(--mark) 62%, transparent)" },
+  // What find has found is marked as on a page: the one it is on in full,
+  // with dark words that read on it whatever colour the code gave them.
+  ".cm-searchMatch": { backgroundColor: "color-mix(in oklab, var(--mark) 34%, transparent)" },
+  ".cm-searchMatch-selected": { backgroundColor: "var(--mark)" },
+  ".cm-searchMatch-selected, .cm-searchMatch-selected *": { color: "var(--desk) !important" },
   ".cm-blame": {
     marginLeft: "5em",
     color: "color-mix(in oklab, var(--hl-str) 55%, var(--muted-ink))",
@@ -397,12 +368,14 @@ export interface EditorHandle {
   focus: () => void;
   /** Opens the search of this file. */
   find: () => void;
+  /** The same, with a line to replace what is found. */
+  replace: () => void;
   text: () => string;
 }
 
 /** A file, as it opens: an editor that fills its pane. Syntax colour, several
- *  cursors (⌘D for the next match, ⌥-drag for a column), find and replace
- *  (⌘F), brackets matched, who last changed the line you are on at its end.
+ *  cursors (⌘D for the next match, ⌥-drag for a column), find (⌘F) and
+ *  replace (⌥⌘F), brackets matched, who last changed the line you are on at its end.
  *  ⌘S saves to the checkout. What is not saved waits in a draft. */
 export function FileEditor({
   ref,
@@ -565,6 +538,9 @@ export function FileEditor({
     const atStart = v.state.doc.lineAt(sel.to).from === sel.to;
     const b = v.state.doc.lineAt(atStart ? sel.to - 1 : sel.to).number;
     onPick?.({ start: a, end: b, quote: v.state.sliceDoc(sel.from, sel.to) });
+    // What find has put the selection on is not lines the person chose: the
+    // keys would lie over the code that is being looked through.
+    if (v.dom.querySelector(".fe-find")?.contains(document.activeElement)) return setChosen(null);
     const head = v.coordsAtPos(sel.head);
     const box = host.current?.getBoundingClientRect();
     if (!head || !box) return setChosen(null);
@@ -615,6 +591,7 @@ export function FileEditor({
     toggleComments: () => act.current.setMode(!act.current.commenting),
     focus: () => view.current?.focus(),
     find: () => view.current && void openSearchPanel(view.current),
+    replace: () => view.current && void findAndReplace(view.current),
     text,
   }));
 
@@ -675,7 +652,7 @@ export function FileEditor({
           crosshairCursor(),
           highlightActiveLine(),
           highlightSelectionMatches({ wholeWords: true, minSelectionLength: 2 }),
-          search({ top: true }),
+          search({ top: true, literal: true, createPanel: findLine }),
           centring.of(centred ? typewriter : []),
           comments.of([]),
           field,
@@ -694,6 +671,7 @@ export function FileEditor({
               },
             },
             ...closeBracketsKeymap,
+            { key: "Mod-Alt-f", run: findAndReplace, scope: "editor search-panel", preventDefault: true },
             ...searchKeymap,
             ...historyKeymap,
             indentWithTab,

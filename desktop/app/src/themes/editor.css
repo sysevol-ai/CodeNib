@@ -622,10 +622,6 @@
   height: 14px;
 }
 
-.find-bar {
-  top: 50px;
-}
-
 /* @ for files and / for the agent's commands: a list above the box. */
 .ag-menu {
   position: absolute;

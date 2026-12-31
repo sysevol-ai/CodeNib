@@ -66,9 +66,9 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 14. Edit a whole file in place, ⌘S to save, over the same syntax colour.
 15. Merge a fork back into the change it came from.
 16. ⌘-click a name to go to its definition, from CodeNib's symbol graph.
-17. ⌘F find and replace in the file editor.
+17. ⌘F find in the file editor, and ⌥⌘F to replace.
 18. The file editor is CodeMirror 6: colour while typing, several cursors,
-    folding, find panel at the top; "Ask about lines" from a selection.
+    folding, find as one line at the top; "Ask about lines" from a selection.
 19. Each project's threads directly under it in the sidebar, shown at launch
     from the snapshot (dimmed until live); + New task on the project row;
     the Wiki and files folded under "Wiki and files".
@@ -137,7 +137,7 @@ native Rust app:
 58. ⌘K searches words inside the checkout's files ("In files"), as an editor's project search: git grep over tracked and untracked files, ignored and binary files left out, five lines a file at most; ~0.3 s after the last key on requests.
 59. Looks closer to Zed and Claude Code: corners from 8 px to 4 px, a typed line comment is a flat strip under the line, tools over a file are frameless until pointed at, the open sidebar item is a filled row, and a field being typed in shows a 1 px accent edge instead of an offset ring. The light theme keeps its ink frame and main buttons.
 60. The menu bar lists what Delta's lists: View has Zoom In, Zoom Out, Actual Size and Toggle Light/Dark (a chosen look is kept between launches); Edit has Find, Find Next, Find Previous and Use Selection for Find; Go has Previous and Next Task and Pin, Tag and Archive for the task in view.
-61. ⌘F finds in the open view (a page, a file, a task, the Inbox), the matches marked with the CSS highlight API and stepped with ⌘G; the code editor keeps its own find.
+61. ⌘F finds in the open view (a page, a file, a task, the Inbox), the matches marked with the CSS highlight API and stepped with ⌘G; the code editor keeps its own find. Both are one line of the page, under its bar and its tabs, and lie over nothing.
 62. The path bar over a file can be clicked, as Zed's: a folder or the file's name opens the file search on that folder; the repository opens its page.
 63. "Open the answer" in the Inbox opens the task; "Add to the page" shows only where there is a page.
 

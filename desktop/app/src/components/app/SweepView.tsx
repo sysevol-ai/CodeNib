@@ -232,8 +232,10 @@ function Chart({
         </div>
       )}
       <p className="sw-legend">
-        <span className="sw-key sw-key-line" />
-        {chosen.name}
+        <span>
+          <span className="sw-key sw-key-line" />
+          {chosen.name}
+        </span>
         {versions
           .filter((v) => v !== chosen)
           .map((v) => (
@@ -482,7 +484,9 @@ export function SweepView({ repo, sweeps, onRan }: { repo: string; sweeps: Swept
         k.chips.map((c) => {
           const key = `${k.kernel}\0${c.chip}`;
           const chosen = c.versions.find((v) => v.name === picked[key]) ?? c.versions[c.versions.length - 1];
-          const facts = Object.entries(chosen.environment);
+          const facts = [chosen.measured && `Measured ${chosen.measured}`, ...Object.entries(chosen.environment).map(([k2, v]) => `${k2} ${v}`)]
+            .filter(Boolean)
+            .join(" · ");
           const range = ranges[key] && ranges[key]![1] < chosen.points.length ? ranges[key]! : null;
           const inRange = range ? chosen.points.slice(range[0], range[1] + 1) : [];
           const others = c.versions.filter((v) => v !== chosen);
@@ -562,10 +566,11 @@ export function SweepView({ repo, sweeps, onRan }: { repo: string; sweeps: Swept
                 </table>
               )}
               <p className="sw-facts dp-quiet">
-                {[chosen.measured && `Measured ${chosen.measured}`, ...facts.map(([k2, v]) => `${k2} ${v}`)].filter(Boolean).join(" · ")}
+                {facts}
                 {chosen.source && (
                   <>
-                    {" · "}
+                    {/* A file that says neither when nor on what it was measured begins with its name, not with a dot. */}
+                    {facts && " · "}
                     <span className="mono">{chosen.source}</span>
                   </>
                 )}

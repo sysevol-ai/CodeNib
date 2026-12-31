@@ -124,6 +124,13 @@ async function audit(page, label) {
       if (parseFloat(type.fontSize) < 32 && !/mono/i.test(type.fontFamily.split(",")[0]))
         issues.push(`a reading not in mono: ${el.textContent.trim()} in ${(el.parentElement.getAttribute("class") || el.parentElement.tagName).split(" ")[0]}`);
     }
+    // A reading narrows its spaces by a length worked out at its own size. A
+    // unit set smaller inside it inherits that length, and its words run together.
+    for (const el of document.querySelectorAll("body *")) {
+      if (![...el.childNodes].some((n) => n.nodeType === 3 && /\S\s+\S/.test(n.nodeValue)) || !shown(el)) continue;
+      const type = getComputedStyle(el);
+      if (parseFloat(type.wordSpacing) < -0.4 * parseFloat(type.fontSize)) issues.push(`words run together at ${type.fontSize}: ${says(el)}`);
+    }
     // A drawing cuts what passes its edge: a label of a chart ends inside it.
     for (const el of document.querySelectorAll("svg text")) {
       const art = el.ownerSVGElement;

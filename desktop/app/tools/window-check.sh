@@ -491,16 +491,83 @@ print(json.dumps([
     {"name": "1c1-column", "press": "Meta+Shift+B", "wait": ".cm-who-row > span", "settle": 300,
      "expect": "!document.querySelector('.cm-blame') && document.querySelector('.cm-who').getBoundingClientRect().left <= document.querySelector('.cm-lineNumbers').getBoundingClientRect().left"},
     {"name": "1c2-menu", "click": "[aria-label='More for this file']", "wait": "[role=menuitem] >> text=Hide blame column", "settle": 200,
-     "expect": "document.querySelectorAll('[role=menuitem]').length === 5 && !!document.querySelector('.file-tabs .file-tools') && !document.querySelector('.toolbar [aria-label=\"Who wrote each line\"]')"},
+     "expect": "document.querySelectorAll('[role=menuitem]').length === 6 && !!document.querySelector('.file-tabs .file-tools') && !document.querySelector('.toolbar [aria-label=\"Who wrote each line\"]')"},
     {"name": "1c3-off", "click": "[role=menuitem] >> text=Hide blame column", "settle": 300, "expect": "!document.querySelector('.cm-who')"},
     {"name": "1c4-plain", "press": "Meta+;", "settle": 200, "expect": "!document.querySelector('.cm-lineNumbers')"},
     {"name": "1c5-numbers", "press": "Meta+;", "settle": 200, "expect": "!!document.querySelector('.cm-lineNumbers')"},
     {"name": "1c6-wrap", "press": "Alt+z", "settle": 200, "expect": "!!document.querySelector('.cm-lineWrapping')"},
     {"name": "1c7-long", "press": "Alt+z", "settle": 200, "expect": "!document.querySelector('.cm-lineWrapping')"},
-    # The same from the file's own tools: find, and who wrote each line.
-    {"name": "1c8-find", "click": "[aria-label='Find in this file']", "wait": ".cm-search", "settle": 200,
-     "expect": "document.activeElement.closest('.cm-search') !== null"},
-    {"name": "1c9-found", "press": "Escape", "settle": 200, "expect": "!document.querySelector('.cm-search')"},
+    # The same from the file's own tools: find, and who wrote each line. Find
+    # is one line under the tabs, as wide as the code: one field, which of how
+    # many, the one before, the one after, and away. CodeMirror's panel had a
+    # field to replace with and eight more parts, on two rows.
+    {"name": "1c8-find", "click": "[aria-label='Find in this file']", "wait": ".fe-find input", "settle": 200,
+     "expect": "((f, at, tabs, code) => document.activeElement === f.querySelector('input') && at.height === 36"
+               " && Math.abs(at.top - tabs.bottom) < 1 && at.left === code.left && at.right === code.right"
+               " && f.querySelectorAll('input').length === 1 && f.querySelectorAll('button').length === 3"
+               " && f.parentElement.children.length === 1 && !/replace/i.test(f.outerHTML)"
+               ")(document.querySelector('.fe-find'), document.querySelector('.fe-find').getBoundingClientRect(),"
+               " document.querySelector('.file-tabs').getBoundingClientRect(), document.querySelector('.file-editor').getBoundingClientRect())"},
+    # The first one shows as the words are typed, and the keys beside a
+    # selection stay away from what find has selected.
+    {"name": "1c8a-typed", "type": "discount", "settle": 200,
+     "expect": "/^[123] of 3$/.test(document.querySelector('.fe-find .find-count').textContent)"
+               " && document.querySelectorAll('.cm-searchMatch').length === 3 && !document.querySelector('.fe-ask')"},
+    {"name": "1c8b-next", "run": "window.__found = Number(document.querySelector('.fe-find .find-count').textContent.split(' ')[0])",
+     "press": "Enter", "settle": 100,
+     "expect": "document.querySelector('.fe-find .find-count').textContent === `${(window.__found % 3) + 1} of 3`"},
+    {"name": "1c8c-none", "type": "zz", "settle": 100,
+     "expect": "document.querySelector('.fe-find .find-count').textContent === 'No results'"
+               " && document.querySelector(\".fe-find [aria-label='Next match']\").disabled"},
+    # A word still being composed, as pinyin on its way to a Chinese word, is
+    # not looked for letter by letter, and the Enter that ends it is not a
+    # step: WebKit sends that Enter after the composing, with key code 229.
+    {"name": "1c8d-composing",
+     "run": "((f, as) => { f.dispatchEvent(new CompositionEvent('compositionstart')); f.value = 'disc';"
+            " f.dispatchEvent(as(new InputEvent('input', { bubbles: true }), 'isComposing', true));"
+            " })(document.querySelector('.fe-find input'), (e, k, v) => Object.defineProperty(e, k, { get: () => v }))",
+     "settle": 100,
+     "expect": "document.querySelector('.fe-find .find-count').textContent === 'No results'"},
+    {"name": "1c8e-composed",
+     "run": "((f, as) => { f.value = 'discount';"
+            " f.dispatchEvent(as(new InputEvent('input', { bubbles: true }), 'isComposing', true));"
+            " f.dispatchEvent(new CompositionEvent('compositionend', { data: 'discount' }));"
+            " window.__found = document.querySelector('.fe-find .find-count').textContent;"
+            " f.dispatchEvent(as(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }), 'keyCode', 229));"
+            " })(document.querySelector('.fe-find input'), (e, k, v) => Object.defineProperty(e, k, { get: () => v }))",
+     "settle": 100,
+     "expect": "/^[123] of 3$/.test(window.__found) && document.querySelector('.fe-find .find-count').textContent === window.__found"},
+    {"name": "1c9-found", "press": "Escape", "settle": 200,
+     "expect": "!document.querySelector('.fe-find') && !!document.activeElement.closest('.cm-content')"},
+    # Replacing is asked for, from the file's menu or with ⌥⌘F: a second line
+    # under the first, with the caret in the first. Tab goes between the two.
+    {"name": "1c9a-menu", "click": "[aria-label='More for this file']", "wait": "[role=menuitem] >> text=Replace", "settle": 200},
+    {"name": "1c9b-replace", "click": "[role=menuitem] >> text=Replace", "wait": ".fe-replace input", "settle": 300,
+     "expect": "((a, b) => document.activeElement === document.querySelector('.fe-find input') && b.height === 36"
+               " && Math.abs(b.top - a.bottom) < 1 && b.left === a.left && b.right === a.right"
+               " && document.querySelectorAll('.fe-finds input').length === 2 && document.querySelectorAll('.fe-replace button').length === 2"
+               ")(document.querySelector('.fe-find').getBoundingClientRect(), document.querySelector('.fe-replace').getBoundingClientRect())"},
+    {"name": "1c9c-words", "type": "pear", "settle": 100,
+     "expect": "document.querySelector('.fe-find .find-count').textContent === '1 of 1'"},
+    {"name": "1c9d-tab", "press": "Tab", "settle": 100,
+     "expect": "document.activeElement === document.querySelector('.fe-replace input')"},
+    {"name": "1c9e-with", "type": "plum", "settle": 100,
+     "expect": "[...document.querySelectorAll('.fe-replace button')].every((k) => !k.disabled)"},
+    # Enter replaces the one find is on; ⌘↩ all of them, here put back as they were.
+    {"name": "1c9f-one", "press": "Enter", "settle": 200,
+     "expect": f"{code}.includes('\"plum\"') && !{code}.includes('\"pear\"')"
+               " && document.querySelector('.fe-find .find-count').textContent === 'No results'"},
+    {"name": "1c9g-back", "run": "((f) => (f.focus(), f.select()))(document.querySelector('.fe-find input'))", "type": "plum", "settle": 100},
+    {"name": "1c9h-with", "run": "((f) => (f.focus(), f.select()))(document.querySelector('.fe-replace input'))", "type": "pear", "settle": 100},
+    {"name": "1c9i-all", "press": "Meta+Enter", "settle": 200,
+     "expect": f"{code}.includes('\"pear\"') && !{code}.includes('\"plum\"')"},
+    # Both lines go together, and find comes back as one. The draft the two
+    # changes left is taken away again, as after the words typed above.
+    {"name": "1c9j-closed", "press": "Escape", "settle": 900, "expect": "!document.querySelector('.fe-finds')"},
+    {"name": "1c9k-alone", "run": "Object.keys(localStorage).filter((k) => k.startsWith('codenib.draft')).forEach((k) => localStorage.removeItem(k))",
+     "click": "[aria-label='Find in this file']", "wait": ".fe-find input", "settle": 200,
+     "expect": "document.querySelectorAll('.fe-finds .find-bar').length === 1"},
+    {"name": "1c9l-away", "press": "Escape", "settle": 200, "expect": "!document.querySelector('.fe-finds')"},
     {"name": "1c10-who", "click": "[aria-label='Who wrote each line']", "wait": ".cm-who-row > span", "settle": 200,
      "expect": "document.querySelector(\"[aria-label='Who wrote each line']\").getAttribute('aria-pressed') === 'true'"},
     {"name": "1c11-off", "click": "[aria-label='Who wrote each line']", "settle": 200, "expect": "!document.querySelector('.cm-who')"},
@@ -554,7 +621,13 @@ print(json.dumps([
     # A document has the tools a code file has; those about lines show them.
     {"name": "3-0-tools", "wait": ".file-tabs [aria-label='Who wrote each line']", "settle": 100,
      "expect": "['Edit the source', 'Find in this file', 'Comment on lines', 'More for this file'].every((x) => document.querySelector(`.file-tabs [aria-label='${x}']`)) && !document.querySelector('.toolbar [aria-label=\\'Find in this file\\']') && " + bar},
-    {"name": "3-0-find", "click": "[aria-label='Find in this file']", "wait": ".find-bar input", "settle": 100},
+    # Find is a line of the page under its tabs, and lies over nothing: it was
+    # a box over the file's tools and the head of the files beside the page.
+    {"name": "3-0-find", "click": "[aria-label='Find in this file']", "wait": ".find-bar input", "settle": 100,
+     "expect": "((f, tabs, pane) => document.activeElement === document.querySelector('.find-bar input') && f.height === 36"
+               " && Math.abs(f.top - tabs.bottom) < 1 && f.left === tabs.left && f.right === tabs.right && pane.left >= f.right"
+               ")(document.querySelector('.find-bar').getBoundingClientRect(), document.querySelector('.file-tabs').getBoundingClientRect(),"
+               " document.querySelector('.context-pane').getBoundingClientRect())"},
     {"name": "3-0-found", "press": "Escape", "settle": 100, "expect": "!document.querySelector('.find-bar')"},
     {"name": "3-0-who", "click": "[aria-label='Who wrote each line']", "wait": ".cm-who-row > span", "timeout": 20000, "settle": 200},
     {"name": "3-0-off", "click": "[aria-label='Who wrote each line']", "settle": 200, "expect": "!document.querySelector('.cm-who')"},
@@ -1866,7 +1939,12 @@ print(json.dumps([
                " && /^one read0\\.099 nsbaselineno fasterno faster5%$/.test(document.querySelector('.sw-version.is-on').textContent)"
                " && document.querySelectorAll('.sw-other, .sw-copy').length === 2"
                # The few numbers it comes down to stand above the sentences.
-               " && [...document.querySelectorAll('.sw-readings dd')].map((d) => d.textContent).join(' ') === '0.099ns 2.2× 1.0×'"},
+               " && [...document.querySelectorAll('.sw-readings dd')].map((d) => d.textContent).join(' ') === '0.099ns 2.2× 1.0×'"
+               # Each mark of the legend stands beside its name: the first stood a gap further off.
+               " && [...document.querySelectorAll('.sw-legend .sw-key')].every((k) => { const r = document.createRange();"
+               " r.selectNode(k.nextSibling); return r.getBoundingClientRect().left - k.getBoundingClientRect().right < 8; })"
+               # A file that names no date and no machine begins the line under the table with its name.
+               " && /^measurements\\//.test(document.querySelector('.sw-facts').textContent.trim())"},
     {"name": "18d3-point", "hover": ".sw-chart svg", "wait": ".sw-tip", "settle": 300,
      "expect": "/plain copy: 0\\.\\d+ ns/.test(document.querySelector('.sw-tip').textContent)"},
     {"name": "18d4-other", "click": ".sw-version >> nth=0", "wait": ".sw-version.is-on >> text=baseline", "settle": 300,

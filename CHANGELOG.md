@@ -222,7 +222,15 @@ All notable user-facing changes are recorded here. CodeNib follows
   whose code has changed since they were written; the colours of the code
   map no longer stand for anything else.
 - The send button of a new thread stands at the end of the line you write on.
-- Dialogs, menus, pickers and the editor's find panel in the Mac app follow
+- *Find* (⌘F) in the Mac app is one line under the page's bar and its tabs, in
+  a file and on a page alike: what you look for, which match of how many you
+  are on, previous, next and close. Matches show as you type. It no longer
+  floats over the file's tools and the files beside the page, and the editor's
+  two rows of fields, buttons and tick boxes are gone. To replace, press ⌥⌘F
+  or choose *Replace…* in the file's menu: a second line comes under the
+  first. Find looks for the words as you type them, in any case; looking for a
+  pattern, a whole word or an exact case is no longer offered.
+- Dialogs, menus and pickers in the Mac app follow
   the sizes of the pages: one height for a button, one for a field, and no text
   smaller than the rest. In a menu the row you are on is the lit one, and what
   is chosen carries a check. Comments in code are easier to read on added and
