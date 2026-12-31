@@ -16,8 +16,11 @@ the browsers already there are left as they are.
 
 It prints the variables the run needs. This is WebKit's Linux port: the engine
 of the app's window, without the Mac's fonts, scrollbars and form controls.
-Only the headless build is made whole. Written for Ubuntu 24.04;
-``PLAYWRIGHT_FROM`` is read as ``window-check.sh`` reads it.
+Only the headless build is made whole. Written for Ubuntu 24.04.
+
+The build is the one for the Playwright that ``window-check.sh`` opens the
+window with: the one ``PLAYWRIGHT_FROM`` names, or else the one ``web/``
+installs, wherever this is run from.
 """
 
 from __future__ import annotations
@@ -53,6 +56,8 @@ PACKAGES = {
 # WebKit opens these by name when it starts, so `ldd` does not show them.
 OPENED_BY_NAME = ["libegl1", "libgles2"]
 PORTS = ("minibrowser-wpe", "minibrowser-gtk")
+# Where `check.mjs` takes Playwright from when PLAYWRIGHT_FROM names none.
+WEB = Path(__file__).resolve().parents[3] / "web/package.json"
 
 
 def say(words: str) -> None:
@@ -71,17 +76,24 @@ def expected() -> tuple[str, str]:
     """The Playwright the checks use, and the WebKit build it asks for."""
     script = (
         "const { createRequire } = require('node:module');"
-        "const from = createRequire(process.env.PLAYWRIGHT_FROM"
-        " || process.cwd() + '/package.json');"
+        "const from = createRequire(process.argv[1]);"
         "const own = createRequire(from.resolve('playwright/package.json'));"
         "const core = own.resolve('playwright-core/package.json');"
         "const list = require(core.replace(/package\\.json$/, 'browsers.json'));"
         "console.log(require(core).version,"
         " list.browsers.find((b) => b.name === 'webkit').revision);"
     )
+    package = os.environ.get("PLAYWRIGHT_FROM") or str(WEB)
     out = subprocess.run(
-        ["node", "-e", script], check=True, capture_output=True, text=True
+        ["node", "-e", script, package], capture_output=True, text=True
     )
+    if out.returncode:
+        sys.stderr.write(out.stderr)
+        raise SystemExit(
+            f"webkit-linux: could not read the Playwright of {package}."
+            " Run `npm ci` beside it, or name another package.json"
+            " with PLAYWRIGHT_FROM."
+        )
     version, revision = out.stdout.split()
     return version, revision
 
