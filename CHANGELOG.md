@@ -253,6 +253,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- *Ask CodeNib* in the Mac app can start and follow threads with Claude Code and
+  Codex: the app came without what its tools run on, so they never connected.
 - Two files the service read at the same moment could leave one of them without
   its functions, so that a change in it did not say what it reaches.
 - The Mac app opens a project whose symbol graph cannot be built, such as C++,
