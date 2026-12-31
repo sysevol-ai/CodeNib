@@ -61,7 +61,8 @@ rules are marked ✓. Run it before you commit.
 - **Plain words.** Say what happened and what can be done. Say *project*, not
   *repository*. Put setup, logs and indexing out of sight.
 - **Tell no more than is known.** What a model said, what was matched only by
-  name and what was not checked each say so.
+  name and what was not checked each say so. *Even* is a finding and
+  *unclear* is none: a chart never draws the two alike.
 - **Every frame counts.** Draw only what is near the window, and leave alone
   what did not change.
 
@@ -74,6 +75,11 @@ rest plain.
   a stroke, bright when written and cooling with age. The time machine and the
   review by behaviour are drawn with it. The lines themselves are the show;
   there is nothing behind or around them.
+- **The way down** (`src/components/app/Descent.tsx`): every version an agent
+  tried of a kernel and every turn CodeNib timed, over the least the chip could
+  take. It fills while the agent works, so nothing in it moves but what was just
+  measured. Its places are there from the start, so that the first versions do
+  not jump as others come.
 - **The words beside the code**: the time machine lays your sessions with every
   agent on the same line as the commits they led to.
 - **Why**: from any line to the words that asked for it.

@@ -107,4 +107,28 @@ if not graph.get("available") or "put" not in names:
   if [[ "$attempt" == 60 ]]; then cat "$WORK/graph.err" >&2; exit 1; fi
   sleep 1
 done
-echo "bundled CodeNib served the Wiki, built the symbol graph and saved a note"
+# Ask CodeNib's agent works through these tools; without them it can start nothing.
+env -i HOME="$WORK/home" PATH="/usr/bin:/bin" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 \
+  "$PY" -P - <<'PYTHON'
+import asyncio
+import sys
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+
+async def names():
+    server = StdioServerParameters(
+        command=sys.executable, args=["-P", "-m", "codenib", "app", "mcp"]
+    )
+    async with stdio_client(server) as streams, ClientSession(*streams) as session:
+        await session.initialize()
+        return {tool.name for tool in (await session.list_tools()).tools}
+
+
+found = asyncio.run(asyncio.wait_for(names(), 60))
+missing = {"list_projects", "open_project", "start_thread"} - found
+if missing:
+    sys.exit(f"codenib app mcp lacks {sorted(missing)}: it has {sorted(found)}")
+PYTHON
+echo "bundled CodeNib served the Wiki, built the symbol graph, saved a note and its tools"

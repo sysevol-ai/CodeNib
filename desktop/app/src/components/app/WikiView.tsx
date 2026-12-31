@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
-import { AGENT_IDS, hostOf, isAgent, message, type WriterId } from "@/lib/backend";
+import { hostOf, isAgent, message, type WriterId } from "@/lib/backend";
 import { askAgent, showOnScreen } from "@/lib/agent";
 import { agentProblem } from "@/lib/agentProblem";
 import { useAgentsAt } from "@/lib/machines";
@@ -25,6 +25,7 @@ import { DesignPlanCallout, DocHealthCallout, PromoteButton, RelatedDocs } from 
 import { StatusMark } from "./StatusMark";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { ModelPick } from "./ModelPick";
+import { AgentPick } from "./WhereBar";
 import { StepList, useTaskEvents } from "./TaskPane";
 
 export type Kind = "ask" | "change" | "note" | "revise";
@@ -118,9 +119,8 @@ export function Composer({
   onClose: () => void;
   initial?: string;
 }) {
-  const { taskAgent, setTaskAgent, view } = useStore();
+  const { taskAgent, view } = useStore();
   const repo = "repo" in view ? view.repo : "";
-  const agents = useAgentsAt(repo);
   // Starts on the last agent used; a pick here becomes the next default.
   const [agent, setAgent] = useState<WriterId>(taskAgent);
   const [text, setText] = useState(initial);
@@ -160,29 +160,7 @@ export function Composer({
       <div className="composer-row">
         <span className="composer-hint">
           {kind === "note" ? "Saved in the project's .codenib/notes/." : `Runs on ${hostOf(repo) ?? "this Mac"} with`}{" "}
-          {kind !== "note" && (
-            <span className="agent-pick" role="radiogroup" aria-label="Send to">
-              {AGENT_IDS.map((id) => {
-                const problem = agentProblem(agents, id);
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={agent === id}
-                    className={cn("agent-pick-option", agent === id && "is-on", problem && "is-off")}
-                    title={problem ?? `Send to ${agentName(id)}`}
-                    onClick={() => {
-                      setAgent(id);
-                      setTaskAgent(id);
-                    }}
-                  >
-                    {agentName(id)}
-                  </button>
-                );
-              })}
-            </span>
-          )}
+          {kind !== "note" && <AgentPick repo={repo} agent={agent} onPick={setAgent} />}
           {kind !== "note" && <ModelPick repo={repo} agent={agent} change={kind !== "revise"} />}
           <Kbd>⌘</Kbd>
           <Kbd>Enter</Kbd>

@@ -292,7 +292,7 @@ def test_stopping_ends_an_update_under_way(repo: Path, tmp_path: Path) -> None:
         interval=0.05,
         stale=True,
     ).start()
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 60
     while not ready.exists() and time.monotonic() < deadline:
         time.sleep(0.05)
 

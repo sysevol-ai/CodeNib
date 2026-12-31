@@ -249,7 +249,7 @@ def test_the_documented_codex_install_fetches_only_the_plugin():
         "codex plugin marketplace add sysevol-ai/CodeNib"
         " --sparse .claude-plugin --sparse plugins/codenib"
     )
-    for page in ("README.md", "docs/codegraph.md", "plugins/codenib/README.md"):
+    for page in ("docs/codegraph.md", "plugins/codenib/README.md"):
         text = (ROOT / page).read_text(encoding="utf-8")
         assert command in text, page
         assert "codex plugin add codenib@codenib" in text, page

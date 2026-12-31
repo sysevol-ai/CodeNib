@@ -19,6 +19,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
 from importlib.util import find_spec
+from itertools import count
+from pathlib import Path
 from threading import Lock, RLock, local
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Optional, Tuple
 from weakref import ReferenceType, ref
@@ -26,13 +28,14 @@ from weakref import ReferenceType, ref
 from .._atomic_directory import _annotate_secondary_error
 from .._owned_file_publication import _CancellationSafeRLock
 from ..compiler.artifact_fingerprints import require_bm25_manifest_artifact
+from ..compiler.cache_lock import compiler_cache_lock
 from ..compiler.manifest import IndexEntry, RepoManifest
 from ..index.embedding._lifecycle import close_vector_after_failure
 from ..log_utils import get_logger
 from ..provider_routes import normalize_endpoint, resolve_embedding_artifact_route
 from ..repository_source_selection import RepositorySourceSelection
 from ..repository_summary import read_bound_repository_summary, read_repository_summary
-from ..source_fingerprint import is_secure_source_fingerprint_v2
+from ..source_fingerprint import RepositoryChangedError, is_secure_source_fingerprint_v2
 from ..types import is_symbol_node, node_is_reference_only
 from .card_summary import card_summary as resolve_card_summary
 from .card_summary import is_purpose_sentence
@@ -428,6 +431,57 @@ def _ask_llm_type():
     from ..llm.litellm_chat import LiteLLMChat
 
     return LiteLLMChat
+
+
+class IndexReplacedError(RepositoryChangedError):
+    """A later index is taking, or took, the place of the one a bundle holds.
+
+    ``repo_id`` names the repository to read again, for a request whose path
+    does not.
+    """
+
+    def __init__(self, repo_id: str) -> None:
+        super().__init__(f"the index of {repo_id!r} was replaced")
+        self.repo_id = repo_id
+
+
+class _IndexUpdateRunning(Exception):
+    """The compiler's lock on an index is taken."""
+
+
+def _index_was_replaced(manifest_path: str) -> bool:
+    """Whether BM25 files that fail a bundle's manifest are a later index's.
+
+    An update rewrites the BM25 files in place first and saves the manifest
+    last, once the symbol graph is built, and holds the compiler's cache lock
+    from before the one until after the other. So either the lock is taken and
+    a new manifest is on its way, or no writer is at work and the manifest on
+    disk can be checked against the files. If those two disagree as well, no
+    later index explains the files: an update died half way, or they are
+    damaged, and the caller must keep failing.
+
+    Lock order: a bundle's view lock, then the cache lock, as authorizing the
+    vector view takes them. An update is never waited for.
+    """
+
+    # Called before each attempt and once more when the lock is taken. Counting
+    # the calls allows a second attempt without a deadline, which a loaded
+    # machine could miss with the lock free.
+    calls = count(1)
+
+    def give_up() -> None:
+        if next(calls) > 2:
+            raise _IndexUpdateRunning
+
+    try:
+        with compiler_cache_lock(Path(manifest_path).parent, check_cancelled=give_up):
+            on_disk = RepoManifest.load(manifest_path)
+            return require_bm25_manifest_artifact(on_disk.indexes.get("bm25"))
+    except _IndexUpdateRunning:
+        return True
+    except Exception as exc:  # noqa: BLE001 - the caller raises the mismatch
+        logger.debug("No later index at %s: %s", manifest_path, exc)
+        return False
 
 
 def _manifest_requires_authenticated_source(manifest: Any) -> bool:
@@ -2662,7 +2716,14 @@ class RepoRegistry:
             and bm25_entry is not None
             and manifest.index_is_current("bm25")
         ):
-            require_bm25_manifest_artifact(bm25_entry)
+            try:
+                require_bm25_manifest_artifact(bm25_entry)
+            except ValueError as mismatch:
+                entry = getattr(bundle, "entry", None)
+                manifest_path = getattr(entry, "manifest_path", "")
+                if manifest_path and _index_was_replaced(manifest_path):
+                    raise IndexReplacedError(entry.instance_id) from mismatch
+                raise
             bm25_index = BM25CodeIndexer()
             bm25_index.load_index(bm25_entry.path)
             if source_reader is not None:

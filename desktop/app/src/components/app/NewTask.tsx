@@ -1,4 +1,4 @@
-import { ArrowUp, Bot, Laptop, LoaderCircle, Server } from "lucide-react";
+import { ArrowUp, Laptop, LoaderCircle, Server } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { agentName, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { taskMode } from "@/lib/taskModel";
+import { AgentLogo } from "./AgentLogo";
 import { useComposerMenu } from "./ComposerMenu";
 import { SettingPicks, useNextSettings } from "./ModelPick";
 import { bring, machinesFor, projectsOnce, siblings, useAgentsAt, worksThere, type Machine } from "@/lib/machines";
@@ -406,7 +407,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
                     box.current?.focus();
                   }}
                 >
-                  <Bot />
+                  <AgentLogo id={id} />
                   {agentName(id)}
                 </button>
               ))}

@@ -22,14 +22,25 @@ All notable user-facing changes are recorded here. CodeNib follows
   to send to someone who was not there: where it stands, why, what fails, the
   change with each review comment under its line, and what was said. The file
   needs no account, runs no script and loads nothing.
+- *Pull request* on a change in the Mac app first shows the title and the
+  description, to read and correct. The branch is pushed once you confirm. For a
+  change that has its pull request already, it says which one the push updates.
 - Make a kernel faster in a thread (C, C++, CUDA or Metal). CodeNib measures why
   it is slow, on which lines, and how little it could take; what it still takes
   with a part of it left out, as an experiment of the agent's; then each version
   the agent tries, against the code before and with its answer checked. Point at
   a line to say what to try there, and keep the version you want, also while the
   agent is still at work. A faster version is timed at other sizes too, and says
-  where it is slower. See
+  where it is slower. A chart fills while the agent works: every turn that is
+  timed, the best time so far, the least the kernel could take, and how much of
+  the time waits for memory. See
   [Make a kernel faster](desktop/README.md#make-a-kernel-faster).
+- The System ADE tells *even* from *unclear*, which were one word before: the
+  first was measured to be the same, the second needs another run. Each
+  version on its left has a small bar for every size, a size pointed at in one
+  chart is marked in all of them, and the changed code has its colours. CUDA,
+  Metal and OpenCL words such as `__shared__` and `threadgroup` are coloured
+  everywhere in the app.
 - Threads in the Mac app can be renamed: right-click one in the sidebar, or
   *Go > Rename Task…*. An empty name goes back to the words it began with.
 - Claude Code can run a workflow in a thread of the Mac app: a script of its own
@@ -190,6 +201,16 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 - In the Mac app the line at the top of a long thread no longer counts and lists
   your messages while the side pane shows them under *In this thread*.
+- Claude Code, Codex and Antigravity show their logos wherever the Mac app names
+  the agent to choose: under a new thread, at a thread's foot, when forking, in
+  a reply on a Wiki page, and in Accounts.
+- At a thread's foot, what you can click has a light ground: the mode, the model,
+  the effort, where it runs, and the agent once it can be changed.
+- The agent writes the commit message of what it changed, and the
+  title and description of the change's pull request, after the project's own
+  commits and pull request template. They were the words of your request
+  before. A name you gave the thread is still the title. When the agent writes
+  nothing, the commit names the files that changed.
 - The Mac app says what an agent is doing while you wait: waiting for the
   model, thinking, reading a file, running a command, starting a subagent or
   writing, with the time and tokens spent, as Claude Code does in a terminal.
@@ -267,6 +288,14 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- The Wiki no longer answers "Internal Server Error" while CodeNib updates the
+  index of a project whose files changed right after it was opened. It asks the
+  window to try again until the new index is there. An index whose files do not
+  match its manifest, with no update running, still fails.
+- *Ask CodeNib* in the Mac app can start and follow threads with Claude Code and
+  Codex: the app came without what its tools run on, so they never connected.
+- A Swift or Lua file no longer costs a repository its symbol graph (Map and
+  Impact). The graph has neither language, and failed for the others too.
 - Agents that Codex starts in a thread are no longer stopped when Codex answers
   before they are done. The thread waits for them, and Codex then takes up what
   they did. Tokens they used are counted too.

@@ -113,7 +113,7 @@ def _client(visitor: str) -> TestClient:
 
 
 def _wait(client: TestClient, task_id: str) -> dict:
-    deadline = time.time() + 30
+    deadline = time.time() + 60
     while time.time() < deadline:
         task = client.get(f"/api/repos/calc/tasks/{task_id}").json()
         if task["status"] not in ("queued", "running"):

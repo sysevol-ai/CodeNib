@@ -41,7 +41,7 @@ function Fixture(){
  if(running){
   const e=experiments[0];
   const modes=Object.fromEntries(Object.entries(e.modes).map(([k,m])=>[k,{...m,samples:Object.fromEntries(Object.entries(m.samples).map(([id,x])=>[id,x.slice(0,count)]))}]));
-  items=[{...e,modes,complete:false}];
+  items=[{...e,modes,complete:false},...experiments.slice(1)];
  }
  if(state==="failed") experiments[0].variants[experiments[0].candidate].label="very_long_variant_name_for_wrapping_shared_memory_banks.cu";
  return <div className="dp">
@@ -257,10 +257,44 @@ try {
         return report.at(-1);
       };
       const first = await capture(name, true);
+      if (state === "normal") {
+        // Another version or timing changes the answer's length; the evidence under it must not move.
+        const steady = await page.evaluate(async () => {
+          const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const below = () => Math.round(document.querySelector(".ade-summary").getBoundingClientRect().bottom);
+          const heights = {},
+            tops = new Set(),
+            answers = new Set();
+          const pick = async (el) => {
+            el.click();
+            await frame();
+            tops.add(below());
+            if (!heights[below()]) heights[below()] = document.querySelector(".ade-summary").innerText.slice(0, 300);
+            answers.add(document.querySelector(".ade-summary h1").textContent);
+          };
+          const versions = () => document.querySelectorAll(".ade-rail button");
+          for (let i = 0; i < versions().length; i++) {
+            await pick(versions()[i]);
+            for (const group of ["Against", "Timing", "Kernel"])
+              for (let j = 0; j < document.querySelectorAll('[aria-label="' + group + '"] button').length; j++)
+                await pick(document.querySelectorAll('[aria-label="' + group + '"] button')[j]);
+          }
+          await pick(versions()[0]);
+          return { tops: [...tops], heights, answers: [...answers] };
+        });
+        if (steady.tops.length !== 1) errors.push("Summary height moves between answers " + JSON.stringify(steady.heights));
+        for (const a of steady.answers) if (/\b1 sizes\b/.test(a)) errors.push("Plural for one size: " + a);
+        first.answers = steady.answers;
+        await page.reload();
+        await page.waitForSelector(".ade-summary");
+      }
 
       if (state === "measuring") {
         const n = await page.locator(".ade-bars button").count();
         await page.waitForFunction((n) => document.querySelectorAll(".ade-bars button").length > n, n);
+        // The version's own strip takes in each size as the chart does.
+        const [bars, strip] = await page.evaluate(() => [".ade-bars button", '.ade-rail [aria-pressed="true"] .ade-strip rect'].map((sel) => document.querySelectorAll(sel).length));
+        if (bars !== strip) errors.push("Strip behind the chart: " + strip + " of " + bars);
       }
       if (state === "normal") {
         const tabs = page.locator('.ade-rail button[data-recorded="true"]'),
@@ -274,7 +308,7 @@ try {
         await expect(".ade-lanes", "200 blocks idle");
         await expect(".ade-summary", "never wins");
         await expect(".ade-summary", "At 512²");
-        await expect(".ade-summary", "Slower at 13, 2 inconclusive");
+        await expect(".ade-summary", "13 slower, 2 unclear");
         await expect(".ade-cache", "50 MB rated");
         await expect(".ade-dram", "2.0 TB/s");
         await expect(".ade-comparison:has(.ade-path)", "ncu at 4096²");
@@ -290,6 +324,11 @@ try {
           return performance.now() - start;
         });
         await expect(".ade-pick", "768²");
+        await bars.nth(8).hover();
+        for (const other of ['.ade-hits [data-over="true"]', '.ade-rail [aria-pressed="true"] .ade-strip [data-at="true"]'])
+          if ((await page.waitForSelector(other, { state: "attached", timeout: 1000 }).catch(() => null)) === null) errors.push("Not pointed at with the sweep: " + other);
+        await page.mouse.move(0, 0);
+        await page.waitForSelector('[data-over="true"]', { state: "detached", timeout: 1000 }).catch(() => errors.push("A size stays pointed at"));
         await bars.nth(4).focus();
         await page.keyboard.press("ArrowLeft");
         await expect(".ade-pick", "512²");
@@ -340,6 +379,8 @@ try {
             if ((await page.locator(".ade-device").allTextContents()).some((v) => v.includes("grid "))) errors.push("Repeated grid");
             if ((await page.locator(".ade-band polyline").count()) !== 3) errors.push("Copy profile missing");
             await expect(".ade-path-line", "line 8 changed");
+            const inks = await page.locator(".ade-code-row code").evaluateAll((rows) => new Set(rows.flatMap((r) => [...r.querySelectorAll("span")].map((x) => getComputedStyle(x).color))).size);
+            if (inks < 3) errors.push("Code without its colours: " + inks);
             await page.locator(".ade-path > header:has(.ade-path-line)").hover();
             if ((await page.locator('.ade-code-row[data-lit="true"]').count()) !== 1) errors.push("Path does not point at the changed line");
             await page.locator(".ade-path").scrollIntoViewIfNeeded();
@@ -394,7 +435,15 @@ try {
                     bars.forEach((bar, i) => {
                       const b = mode.samples[k][i],
                         c = mode.samples[e.candidate][i];
-                      const expected = b[1] > c[2] && b[0] > 1.03 * c[0] ? "faster" : b[2] < c[1] && c[0] > 1.03 * b[0] ? "slower" : "inconclusive";
+                      const [low, high] = [b[1] / c[2], b[2] / c[1]];
+                      const expected =
+                        low > 1 && b[0] > 1.03 * c[0]
+                          ? "faster"
+                          : high < 1 && c[0] > 1.03 * b[0]
+                            ? "slower"
+                            : low >= 1 / 1.03 && high <= 1.03
+                              ? "even"
+                              : "unclear";
                       if (!bar.ariaLabel.includes((b[0] / c[0]).toFixed(2) + "× · " + expected))
                         throw Error(e.file + " " + i + " " + bar.ariaLabel + " vs " + expected);
                       verdicts++;

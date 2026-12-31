@@ -12,6 +12,7 @@ import { atItsLeast, atOtherSizes, BEFORE, ms, percent, slowerAt, type Chip, typ
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
 import { CodeLine } from "./CodeLines";
+import { Descent } from "./Descent";
 import { StatusMark } from "./StatusMark";
 
 const MARK: Partial<Record<Result["state"], Need>> = { wrong: "failed", measuring: "working" };
@@ -113,6 +114,7 @@ export function Versions({
 }) {
   const [on, setOn] = useState(trials.chips[0]?.id);
   const [keeping, setKeeping] = useState("");
+  const [over, setOver] = useState<string>();
   const chip = trials.chips.find((c) => c.id === on) ?? trials.chips[0];
   if (!chip) return null;
   const before = chip.before;
@@ -149,7 +151,8 @@ export function Versions({
         )}
         <span className="vs-input">{chip.input}</span>
       </header>
-      <div className="vs-rows">
+      <Descent trials={trials} chip={chip} picked={id} over={over} onOver={setOver} onPick={onPick} working={working} />
+      <div className="vs-rows" onPointerLeave={() => setOver(undefined)}>
         {rows.map(({ id: one, title, r }) => {
           const time = took(r);
           const again = r?.again && r.again.state === undefined;
@@ -158,7 +161,7 @@ export function Versions({
           const slower = slowerAt(r);
           const turns = again ? r?.again?.turns : r?.state === "measuring" ? r.turns : undefined;
           return (
-            <div key={one} className="vs-row" data-state={r?.state ?? "none"} data-verdict={r?.verdict} data-over={r?.over?.verdict} aria-current={id === one}>
+            <div key={one} className="vs-row" data-state={r?.state ?? "none"} data-verdict={r?.verdict} data-over={r?.over?.verdict} data-lit={over === one} aria-current={id === one} onPointerEnter={() => setOver(one)}>
               <button type="button" className="vs-pick" aria-pressed={id === one} onClick={() => onPick(one)}>
                 {mark ? <StatusMark status={mark} /> : <i className="vs-idle" />}
                 <span className="vs-id">{one !== BEFORE && one}</span>

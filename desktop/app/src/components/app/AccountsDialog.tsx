@@ -1,4 +1,4 @@
-import { BarChart3, Copy, ExternalLink, Github, LoaderCircle, RotateCw, TerminalSquare } from "lucide-react";
+import { BarChart3, Copy, ExternalLink, Github, LoaderCircle, RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { backend, message, type AgentStatus, type DeviceCode, type GitHubStatus,
 import { useStore } from "@/lib/store";
 import { today, usageEnabled } from "@/lib/usage";
 import { Row } from "./AccountRow";
+import { AgentLogo } from "./AgentLogo";
 import { HostsSection } from "./Checkouts";
 
 const SOURCE: Record<string, string> = {
@@ -197,7 +198,7 @@ function AgentRow({ agent }: { agent: AgentStatus }) {
       .catch((error) => toast.error(message(error)));
   return (
     <Row
-      icon={<TerminalSquare />}
+      icon={<AgentLogo id={agent.id} />}
       name={agent.name}
       state={state}
       ok={agent.installed && agent.signed_in}

@@ -1919,9 +1919,9 @@ input:is([type="radio"], [type="checkbox"]) {
   align-items: center;
   gap: 6px;
   height: 24px;
-  margin-right: -6px;
   padding: 0 6px;
   border-radius: 6px;
+  background: var(--hover);
   color: var(--ink-2);
   white-space: nowrap;
 }
@@ -1933,7 +1933,7 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .ss-open:hover,
 .ss-open[data-state="open"] {
-  background: var(--well);
+  background: var(--line);
   color: var(--ink);
 }
 
@@ -2240,20 +2240,32 @@ input:is([type="radio"], [type="checkbox"]) {
   align-items: center;
 }
 
+.tv-by .model-picks {
+  gap: 4px;
+}
+
+.tv-by-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+}
+
+/* On this line what can be changed has a ground, and what only tells has none. */
 .tv-by .mp-pick {
   padding: 0 6px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--ink-2);
+}
+
+.tv-by .mp-pick:is(:hover, [data-state="open"]) {
+  background: var(--line);
+  color: var(--ink);
 }
 
 .tv-by .wb-chev {
   display: none;
-}
-
-/* Without their icons the choices are words in a row: a dot keeps one from
-   reading on into the next. */
-.tv-by .mp-pick + .mp-pick::before {
-  content: "·";
-  margin: 0 8px 0 -4px;
-  color: var(--faint);
 }
 
 .mp-menu {
@@ -2265,7 +2277,7 @@ input:is([type="radio"], [type="checkbox"]) {
   gap: 8px;
 }
 
-.mp-item .wb-check {
+.mp-item :is(.wb-check, .agent-logo) {
   margin-top: 2px;
 }
 
@@ -2900,6 +2912,17 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .tv-head > :not(.tv-state, .tp-sub) {
   flex-shrink: 0;
+}
+
+/* With those words gone, in the smallest window, the worktree's name is cut and
+   not the buttons. */
+.tv-head > .tp-sub {
+  flex-shrink: 1000;
+}
+
+.tv-head > .tv-where-runs {
+  flex-shrink: 1;
+  min-width: 48px;
 }
 
 /* ---------- the project's web page, in a tab ---------- */
@@ -3903,4 +3926,124 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .review .tp-impact h3 {
   margin-left: 0;
+}
+
+/* What a command printed, read for its shape. */
+.to {
+  position: relative;
+}
+
+.to-gap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  margin: 4px 0;
+  padding: 3px 9px;
+  border: 0;
+  border-block: 1px dashed var(--line);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.to-gap:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.to-gap-n {
+  color: var(--muted-ink);
+}
+
+.to-raw {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 9px 4px auto;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-ink);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.to-raw:hover,
+.to-raw[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.to-raw svg {
+  width: 13px;
+  height: 13px;
+}
+
+.to-table {
+  margin: 0 9px;
+  border-collapse: collapse;
+  font-family: var(--code-font);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.to-table th {
+  padding: 0 18px 2px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted-ink);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.to-table td {
+  max-width: 420px;
+  padding: 1px 18px 1px 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.to-more {
+  margin: 4px 9px 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+
+.to-fields {
+  display: grid;
+  gap: 1px 0;
+  margin: 0 9px;
+  font-family: var(--code-font);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.to-fields > div {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) 1fr;
+  gap: 0 18px;
+}
+
+.to-fields dt {
+  color: var(--muted-ink);
+}
+
+.to-fields dd {
+  margin: 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* With its middle put away a printout is short: both ends show at once, with
+   no second scroll inside the thread's. */
+.tp-tool-body:has(.to-gap) {
+  max-height: none;
 }

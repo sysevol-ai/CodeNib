@@ -351,10 +351,12 @@ async def _rebind_changed_repository(request: Request, exc: RepositoryChangedErr
     from what it pinned, so one stale binding used to fail Impact,
     Walkthrough and citations until a restart. Publish a fresh generation
     (at most every few seconds per repository) and ask the caller to retry.
+    While an index update is still running there is no fresh generation yet:
+    the re-read fails, and the caller retries until the update is published.
     """
 
     match = re.match(r"^/api/repos/([^/]+)/", request.url.path)
-    repo_id = match.group(1) if match else ""
+    repo_id = match.group(1) if match else getattr(exc, "repo_id", "")
     if repo_id:
         now = monotonic()
         if now - _rebound_at.get(repo_id, 0.0) >= _REBIND_INTERVAL_SECONDS:
