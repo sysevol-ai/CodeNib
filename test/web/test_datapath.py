@@ -318,6 +318,34 @@ def test_a_runner_that_fails_says_its_last_word(tmp_path, monkeypatch):
         lens.run(tmp_path / "k.metal")
 
 
+@pytest.mark.parametrize(
+    "error, says",
+    [(PermissionError(13, "Permission denied"), "denied"), (KeyError("x"), "stopped")],
+)
+def test_a_sweep_that_cannot_be_kept_ends(tmp_path, monkeypatch, error, says):
+    """One said to run on would be waited for, and refuse every next one."""
+
+    import subprocess
+    import time
+
+    def full(*_):
+        raise error
+
+    _stub_sweep(monkeypatch)
+    monkeypatch.setattr(datapath, "keep", full)
+    monkeypatch.setattr(datapath.threading, "excepthook", lambda _: None)
+    (tmp_path / "blur.metal").write_text("// a kernel\n")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for _ in range(2):
+        datapath.sweep(tmp_path, "blur.metal", "baseline", "")
+        until = time.monotonic() + 20
+        while datapath.sweeping(tmp_path)["state"] == "running":
+            assert time.monotonic() < until, "it never ended"
+            time.sleep(0.02)
+        stands = datapath.sweeping(tmp_path)
+        assert stands["state"] == "failed" and says in stands["error"]
+
+
 def test_the_service_says_how_a_sweep_stands(tmp_path, monkeypatch):
     import subprocess
     import time

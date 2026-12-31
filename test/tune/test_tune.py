@@ -483,6 +483,35 @@ def test_a_faster_version_that_is_slower_at_another_size_is_said_to_be(project, 
 
 
 @needs_compiler
+@pytest.mark.parametrize("found", ["judge", "at_size"])
+def test_one_found_wrong_as_it_is_kept_leads_no_more(project, tune, monkeypatch, found):
+    """At the real size or at another one: what is tried next is not held
+    against a kernel whose answer is wrong."""
+
+    tune.start(project, {**LAUNCH, "also": [{"n": 100000}]})
+    source = project / "src" / "scale.c"
+    source.write_text(QUICK)
+    tune.attempt(project, "Fewer additions")
+    source.write_text(QUICK.replace("v = 0;", "v = 0.0f;"))
+    tune.attempt(project, "Fewer still")
+    # As if it had beaten the first and was cut short before the other size.
+    trials = tune.trials
+    second = trials["versions"][1]["on"]["cpu"]
+    second.pop("at", None)
+    second["over"] = {**second["over"], "verdict": "faster"}
+    tune._save({**trials, "best": "2"})
+
+    wrong = judge.Verdict("wrong", note="y[3] is 1, not 2")
+    monkeypatch.setattr(judge, found, lambda *_: wrong)
+    assert tune.check(project, "2").state == "wrong"
+    assert tune.trials["versions"][1]["on"]["cpu"] == {
+        "state": "wrong",
+        "note": "y[3] is 1, not 2",
+    }
+    assert tune.trials["best"] == "1"
+
+
+@needs_compiler
 def test_one_kept_while_the_other_sizes_are_timed_says_which_were_not(
     project, tune, monkeypatch
 ):

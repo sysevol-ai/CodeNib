@@ -682,6 +682,9 @@ def sweep(root: Path, file: str, name: str, parent: str) -> Dict[str, Any]:
                 job["points"].append(value)
 
     def work() -> None:
+        # Whatever goes wrong it is over: one that seems to run on is waited
+        # for, and no other can be started.
+        ended = {"state": "failed", "error": "The sweep stopped"}
         try:
             result = lens.run(
                 root / file, name=name, parent=parent, cwd=root, heard=heard
@@ -689,10 +692,17 @@ def sweep(root: Path, file: str, name: str, parent: str) -> Dict[str, Any]:
             result["file"] = file  # as the project names it, not this machine
             kept = keep(root, f"{result['kernel']}-{name}-sweep", result)
             ended = {"state": "done", "kept": kept["file"]}
-        except (lens.CannotRun, lens.Unreadable, HTTPException, ValueError) as exc:
+        except (
+            lens.CannotRun,
+            lens.Unreadable,
+            HTTPException,
+            OSError,
+            ValueError,
+        ) as exc:
             ended = {"state": "failed", "error": str(getattr(exc, "detail", exc))}
-        with _SWEEPS_LOCK:
-            job.update(ended)
+        finally:
+            with _SWEEPS_LOCK:
+                job.update(ended)
 
     threading.Thread(target=work, daemon=True).start()
     return sweeping(root)

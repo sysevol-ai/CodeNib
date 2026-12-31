@@ -119,6 +119,15 @@ class Tune:
                 v["on"][chip] = result
         self._save(trials)
 
+    def _found_wrong(self, version: str, chip: str, verdict: judge.Verdict) -> None:
+        """A version that was timed and then gave a wrong answer: the best is
+        the one before it, and nothing more is held against this one."""
+
+        self._replace(version, chip, _result(verdict))
+        trials = self.trials
+        led = [v["id"] for v in trials["versions"] if _leads(v["on"].get(chip, {}))]
+        self._save({**trials, "best": led[-1] if led else ""})
+
     # ---------- the first look ----------
 
     def start(self, root: Path, given: Dict[str, Any], script: str = "") -> str:
@@ -268,7 +277,6 @@ class Tune:
         if verdict.state == "faster":
             there = self._elsewhere(asked, root, str(number), library)
             if there and there[-1][1].state == "wrong":
-                self._save({**self.trials, "best": best})
                 return _verdict_words(number, there[-1][1], best)
             said += _there_words(there)
         with contextlib.suppress(judge.RunError):
@@ -295,7 +303,7 @@ class Tune:
         if verdict.over:
             result["over"] = {"id": best, **_result(verdict.over)}
         if verdict.state == "faster":
-            if not verdict.over or verdict.over.state == "faster":
+            if _leads(result):
                 trials["best"] = version
             also = trials["chips"][0].get("also")
             result["timing"] = also[0]["at"] if also else ""
@@ -322,7 +330,7 @@ class Tune:
             verdict = judge.at_size(asked, root, before, library, other["sizes"])
             found.append((other["at"], verdict))
             if verdict.state == "wrong":
-                self._replace(version, asked.chip, _result(verdict))
+                self._found_wrong(version, asked.chip, verdict)
                 break
             known.append(
                 {
@@ -417,6 +425,9 @@ class Tune:
 
         turn([], 0.0)
         verdict = judge.judge(asked, root, before, library, turn)
+        if verdict.state == "wrong":
+            self._found_wrong(version, asked.chip, verdict)
+            return verdict
         self._set(version, asked.chip, again=_result(verdict))
         if verdict.state == "faster":  # sizes there was no time for before
             there = self._elsewhere(asked, root, version, library)
@@ -552,6 +563,14 @@ def _result(verdict: judge.Verdict) -> Dict[str, Any]:
         "won": [verdict.won, verdict.turns],
         "checked": verdict.checked,
     }
+
+
+def _leads(result: Dict[str, Any]) -> bool:
+    """Whether a version was a real gain on the code before and on the best
+    there was. The window draws the best so far by the same rule."""
+
+    over = result.get("over") or {"verdict": "faster"}
+    return result.get("verdict") == over.get("verdict") == "faster"
 
 
 def _verdict_words(number: int, verdict: judge.Verdict, best: str) -> str:
