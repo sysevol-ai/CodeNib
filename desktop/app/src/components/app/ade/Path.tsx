@@ -121,9 +121,13 @@ export const Path = memo(function Path({
                 return (
                   <span key={l.k} className="ade-path-cell" data-ref={ref}>
                     <b>{count(x)}</b>
-                    <small>
-                      {j && size >= 0.5 ? (change > 0 ? "+" : "−") + (size >= 10 && size < 99 ? Math.round(size) : size.toFixed(1)) + "%" : "conflicts"}
-                    </small>
+                    {j && size >= 0.5 ? (
+                      <small className="ade-reading">
+                        {(change > 0 ? "+" : "−") + (size >= 10 && size < 99 ? Math.round(size) : size.toFixed(1)) + "%"}
+                      </small>
+                    ) : (
+                      <small>conflicts</small>
+                    )}
                   </span>
                 );
               }

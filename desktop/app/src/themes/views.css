@@ -107,7 +107,7 @@
   fill: none;
   stroke-width: 1.5;
   opacity: 0.8;
-  transition: opacity 140ms ease;
+  transition: opacity 120ms ease;
 }
 
 .pg-edge.is-dim {

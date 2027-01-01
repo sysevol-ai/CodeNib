@@ -174,10 +174,10 @@
   min-height: 32px;
 }
 .ade-options button:first-of-type {
-  border-radius: 8px 0 0 8px;
+  border-radius: var(--radius) 0 0 var(--radius);
 }
 .ade-options button:last-child {
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
 }
 .ade-options button[aria-pressed="true"] {
   background: var(--hover);
@@ -236,7 +236,7 @@
 }
 .ade .ade-comparison figcaption h2 {
   color: var(--ink);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 20px;
   margin: 0;
@@ -334,7 +334,7 @@
   position: sticky;
   top: 0;
   align-self: start;
-  max-height: calc(100dvh - 36px);
+  max-height: calc(100dvh - var(--bar));
   overflow-y: auto;
   border-inline-end: 1px solid var(--line-soft);
   padding: 24px 12px 24px 16px;

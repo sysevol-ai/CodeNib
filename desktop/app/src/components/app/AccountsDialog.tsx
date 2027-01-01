@@ -205,6 +205,7 @@ function AgentRow({ agent }: { agent: AgentStatus }) {
       action={
         !agent.installed ? (
           <Button
+            variant="outline"
             size="sm"
             title={`Runs in Terminal: ${agent.install}`}
             onClick={() =>
@@ -215,6 +216,7 @@ function AgentRow({ agent }: { agent: AgentStatus }) {
           </Button>
         ) : !agent.signed_in ? (
           <Button
+            variant="outline"
             size="sm"
             title="Opens Terminal"
             onClick={() =>
