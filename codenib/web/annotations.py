@@ -464,7 +464,8 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
     task_ids = {a.task for a in annotations if a.task}
     shown = [t for t in recent if page is None or t.id in task_ids][-20:]
     active = tasks.active()
-    if active is not None and active not in shown:
+    # By its id: its agent may have written to its record since `recent`.
+    if active is not None and active.id not in {t.id for t in shown}:
         shown.append(active)
     return {
         "annotations": [a.to_json() for a in annotations],
