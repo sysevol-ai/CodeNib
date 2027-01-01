@@ -362,7 +362,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           over what was said there and every change made.
         </p>
       )}
-      {home && !text.trim() && <HomeExamples onPick={(words) => { setText(words); box.current?.focus(); }} />}
+      {home && !text.trim() && <NoProjects />}
       {!fork && project && !to && <FolderNote project={project} held={held} />}
       {about && to && (
         <MachineNote
@@ -496,28 +496,11 @@ function FolderNote({ project, held }: { project: RepoView; held: boolean }) {
   );
 }
 
-/** What can be said to CodeNib, in the person's own projects. */
-function HomeExamples({ onPick }: { onPick: (words: string) => void }) {
-  const { projects: open } = useStore();
-  const projects = projectsOnce(open, "");
-  const name = (i: number) => projects[i % projects.length]?.repo.name.split("/").pop();
-  if (!projects.length) return <p className="nt-note">Open a project first, or name a folder or a GitHub repository and CodeNib opens it.</p>;
-  const examples = [
-    `In ${name(0)}, have Claude fix the failing tests, then let Codex review the change.`,
-    `Ask Claude and Codex the same in ${name(0)}: where would a new contributor get stuck? Compare their answers.`,
-    projects.length > 1 ? `Update the README of ${name(0)} and ${name(1)}, one thread each.` : `Which threads in ${name(0)} wait for me, and for what?`,
-  ];
-  return (
-    <ul className="nt-examples">
-      {examples.map((words) => (
-        <li key={words}>
-          <button type="button" onClick={() => onPick(words)}>
-            {words}
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
+/** What to do first when there is no project for CodeNib to work in. */
+function NoProjects() {
+  const { projects } = useStore();
+  if (projectsOnce(projects, "").length) return null;
+  return <p className="nt-note">Open a project first, or name a folder or a GitHub repository and CodeNib opens it.</p>;
 }
 
 /** Fork a change: a task that starts from it, over whatever is shown. */
