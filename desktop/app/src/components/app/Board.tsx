@@ -1,0 +1,382 @@
+import { AlertTriangle, FolderGit2, Play, Plus } from "lucide-react";
+import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { message, type WriterId } from "@/lib/backend";
+import { beyondLimits, whatFailed } from "@/lib/failed";
+import { agentName, planWaits, taskInput, threadRoot, type Annotation, type Card, type Need, type Task } from "@/lib/model";
+import { repoPath, useStore } from "@/lib/store";
+import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
+import { cn } from "@/lib/utils";
+import { SettingPicks, type Settings } from "./ModelPick";
+import { StatusMark } from "./StatusMark";
+import { AgentPick, Choice, Pick } from "./WhereBar";
+
+type Column = "todo" | "doing" | "review" | "done";
+
+const COLUMNS: { key: Column; label: string }[] = [
+  { key: "todo", label: "To do" },
+  { key: "doing", label: "In progress" },
+  { key: "review", label: "Review" },
+  { key: "done", label: "Done" },
+];
+
+/** A thread as the Inbox has it. */
+export interface BoardRow {
+  repo: string;
+  repoName: string;
+  task: Task;
+  need: Need;
+  title: string;
+  what: string;
+}
+
+/** Where a thread stands. One that waits for a permission or a go-ahead is
+ *  still under way; one that stopped is the person's to look at. */
+function columnOf({ task, need }: BoardRow): Column {
+  if (task.status === "queued" || task.status === "running" || planWaits(task)) return "doing";
+  return need === "done" ? "done" : "review";
+}
+
+type Held = { card: Card; repo: string } | { row: BoardRow; from: Column };
+
+/** What letting go in a column does; null where it cannot be let go. Only a
+ *  person puts work in Done, and a change gets there by its review. */
+function dropped(held: Held | null, to: Column): "place" | "start" | "ask" | "review" | "resolve" | null {
+  if (!held) return null;
+  if ("card" in held) return to === "todo" ? "place" : to === "doing" ? "start" : null;
+  const { row, from } = held;
+  if (from !== "review") return null;
+  if (to === "doing" && row.task.kind === "change") return "ask";
+  if (to !== "done") return null;
+  if (row.task.status === "needs_review") return "review";
+  return row.need === "needs" ? "resolve" : null;
+}
+
+const SAYS = { place: "", start: "Start it", ask: "Say what to change", review: "Merge or open a pull request", resolve: "Mark as read" };
+
+/** The threads of every project by how far they are, after what is still to
+ *  do. A card is written here, starts when it is dragged to *In progress*,
+ *  and moves on by itself from there. */
+export function Board({ rows, words, open }: { rows: BoardRow[]; words: string[]; open: (row: BoardRow) => void }) {
+  const { repos, data, call, go, refreshNotes } = useStore();
+  // A project whose CodeNib is older has no cards to write.
+  const writable = repos.filter((r) => !r.home && r.status === "ready" && data[r.path]?.notes?.cards);
+  const cards = writable
+    .flatMap((r) => data[r.path]!.notes!.cards!.map((card) => ({ card, repo: r.path, repoName: r.name })))
+    .filter(({ card, repoName }) => {
+      const hay = [card.text, repoName, agentName(card.agent)].join(" ").toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  const several = new Set([...rows.map((r) => r.repo), ...writable.map((r) => r.path)]).size > 1;
+
+  const [held, setHeld] = useState<Held | null>(null);
+  const [over, setOver] = useState<Column | null>(null);
+  /** The card the held one would stand before; "" for the end. */
+  const [before, setBefore] = useState("");
+  const [editing, setEditing] = useState<{ repo: string; card?: Card } | null>(null);
+  const starting = useRef(new Set<string>());
+
+  const act = async (repo: string, method: "POST" | "PATCH", path: string, body?: object) => {
+    const at = repoPath(data[repo], path);
+    if (!at) return;
+    try {
+      await call(repo, method, at, body);
+    } catch (e) {
+      toast.error(message(e));
+    }
+    await refreshNotes(repo);
+  };
+  const start = async (repo: string, card: Card) => {
+    if (starting.current.has(card.id)) return;
+    starting.current.add(card.id);
+    await act(repo, "POST", `/board/cards/${card.id}/start`);
+    starting.current.delete(card.id);
+  };
+  const place = (repo: string, card: Card) => {
+    const all = data[repo]?.notes?.cards ?? [];
+    const others = all.filter((c) => c.id !== card.id);
+    // The next card of the same project: each project keeps its own order.
+    const from = cards.findIndex((c) => c.card.id === before);
+    const next = from < 0 ? undefined : cards.slice(from).find((c) => c.repo === repo && c.card.id !== card.id);
+    const index = next ? others.findIndex((c) => c.id === next.card.id) : others.length;
+    if (all[index]?.id !== card.id) void act(repo, "POST", `/board/cards/${card.id}/move`, { index });
+  };
+  const resolve = (row: BoardRow) => {
+    const annotations: Annotation[] = data[row.repo]?.notes?.annotations ?? [];
+    const first = taskInput(row.task, annotations);
+    if (first) void act(row.repo, "PATCH", `/annotations/${threadRoot(first, annotations).id}`, { status: "resolved" });
+  };
+
+  const drop = (to: Column) => {
+    const does = dropped(held, to);
+    if (held && "card" in held) {
+      if (does === "place") place(held.repo, held.card);
+      if (does === "start") void start(held.repo, held.card);
+    } else if (held) {
+      const { repo, task } = held.row;
+      if (does === "ask") go({ kind: "task", repo, task: task.id });
+      if (does === "review") go({ kind: "review", repo, task: task.id });
+      if (does === "resolve") resolve(held.row);
+    }
+    letGo();
+  };
+  const letGo = () => {
+    setHeld(null);
+    setOver(null);
+    setBefore("");
+  };
+  const drags = (what: Held, id: string) => ({
+    draggable: true,
+    onDragStart: (e: DragEvent) => {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("application/x-codenib-card", id);
+      // Safari takes the picture of the card first, and only then the change.
+      window.setTimeout(() => setHeld(what));
+    },
+    onDragEnd: letGo,
+  });
+
+  return (
+    <>
+      {COLUMNS.map(({ key, label }) => {
+        const mine = key === "todo" ? [] : rows.filter((r) => columnOf(r) === key);
+        const does = dropped(held, key);
+        const n = key === "todo" ? cards.length : mine.length;
+        return (
+          <section
+            key={key}
+            className={cn("board-col", does && "takes", does && over === key && "is-over")}
+            aria-label={label}
+            onDragOver={(e) => {
+              if (!does) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              setOver(key);
+              if (key === "todo") setBefore(cardBelow(e));
+            }}
+            onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver((was) => (was === key ? null : was))}
+            onDrop={(e) => {
+              if (!does) return;
+              e.preventDefault();
+              drop(key);
+            }}
+          >
+            <h2 className="board-head">
+              {label} <span className="inbox-n">{n}</span>
+              {key === "todo" && writable.length > 0 && (
+                <Button size="icon" variant="ghost" className="board-new" aria-label="New card" title="Write down something to do" onClick={() => setEditing({ repo: "" })}>
+                  <Plus />
+                </Button>
+              )}
+              {does && does !== "place" && <span className="board-does">{SAYS[does]}</span>}
+            </h2>
+            {key === "todo" &&
+              cards.map(({ card, repo, repoName }) => (
+                <Item
+                  key={card.id}
+                  id={card.id}
+                  className={cn(over === "todo" && before === card.id && "is-before", held && "card" in held && held.card.id === card.id && "is-held")}
+                  onOpen={() => setEditing({ repo, card })}
+                  drags={drags({ card, repo }, card.id)}
+                  title={card.text}
+                  detail={[several && repoName, agentName(card.agent), card.mode === "plan" && "plans first"].filter(Boolean).join(" · ")}
+                  end={
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="board-start"
+                      aria-label={`Start: ${card.text.split("\n")[0].slice(0, 80)}`}
+                      title="Start it"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void start(repo, card);
+                      }}
+                    >
+                      <Play />
+                    </Button>
+                  }
+                >
+                  {card.limits.only && <span className="board-limit">Only {card.limits.only.join(", ")}</span>}
+                  {card.limits.command && <span className="board-limit">Has to pass {card.limits.command}</span>}
+                </Item>
+              ))}
+            {mine.map((row) => {
+              const wrong = key === "review" ? [beyondLimits(row.task), whatFailed(row.task)].filter((w) => !!w) : [];
+              return (
+                <Item
+                  key={`${row.repo}:${row.task.id}`}
+                  id={row.task.id}
+                  className={cn(held && "row" in held && held.row.task.id === row.task.id && "is-held")}
+                  onOpen={() => open(row)}
+                  drags={key === "review" ? drags({ row, from: key }, row.task.id) : undefined}
+                  mark={<StatusMark status={row.need} />}
+                  title={row.title}
+                  detail={[key !== "done" && row.what, several && row.repoName].filter(Boolean).join(" · ") || agentName(row.task.agent)}
+                >
+                  {wrong.map((w) => (
+                    <span key={w.words} className="board-wrong" title={w.detail}>
+                      <AlertTriangle aria-hidden="true" />
+                      {w.words[0].toUpperCase() + w.words.slice(1)}
+                    </span>
+                  ))}
+                </Item>
+              );
+            })}
+          </section>
+        );
+      })}
+      {editing && (
+        <CardDialog
+          repo={editing.repo || writable[0].path}
+          card={editing.card}
+          projects={writable.map((r) => ({ path: r.path, name: r.name }))}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </>
+  );
+}
+
+/** The card the pointer is above the middle of, by its id; "" for none. */
+function cardBelow(e: DragEvent): string {
+  for (const el of e.currentTarget.querySelectorAll<HTMLElement>("[data-card]")) {
+    const { top, height } = el.getBoundingClientRect();
+    if (e.clientY < top + height / 2) return el.dataset.card!;
+  }
+  return "";
+}
+
+/** A div, as a button cannot be dragged by its words in every browser. */
+function Item({ id, className, title, detail, mark, end, drags, onOpen, children }: {
+  id: string;
+  className?: string;
+  title: string;
+  detail: string;
+  mark?: ReactNode;
+  end?: ReactNode;
+  drags?: object;
+  onOpen: () => void;
+  children?: ReactNode;
+}) {
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    onOpen();
+  };
+  return (
+    <div className={cn("board-card", className)} data-card={id} {...drags}>
+      <div className="board-open" role="button" tabIndex={0} onClick={onOpen} onKeyDown={onKeyDown}>
+        <span className="board-title">
+          {mark}
+          <span>{title}</span>
+        </span>
+        <span className="board-detail">{detail}</span>
+        {children}
+      </div>
+      {end}
+    </div>
+  );
+}
+
+const pathsIn = (text: string) => text.split(/[\n,]/).map((p) => p.trim()).filter(Boolean);
+
+/** Write a card, or rewrite one. */
+function CardDialog({ repo: first, card, projects, onClose }: { repo: string; card?: Card; projects: { path: string; name: string }[]; onClose: () => void }) {
+  const { data, call, refreshNotes, taskAgent } = useStore();
+  const [repo, setRepo] = useState(first);
+  const [text, setText] = useState(card?.text ?? "");
+  const [only, setOnly] = useState((card?.limits.only ?? []).join(", "));
+  const [command, setCommand] = useState(card?.limits.command ?? "");
+  const [by, setBy] = useState(() => {
+    if (card) return { agent: card.agent as WriterId, model: card.model, effort: card.effort, mode: card.mode };
+    return { agent: taskAgent, model: taskModel(taskAgent), effort: taskEffort(taskAgent), mode: taskMode(taskAgent) };
+  });
+  const [saving, setSaving] = useState(false);
+  const settings: Settings = { ...by, modes: true, set: (change) => setBy((was) => ({ ...was, ...change })) };
+  const send = async (method: "POST" | "PUT" | "DELETE") => {
+    const path = repoPath(data[repo], `/board/cards${card ? `/${card.id}` : ""}`);
+    if (!path || saving) return;
+    setSaving(true);
+    try {
+      await call(repo, method, path, method === "DELETE" ? undefined : { text, ...by, only: pathsIn(only), command });
+      await refreshNotes(repo);
+      onClose();
+    } catch (e) {
+      toast.error(message(e));
+      setSaving(false);
+    }
+  };
+  const save = () => void (text.trim() && send(card ? "PUT" : "POST"));
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="add-dialog card-dialog">
+        <DialogHeader>
+          <DialogTitle>{card ? "Card" : "New card"}</DialogTitle>
+          <DialogDescription>It waits in To do until you start it.</DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            save();
+          }}
+        >
+          <Textarea
+            autoFocus
+            value={text}
+            placeholder="What is to be done"
+            aria-label="What is to be done"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                save();
+              }
+            }}
+          />
+          <div className="card-by">
+            {!card && projects.length > 1 && (
+              <Pick icon={<FolderGit2 />} label={projects.find((p) => p.path === repo)?.name ?? ""} title="The project it is in">
+                {projects.map((p) => (
+                  <Choice key={p.path} on={p.path === repo} label={p.name} onPick={() => setRepo(p.path)} />
+                ))}
+              </Pick>
+            )}
+            <AgentPick
+              repo={repo}
+              agent={by.agent}
+              onPick={(agent) => setBy({ agent, model: taskModel(agent), effort: taskEffort(agent), mode: taskMode(agent) })}
+            />
+            <SettingPicks repo={repo} settings={settings} />
+          </div>
+          <label className="card-field">
+            <span>May change only</span>
+            <Input value={only} placeholder="Any file" onChange={(e) => setOnly(e.target.value)} spellCheck={false} />
+            <small>Files or folders, with commas: src/auth, docs/*.md</small>
+          </label>
+          <label className="card-field">
+            <span>Has to pass</span>
+            <Input value={command} placeholder="The project's tests" onChange={(e) => setCommand(e.target.value)} spellCheck={false} />
+            <small>A command CodeNib runs in the change's worktree when the agent is done</small>
+          </label>
+          <DialogFooter className="card-foot">
+            {card && (
+              <Button type="button" variant="ghost" className="card-delete" disabled={saving} onClick={() => void send("DELETE")}>
+                Delete
+              </Button>
+            )}
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving || !text.trim()}>
+              {card ? "Save" : "Add"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

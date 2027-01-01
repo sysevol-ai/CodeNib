@@ -13,6 +13,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- Plan work on a board in the Mac app's Inbox. Write cards, drag one to *In
+  progress* to start its agent, and see each thread move to *Review* and *Done*.
+  A card can say which files the change may touch and which command has to pass;
+  CodeNib checks both and marks a change that breaks them. See
+  [The board](desktop/README.md#the-board).
 - Threads in the Mac app can run on Google's Antigravity (`agy`), beside Claude
   Code and Codex: pick it under a new thread, or hand a thread over to it. It
   uses your own sign-in, takes messages while it works, and can plan first or

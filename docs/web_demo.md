@@ -506,6 +506,10 @@ written before these fields existed load with them empty.
 | `POST /api/repos/{id}/tasks/{task}/accept` | `{"mode", "hunks"}`: `mode` is `apply` (the default, as before), `merge` or `pull_request`; `hunks` goes only with `apply` |
 | `POST /api/repos/{id}/tasks/{task}/reject` | `{"hunks": [...], "keep_branch": false}`: discard hunks; once all are decided the worktree goes, and the branch unless kept |
 | `DELETE /api/repos/{id}/tasks/{task}/worktree?delete_branch=false` | Remove a parked task's worktree; its status stays |
+| `POST /api/repos/{id}/board/cards` | Write down work to start later: `{"text", "agent", "model", "effort", "mode", "only", "command"}`; `only` lists the files the change may touch and `command` has to pass |
+| `PUT` or `DELETE /api/repos/{id}/board/cards/{card}` | Change a card, or take it off |
+| `POST /api/repos/{id}/board/cards/{card}/move` | `{"index"}`: its place among the project's cards |
+| `POST /api/repos/{id}/board/cards/{card}/start` | Start it as a change task and take the card off |
 | `GET /api/repos/{id}/threads/inbox` | `{"available", "repo", "tickets": [...], "drafts": [...]}` from `codenib threads`; reading it moves no cursor and claims no lease |
 | `POST /api/repos/{id}/threads/drafts/{draft}/discard` | Drop a waiting reply or question |
 | `POST /api/repos/{id}/threads/drafts/{draft}/send` | Post a reply draft as a comment with your GitHub token (`GH_TOKEN`, else `gh auth token`) |

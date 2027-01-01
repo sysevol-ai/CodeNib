@@ -109,6 +109,9 @@ class Task:
     #: The repository's tests, run by CodeNib in a change's worktree after the
     #: agent: ``{"command", "status", "summary", "output", "seconds"}``.
     checks: Dict[str, Any] = field(default_factory=dict)
+    #: What the person lets it touch and has it pass, and the files it touched
+    #: besides: ``{"only", "command", "outside"}`` (see ``limits``).
+    limits: Dict[str, Any] = field(default_factory=dict)
     #: The versions it tried of code that has to be fast, and what was measured
     #: of each: ``{"chips", "versions", "now"}``.
     trials: Dict[str, Any] = field(default_factory=dict)

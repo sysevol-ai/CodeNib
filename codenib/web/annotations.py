@@ -41,7 +41,7 @@ import subprocess
 import threading
 import time
 import zlib
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Literal, Optional
 
@@ -469,6 +469,7 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
     return {
         "annotations": [a.to_json() for a in annotations],
         "tasks": [t.to_json() for t in shown],
+        **({} if space.hosted else {"cards": _cards(repo)}),
         "agents": _hosted_agents() if space.hosted else detect_agents(),
         "kinds": list(HUMAN_KINDS),
         "mode": "hosted" if space.hosted else "local",
@@ -476,6 +477,18 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
             _worktree.status() if _worktree is not None and not space.hosted else None
         ),
     }
+
+
+def _cards(repo: Path) -> List[Dict[str, Any]]:
+    """What the board has to do; a file that cannot be read hides no thread."""
+
+    from ..annotations import board
+
+    try:
+        return [asdict(card) for card in board.cards(repo)]
+    except AnnotationError:
+        log.exception("could not read the board of %s", repo)
+        return []
 
 
 @router.get("/api/repos/{repo_id}/annotations")

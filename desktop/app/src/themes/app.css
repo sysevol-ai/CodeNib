@@ -1242,23 +1242,195 @@ mark.anchor.is-focus {
   font-variant-numeric: tabular-nums;
 }
 
-.task-row.is-dense {
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-}
-
 .board {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-top: 1px solid var(--line);
+  /* A narrow window scrolls to the last column rather than crush all four. */
+  grid-template-columns: repeat(4, minmax(200px, 1fr));
+  gap: 8px;
+  overflow-x: auto;
 }
 
 .board-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
-  padding: 14px 10px 0;
+  min-height: 240px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
 }
 
-.board-col + .board-col {
-  border-left: 1px solid var(--line);
+.board-col.takes {
+  border-color: var(--line);
+}
+
+.board-col.is-over {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+
+.board-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin: 0;
+  padding-left: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.board-does {
+  overflow: hidden;
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--muted-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-new,
+.board-start {
+  width: 24px;
+  height: 24px;
+}
+
+.board-new {
+  margin-left: auto;
+}
+
+.board-card {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+}
+
+.board-card:hover {
+  border-color: var(--line-strong);
+}
+
+.board-card[draggable="true"] {
+  cursor: grab;
+}
+
+.board-card.is-held {
+  opacity: 0.45;
+}
+
+/* Where the held card would go: a line in the gap above. */
+.board-card.is-before::before {
+  position: absolute;
+  inset: -5px 0 auto;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink-2);
+  content: "";
+}
+
+.board-open {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.board-title {
+  display: flex;
+  gap: 8px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.board-title > span:last-child {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.board-title > .status-mark {
+  flex: none;
+  margin-top: 1px;
+}
+
+.board-detail,
+.board-limit {
+  color: var(--muted-ink);
+}
+
+.board-limit {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-wrong {
+  display: flex;
+  gap: 6px;
+  color: var(--warn);
+}
+
+.board-wrong svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}
+
+/* Beside the title, which makes room for it. */
+.board-card:has(.board-start) .board-title {
+  padding-right: 20px;
+}
+
+.board-start {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+}
+
+.card-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card-dialog textarea {
+  min-height: 96px;
+  max-height: 40vh;
+}
+
+.card-by {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.card-by svg {
+  width: 14px;
+  height: 14px;
+}
+
+.card-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.card-field small {
+  font-size: inherit;
+  color: var(--muted-ink);
+}
+
+.card-foot .card-delete {
+  margin-right: auto;
 }
 
 /* ---------- dialogs ---------- */

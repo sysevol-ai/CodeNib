@@ -573,6 +573,28 @@ has for you are listed, and issues and pull requests with new posts link to
 GitHub. Each task says on which host and branch it runs; a change still at
 work opens on its worktree.
 
+### The board
+
+*Board*, beside *List*, shows the same threads in four columns: To do, In
+progress, Review and Done. Write down work before you start it: **+** adds a
+card to *To do*, for one of the projects that are open.
+
+Drag a card to *In progress*, or press its play button, and its agent starts.
+The thread then moves by itself: to *Review* when it needs you, and to *Done*
+once you have settled it. A thread dragged to *Done* opens its review, where you
+merge it or open a pull request; nothing is merged by dragging.
+
+A card can hold a change to two limits:
+
+- **May change only** names files or folders, such as `src/auth, docs/*.md`.
+- **Has to pass** is a command CodeNib runs in the thread's worktree instead of
+  the project's tests, such as `npm test`.
+
+CodeNib checks both when the agent is done. A change that breaks one goes back
+to the agent once; if it still does, the card and the review say which. The
+limits are checked after the work: they do not stop the agent from writing
+another file in its worktree.
+
 ## Repository docs and the Wiki
 
 A repository's own docs are the Wiki's skeleton. The README and the docs under

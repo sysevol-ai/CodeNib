@@ -3614,10 +3614,6 @@ code.md-file:hover {
   border-radius: 6px;
 }
 
-.inbox .task-row.is-dense {
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-}
-
 .inbox .task-item + .task-item,
 .inbox .inbox-group > .task-row + .task-row {
   border-top: 1px solid var(--line-soft);

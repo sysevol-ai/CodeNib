@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ago,
   isAnswer,
+  planWaits,
   taskNeed,
   taskPlace,
   taskTitle,
@@ -27,9 +28,11 @@ import { checkoutOf } from "@/lib/places";
 import { repoPath, useStore, type RepoData } from "@/lib/store";
 import { StepList, useTaskEvents } from "./TaskPane";
 import { readMarks, useMarksVersion } from "@/lib/threadMarks";
+import { Board } from "./Board";
 import { StatusMark } from "./StatusMark";
 import { agentName } from "@/lib/model";
 
+const SHOWN = "codenib.inbox.view";
 const GROUPS: { key: Need; label: string }[] = [
   { key: "needs", label: "Needs you" },
   { key: "working", label: "Working" },
@@ -57,6 +60,7 @@ interface Row {
 
 function what(task: Task, need: Need, annotations: Annotation[]): string {
   if (task.status === "needs_review") return "Review the change";
+  if (planWaits(task)) return "Its plan waits for your go";
   if (need === "needs") return task.status === "running" ? "Asks for your OK" : "New answer";
   if (need === "working") return task.progress || (task.status === "queued" ? "Waiting" : "Working");
   if (need === "failed") return task.error ? task.error.slice(0, 60) : "Did not finish";
@@ -234,7 +238,7 @@ export function InboxView() {
   // A task opens as its own view, as the sidebar opens it (a change that
   // waits for review, its review); where it was asked, the page or the file,
   // is the second button. No page takes on a task's worktree by this.
-  const open = (row: Row) => {
+  const open = (row: Pick<Row, "repo" | "task">) => {
     if (row.task.status === "needs_review") return go({ kind: "review", repo: row.repo, task: row.task.id });
     return go({ kind: "task", repo: row.repo, task: row.task.id });
   };
@@ -250,6 +254,12 @@ export function InboxView() {
     else if (row.place.kind === "page") go({ kind: "page", repo: row.repo, page: row.place.page });
   };
   const [expanded, setExpanded] = useState<string | null>(null);
+  // It opens as it was left.
+  const [shown, setShown] = useState(() => localStorage.getItem(SHOWN) ?? "list");
+  const show = (view: string) => {
+    localStorage.setItem(SHOWN, view);
+    setShown(view);
+  };
   const decideDraft = async (repo: string, draft: ThreadDraft, action: "discard" | "send") => {
     const path = repoPath(data[repo], `/threads/drafts/${encodeURIComponent(draft.id)}/${action}`);
     if (!path) return;
@@ -267,22 +277,22 @@ export function InboxView() {
     }
   };
 
-  const Line = ({ row, dense = false }: { row: Row; dense?: boolean }) => {
+  const Line = ({ row }: { row: Row }) => {
     const key = `${row.repo}:${row.task.id}`;
-    const isOpen = !dense && expanded === key;
+    const isOpen = expanded === key;
     return (
       <div key={key} className={isOpen ? "task-item is-open" : "task-item"}>
         <button
           type="button"
-          className={dense ? "task-row is-dense" : "task-row"}
-          aria-expanded={dense ? undefined : isOpen}
-          onClick={() => (dense ? open(row) : setExpanded(isOpen ? null : key))}
+          className="task-row"
+          aria-expanded={isOpen}
+          onClick={() => setExpanded(isOpen ? null : key)}
         >
           <StatusMark status={row.need} />
           <span className="task-main">
             <span className="task-title">{row.title}</span>
             <span className="task-where">
-              {!dense && <span className={row.need === "needs" ? "task-what is-needs" : "task-what"}>{row.what}</span>}
+              <span className={row.need === "needs" ? "task-what is-needs" : "task-what"}>{row.what}</span>
               {row.repoName}
               {row.placeTitle ? ` · ${row.placeTitle}` : ""}
               {tagsOf(row).map((t) => (
@@ -293,22 +303,16 @@ export function InboxView() {
             </span>
           </span>
           <span className="task-age">{row.age}</span>
-          {!dense && <ChevronRight className="task-chev" aria-hidden="true" />}
+          <ChevronRight className="task-chev" aria-hidden="true" />
         </button>
         {isOpen && <TaskSteps row={row} onOpen={() => open(row)} onPlace={() => openPlace(row)} />}
       </div>
     );
   };
 
-  const columns: { label: string; rows: Row[] }[] = [
-    { label: "Needs you", rows: rows.filter((r) => r.need === "needs" || r.need === "failed") },
-    { label: "Working", rows: rows.filter((r) => r.need === "working") },
-    { label: "Done", rows: rows.filter((r) => r.need === "done") },
-  ];
-
   return (
     <div className="inbox">
-      <Tabs defaultValue="list" className="inbox-tabs">
+      <Tabs value={shown} onValueChange={show} className="inbox-tabs">
         <div className="inbox-head">
           <h1 className="inbox-title">
             Inbox.{" "}
@@ -582,14 +586,7 @@ export function InboxView() {
         </TabsContent>
 
         <TabsContent value="board" className="board">
-          {columns.map((c) => (
-            <section key={c.label} className="board-col" aria-label={c.label}>
-              <h2 className="inbox-group-head">
-                {c.label} <span className="inbox-n">{c.rows.length}</span>
-              </h2>
-              {c.rows.map((r) => Line({ row: r, dense: true }))}
-            </section>
-          ))}
+          <Board rows={rows} words={words} open={open} />
         </TabsContent>
       </Tabs>
     </div>

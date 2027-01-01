@@ -62,7 +62,17 @@ from urllib.parse import quote
 
 from ..control import home
 from ..tune import loop as tuning
-from . import comments, context, letters, pictures, previews, sharing, travel, workspace
+from . import (
+    comments,
+    context,
+    letters,
+    limits,
+    pictures,
+    previews,
+    sharing,
+    travel,
+    workspace,
+)
 from .agents import (
     NEW_SESSION,
     STOPPED,
@@ -690,6 +700,7 @@ def dispatch(
     model: str = "",
     effort: str = "",
     mode: str = "",
+    limits: Optional[Dict[str, Any]] = None,
 ) -> Task:
     """Make one task of these annotations and mark them dispatched.
 
@@ -700,6 +711,8 @@ def dispatch(
     With another task queued or running, it is refused, unless ``wait``: then
     it is made ``queued`` all the same, for the caller to run when there is
     room (a local Wiki runs a few at once, each change in its own worktree).
+
+    ``limits`` are what the change may touch and has to pass (see ``limits``).
     """
 
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
@@ -753,6 +766,8 @@ def dispatch(
         )
         if parent:
             task = tasks.update(task.id, parent=parent, parent_turn=parent_turn)
+        if limits:
+            task = tasks.update(task.id, limits=limits)
         for annotation in annotations:
             store.update(annotation.id, status="dispatched", task=task.id)
     return task
@@ -2115,7 +2130,7 @@ def run_task(
                     _fork_note(repo, task.parent, state, here, whole, until) + prompt
                 )
             if keep:
-                prompt += test_hint(worktree, repo, run_dir)
+                prompt += _to_pass(task, worktree, repo, run_dir)
                 prompt += "" if plain else COMMIT_NOTE
                 prompt += letters.directory(repo, task)
             command = (
@@ -2541,9 +2556,11 @@ def _check_and_fix(
     error = message = ""
     _checks(tasks, task_id, worktree, repo, base, by=label)
     for _ in range(_fix_rounds() if fix else 0):
-        checks = tasks.get(task_id).checks or {}
+        now = tasks.get(task_id)
+        checks, astray = now.checks or {}, now.limits.get("outside") or []
+        failed = checks.get("status") in ("failed", "timeout")
         if (
-            checks.get("status") not in ("failed", "timeout")
+            not (failed or astray)
             or not session
             or session.startswith(NEW_SESSION)
             or not _takes_sessions(agent)
@@ -2552,7 +2569,13 @@ def _check_and_fix(
         said = (
             f"CodeNib ran `{checks.get('command') or 'the tests'}` and it failed "
             f"({checks.get('summary') or 'see the output'}); {label} is fixing it"
+            if failed
+            else f"The change touches {len(astray)} "
+            f"{'file' if len(astray) == 1 else 'files'} outside its limits; "
+            f"{label} is putting that right"
         )
+        asks = [limits.outside_prompt(now.limits)] if astray else []
+        asks += [checks_failed_prompt(checks)] if failed else []
         tasks.update(task_id, progress=said)
         if emit is not None:
             try:
@@ -2562,7 +2585,7 @@ def _check_and_fix(
                 log.exception("could not record the fix round")
         run = _run_agent(
             agent,
-            checks_failed_prompt(checks),
+            "\n\n---\n\n".join(asks),
             session=session,
             on_event=emit,
             cwd=worktree,
@@ -2603,14 +2626,38 @@ def check_again(repo: Path, task_id: str, state: Optional[Path] = None) -> Task:
     if worktree is None or not worktree.is_dir():
         raise AnnotationError("this change no longer has a worktree")
     before = task.progress
-    found = run_checks(
-        worktree,
-        repo,
-        tasks.run_dir(task_id),
-        base=task.base or "",
-        others=_others(worktree, task.base),
-    )
-    return tasks.update(task_id, checks=found, progress=before)
+    found = _look(task, worktree, repo, tasks.run_dir(task_id), task.base or "")
+    return tasks.update(task_id, **found, progress=before)
+
+
+def _to_pass(task: Task, worktree: Path, repo: Path, run_dir: Path) -> str:
+    """For the agent's prompt: what CodeNib checks once it is done."""
+
+    if task.limits.get("command"):
+        return limits.note(task.limits)
+    return test_hint(worktree, repo, run_dir) + limits.note(task.limits)
+
+
+def _look(
+    task: Task, worktree: Path, repo: Path, run_dir: Path, base: str, **tests: Any
+) -> Dict[str, Any]:
+    """The task's ``checks``, by the person's command or else the tests, and
+    its ``limits`` with what it touched besides."""
+
+    others = _others(worktree, base)
+    command = str(task.limits.get("command") or "")
+    if command:
+        checks = limits.run(command, worktree, repo, run_dir)
+    else:
+        checks = run_checks(worktree, repo, run_dir, base=base, others=others, **tests)
+    only = task.limits.get("only")
+    if not only:
+        return {"checks": checks}
+    changed = limits.changed(worktree, base)
+    if changed is None:
+        raise AnnotationError("git could not say what this change touches")
+    astray = limits.outside(only, changed - set(others))
+    return {"checks": checks, "limits": {**task.limits, "outside": astray}}
 
 
 def _others(worktree: Path, base: Optional[str]) -> List[str]:
@@ -2649,19 +2696,12 @@ def _checks(
     try:
         run_dir = tasks.run_dir(task_id)
         steps = EventLog(run_dir / EVENTS_FILE).read(limit=100_000)
-        found = run_checks(
-            worktree,
-            repo,
-            run_dir,
-            base=base,
-            events=steps,
-            by=by,
-            others=_others(worktree, base),
-        )
+        task = tasks.get(task_id)
+        found = _look(task, worktree, repo, run_dir, base, events=steps, by=by)
     except Exception as exc:  # noqa: BLE001 - tests are a bonus on the review
         log.exception("could not run the tests of task %s", task_id)
-        found = {"command": "", "status": "error", "summary": str(exc)}
-    tasks.update(task_id, checks=found)
+        found = {"checks": {"command": "", "status": "error", "summary": str(exc)}}
+    tasks.update(task_id, **found)
 
 
 def follow_up(
@@ -2734,7 +2774,7 @@ def follow_up(
         # Those it was sent with, or, resumed after a restart, still has.
         notes = comments.note_for(comments.under_way(store, task.id))
         more = "".join(f"\n\n{part}" for part in (notes, given.text) if part)
-        hint = test_hint(worktree, repo, run_dir)
+        hint = _to_pass(task, worktree, repo, run_dir)
         intro = parking.lost_note(worktree, run_dir)
         bare = bool(getattr(agent, "trusted", False))
         hint += "" if bare else COMMIT_NOTE

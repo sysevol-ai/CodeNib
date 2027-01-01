@@ -238,6 +238,8 @@ export interface Task {
     output?: string;
     seconds?: number;
   };
+  /** What the person let it touch and had it pass. */
+  limits?: Limits;
   /** The versions it tried of code that has to be fast, each measured. */
   trials?: Trials | Record<string, never>;
   /** The permissions its agent waits for. */
@@ -466,9 +468,31 @@ export interface FollowState {
   changed?: string[];
 }
 
+/** What a change may touch and has to pass; none, or no `only`, for any file. */
+export interface Limits {
+  only?: string[];
+  command?: string;
+  /** The files it touched besides `only`, as CodeNib last looked. */
+  outside?: string[];
+}
+
+/** Work written down on the board and not started: no task yet. */
+export interface Card {
+  id: string;
+  text: string;
+  agent: string;
+  model: string;
+  effort: string;
+  mode: string;
+  limits: Limits;
+  created: string;
+}
+
 export interface NotesState {
   annotations: Annotation[];
   tasks: Task[];
+  /** The board's cards, the first at the top; absent from an older CodeNib. */
+  cards?: Card[];
   agents: Agent[];
   mode: string;
   worktree?: FollowState | null;
