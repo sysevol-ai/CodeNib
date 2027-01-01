@@ -1,12 +1,13 @@
-import { Check, FileText, X } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { message } from "@/lib/backend";
 import { agentName, ago, threadSource, type DocEdit, type LessonOutcome } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
+import { hunksOf } from "@/lib/trials";
 import { cn } from "@/lib/utils";
+import { HunkDiff } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
 
 const KIND: Record<DocEdit["kind"], string> = {
@@ -16,31 +17,14 @@ const KIND: Record<DocEdit["kind"], string> = {
   "dead-end": "Dead end",
 };
 
-/** A unified diff as rows: file headers dropped, hunk headers kept. */
-function DiffRows({ diff }: { diff: string }) {
-  const lines = diff.split("\n").filter((l) => l && !l.startsWith("--- ") && !l.startsWith("+++ "));
-  return (
-    <pre className="diff">
-      <code>
-        {lines.map((line, i) => {
-          const sign = line[0];
-          const meta = line.startsWith("@@");
-          return (
-            <span
-              key={i}
-              className={cn("diff-row", meta && "is-meta", sign === "+" && "is-add", sign === "-" && "is-del")}
-            >
-              <span className="diff-n" aria-hidden="true" />
-              <span className="diff-sign" aria-hidden="true">
-                {meta || sign === " " ? "" : sign}
-              </span>
-              <span className="diff-t">{meta ? line : line.slice(1)}</span>
-            </span>
-          );
-        })}
-      </code>
-    </pre>
-  );
+/** Names from the code, in a sentence. */
+function Names({ of }: { of: string[] }) {
+  return of.map((name, i) => (
+    <Fragment key={i}>
+      {i > 0 && ", "}
+      <code>{name}</code>
+    </Fragment>
+  ));
 }
 
 /** After a lesson was written: later threads read on its code, and those
@@ -78,14 +62,22 @@ function LessonSince({ outcome, repo }: { outcome?: LessonOutcome; repo: string 
 }
 
 /** What a finished thread taught, as edits to the repository's own docs:
- *  each with why it matters and where the thread shows it, to keep or drop. */
-export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
+ *  each with why it matters and where the thread shows it, to keep or drop.
+ *  It is read as a change is reviewed: the same head, the same cards, and its
+ *  keys in the bar (*tools*). */
+export function DocUpdateView({ repo, id, tools }: { repo: string; id: string; tools: HTMLElement | null }) {
   const { data, call, refreshDocs, reload, go } = useStore();
   const d = data[repo];
   const update = d?.docUpdates?.proposals.find((p) => p.id === id);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
-  if (!update) return <p className="view-sub">This proposal is no longer here.</p>;
+  if (!update)
+    return (
+      <div className="empty-state">
+        <h2>This proposal is no longer here</h2>
+        <p>It was written to the docs or discarded since.</p>
+      </div>
+    );
   const who = agentName(update.agent);
   const waiting = update.status === "needs_review";
   const kept = update.edits.map((_, i) => i).filter((i) => !skipped.has(i));
@@ -145,118 +137,118 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
       : update.status === "failed"
         ? "failed"
         : "done";
+  const one = refs.length === 1;
   return (
-    <div className="view revision doc-update">
-      <div className="note-who">
-        <StatusMark status={need} />
-        {fix ? (
-          <>
-            {threadSource(update.thread.source)} · {refs.length}{" "}
-            {refs.length === 1 ? "reference" : "references"} · found {ago(update.thread.updated)} ago
-          </>
-        ) : (
-          <>
-            {threadSource(update.thread.source)} · {update.thread.requests}{" "}
-            {update.thread.requests === 1 ? "request" : "requests"} · ended {ago(update.thread.updated)} ago
-          </>
+    <section className="review review-page doc-update" aria-label={fix ? "What no longer holds" : "What this thread taught"}>
+      <div className="review-head">
+        <div className="note-who">
+          <StatusMark status={need} />
+          {fix ? (
+            <>
+              {threadSource(update.thread.source)} · {refs.length} {one ? "reference" : "references"} · found{" "}
+              {ago(update.thread.updated)} ago
+            </>
+          ) : (
+            <>
+              {threadSource(update.thread.source)} · {update.thread.requests}{" "}
+              {update.thread.requests === 1 ? "request" : "requests"} · ended {ago(update.thread.updated)} ago
+            </>
+          )}
+        </div>
+        <h1 className="review-title">
+          {fix ? "What no longer holds." : "What this thread taught."}{" "}
+          <span className="two-tone">{update.thread.title}</span>
+        </h1>
+        {update.status === "working" && (
+          <p className="review-sub" role="status">
+            {fix
+              ? `${who} is finding what each reference points at now.`
+              : `${who} is reading the thread and the docs it touches.`}
+          </p>
         )}
+        {update.status === "failed" && (
+          <p className="review-sub review-failed" role="status">
+            {update.error || `${who} could not finish.`}
+          </p>
+        )}
+        {update.status === "nothing" && (
+          <p className="review-sub">
+            {fix ? "No fix proposed: the document is left as it is." : "Nothing here the docs need: no edit proposed."}
+          </p>
+        )}
+        {update.summary && <p className="review-sub">{update.summary}</p>}
+        {update.status === "applied" && (
+          <p className="review-sub">
+            Written to {(update.written ?? []).join(", ")}. Not committed: it is in your working tree.
+          </p>
+        )}
+        {update.status === "rejected" && <p className="review-sub">Discarded. No file changed.</p>}
       </div>
-      <h1 className="view-title">
-        {fix ? "What no longer holds." : "What this thread taught."}{" "}
-        <span className="two-tone">{update.thread.title}</span>
-      </h1>
+      {tools &&
+        (waiting || update.status === "failed") &&
+        createPortal(
+          <div className="tv-actions">
+            {waiting ? (
+              <>
+                <Button size="sm" disabled={busy || kept.length === 0} onClick={() => void decide("accept")}>
+                  {kept.length === update.edits.length
+                    ? `Write ${kept.length === 1 ? "it" : `all ${kept.length}`} to the docs`
+                    : `Write ${kept.length} of ${update.edits.length} to the docs`}
+                </Button>
+                <Button variant="ghost" size="sm" disabled={busy} title="No file changes" onClick={() => void decide("reject")}>
+                  Discard
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" disabled={busy} onClick={() => void retry()}>
+                {fix ? "Try again" : "Read it again"}
+              </Button>
+            )}
+          </div>,
+          tools,
+        )}
+
       {fix && refs.length > 0 && (
-        <section className="doc-fix-refs" aria-label="References that no longer hold">
-          <p className="view-sub">
-            The code moved under this document: {refs.length === 1 ? "this reference" : "these references"} now{" "}
-            {refs.length === 1 ? "points" : "point"} at nothing.
+        <section className="doc-told" aria-label="References that no longer hold">
+          <p>
+            The code moved under this document: {one ? "this reference" : "these references"} now {one ? "points" : "point"}{" "}
+            at nothing.
           </p>
           <ul>
             {refs.map((r, i) => (
               <li key={i}>
                 <code>{r.text}</code>
-                {r.doc_line ? <span className="muted"> · line {r.doc_line}</span> : null}
-                <span className="doc-fix-why">{r.reason}</span>
+                {r.doc_line ? <span>line {r.doc_line}</span> : null}
+                <span>{r.reason}</span>
               </li>
             ))}
           </ul>
         </section>
       )}
-      {update.status === "working" && (
-        <p className="view-sub">
-          <StatusMark status="working" />{" "}
-          {fix
-            ? `${who} is finding what each reference points at now…`
-            : `${who} is reading the thread and the docs it touches…`}
-        </p>
-      )}
-      {update.status === "failed" && (
-        <>
-          <p className="add-warn">{update.error || `${who} could not finish.`}</p>
-          <div className="walk-nav">
-            <Button size="sm" disabled={busy} onClick={() => void retry()}>
-              {fix ? "Try again" : "Read it again"}
-            </Button>
-          </div>
-        </>
-      )}
-      {update.summary && <p className="view-sub">{update.summary}</p>}
       {hitAgain.length > 0 && (
-        <section className="doc-hit-again" aria-label="Lessons hit again">
-          <p className="add-warn">
-            This thread hit again {hitAgain.length === 1 ? "a lesson" : `${hitAgain.length} lessons`} already in the
-            docs. {hitAgain.length === 1 ? "It was" : "They were"} not found, not clear, or not followed:
+        <section className="doc-told" aria-label="Lessons hit again">
+          <p className="doc-look">
+            This thread hit again {hitAgain.length === 1 ? "a lesson" : `${hitAgain.length} lessons`} already in the docs.{" "}
+            {hitAgain.length === 1 ? "It was" : "They were"} not found, not clear, or not followed.
           </p>
           <ul>
             {hitAgain.map((l) => (
               <li key={l.id}>
-                <button
-                  type="button"
-                  className="doc-lesson-link"
-                  onClick={() => go({ kind: "docupdate", repo, id: l.proposal })}
-                >
+                <button type="button" className="doc-lesson-link" onClick={() => go({ kind: "docupdate", repo, id: l.proposal })}>
                   <code>{l.path}</code> · {l.why}
                 </button>
-                {quote(l.id) && <blockquote className="revision-comment doc-edit-evidence">{quote(l.id)}</blockquote>}
+                {quote(l.id) && <blockquote className="doc-quote">{quote(l.id)}</blockquote>}
               </li>
             ))}
           </ul>
         </section>
-      )}
-      {update.status === "nothing" && (
-        <p className="view-sub">
-          {fix ? "No fix proposed: the document is left as it is." : "Nothing here the docs need: no edit proposed."}
-        </p>
       )}
 
       {update.edits.map((edit, i) => {
         const done = update.status === "applied" && update.applied?.includes(i);
         return (
-          <section key={i} className={cn("doc-edit", skipped.has(i) && "is-skipped")}>
-            <header className="doc-edit-head">
-              {waiting && (
-                <Checkbox
-                  checked={!skipped.has(i)}
-                  aria-label={`Keep the edit to ${edit.path}`}
-                  onCheckedChange={(on) =>
-                    setSkipped((s) => {
-                      const next = new Set(s);
-                      if (on) next.delete(i);
-                      else next.add(i);
-                      return next;
-                    })
-                  }
-                />
-              )}
-              <span className="doc-edit-kind" data-kind={fix ? "fix" : edit.kind}>
-                {fix ? "Fix" : KIND[edit.kind]}
-              </span>
-              <FileText aria-hidden="true" />
-              <span className="doc-edit-path">{edit.path}</span>
-              {edit.creates && <span className="doc-edit-new">new file</span>}
-              {done && <span className="hunk-done">Applied</span>}
-            </header>
-            <p className="doc-edit-why">{edit.why}</p>
+          <section key={i} className={cn("doc-edit", skipped.has(i) && "is-skipped")} aria-label={edit.path}>
+            <p className="doc-why">{edit.why}</p>
             {done && <LessonSince outcome={lessons.get(`l:${update.id}:${i}`)} repo={repo} />}
             {(edit.recurs?.length ?? 0) > 0 && (
               <div className="doc-edit-recurs">
@@ -271,22 +263,53 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
                 ))}
               </div>
             )}
+            {edit.evidence && <blockquote className="doc-quote">{edit.evidence}</blockquote>}
             {(edit.unverified?.length ?? 0) > 0 && (
-              <p className="add-warn">
-                Not found in this checkout: {edit.unverified!.map((n) => `\`${n}\``).join(", ")}. The agent may have
-                taken {edit.unverified!.length === 1 ? "it" : "them"} from the thread without checking the code.
+              <p className="doc-look">
+                Not found in this checkout: <Names of={edit.unverified!} />. The agent may have taken{" "}
+                {edit.unverified!.length === 1 ? "it" : "them"} from the thread without checking the code.
               </p>
             )}
-            {edit.evidence && <blockquote className="revision-comment doc-edit-evidence">{edit.evidence}</blockquote>}
-            <DiffRows diff={edit.diff} />
+            <div className="hunk rv-file">
+              <div className="hunk-head">
+                <span className="mono hunk-file">{edit.path}</span>
+                <span className="hunk-range">
+                  {fix ? "Fix" : KIND[edit.kind]}
+                  {edit.creates && " · new file"}
+                </span>
+                {waiting && (
+                  <label className="rv-seen">
+                    <input
+                      type="checkbox"
+                      checked={!skipped.has(i)}
+                      onChange={(e) => {
+                        const next = new Set(skipped);
+                        if (e.target.checked) next.delete(i);
+                        else next.add(i);
+                        setSkipped(next);
+                      }}
+                    />
+                    Keep
+                  </label>
+                )}
+                {done && <span className="rv-seen">Written</span>}
+              </div>
+              {hunksOf(edit.diff).map((h) => (
+                <div key={h.header} className="rv-hunk">
+                  <div className="rv-hunk-head">
+                    <span className="mono rv-at">{h.header}</span>
+                  </div>
+                  <HunkDiff hunk={{ ...h, path: edit.path }} bare />
+                </div>
+              ))}
+            </div>
           </section>
         );
       })}
 
       {fix && still.length > 0 && update.edits.length > 0 && (
-        <p className="add-warn">
-          Still pointing at nothing after these edits:{" "}
-          {still.map((r) => `\`${r.text}\``).join(", ")}.
+        <p className="doc-look">
+          Still pointing at nothing after these edits: <Names of={still.map((r) => r.text)} />.
         </p>
       )}
 
@@ -304,25 +327,6 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
           </ul>
         </details>
       )}
-
-      {waiting && (
-        <div className="walk-nav">
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => void decide("reject")}>
-            <X />
-            Discard
-          </Button>
-          <Button size="sm" disabled={busy || kept.length === 0} onClick={() => void decide("accept")}>
-            <Check />
-            {kept.length === update.edits.length
-              ? `Write ${kept.length === 1 ? "it" : `all ${kept.length}`} to the docs`
-              : `Write ${kept.length} of ${update.edits.length} to the docs`}
-          </Button>
-        </div>
-      )}
-      {update.status === "applied" && (
-        <p className="view-sub">Written to {(update.written ?? []).join(", ")}. Not committed: it is in your working tree.</p>
-      )}
-      {update.status === "rejected" && <p className="view-sub">Discarded. No file changed.</p>}
-    </div>
+    </section>
   );
 }

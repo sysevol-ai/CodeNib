@@ -6,11 +6,11 @@
   grid-template-rows: auto minmax(0, 1fr) auto;
   flex: 1;
   min-height: 0;
-  background: var(--desk);
+  background: var(--sheet);
 }
 
 .rp-wait {
-  padding: 40px;
+  padding: 28px 24px 28px 48px;
 }
 
 .rp-head {
@@ -18,7 +18,7 @@
   align-items: flex-start;
   gap: 24px;
   height: 104px;
-  padding: 18px 28px 0;
+  padding: 18px 24px 0 48px;
 }
 
 .rp-words {
@@ -125,7 +125,7 @@
 .rp-field {
   position: relative;
   min-width: 0;
-  margin: 0 20px 0 28px;
+  margin: 0 20px 0 48px;
 }
 
 .rp-field canvas {
@@ -204,7 +204,7 @@
 .rp-story {
   overflow: auto;
   min-width: 0;
-  padding: 0 28px 28px 20px;
+  padding: 0 24px 28px 20px;
   overscroll-behavior: contain;
 }
 
@@ -305,7 +305,7 @@
   display: flex;
   align-items: center;
   height: var(--bar);
-  background: var(--desk);
+  background: var(--sheet);
 }
 
 .rp-file-name {
@@ -429,21 +429,23 @@
   font-size: 13px;
 }
 
+/* The commits run from the page's edge, under the code they wrote. The key
+   that plays them stands in the 24px before, in the middle of their bars. */
 .rp-foot {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
-  padding: 14px 28px 12px;
+  gap: 4px;
+  padding: 14px 24px 12px 20px;
 }
 
-.rp-play {
-  margin-top: 9px;
+.rp-foot > .rp-play {
+  margin: 11px 0 0;
 }
 
 .rp-speed {
   width: 34px;
-  height: 28px;
-  margin-top: 9px;
+  height: 24px;
+  margin: 11px 0 0 12px;
   border-radius: 4px;
   color: var(--muted-ink);
   font-size: 13px;
@@ -564,7 +566,7 @@
   margin-left: -2.5px;
   border: 1px solid var(--muted-ink);
   border-radius: 50%;
-  background: var(--desk);
+  background: var(--sheet);
 }
 
 /* Filled where code came of the words. */

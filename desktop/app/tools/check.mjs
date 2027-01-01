@@ -167,6 +167,97 @@ async function audit(page, label) {
       const type = getComputedStyle(el);
       if (parseFloat(type.wordSpacing) < -0.4 * parseFloat(type.fontSize)) issues.push(`words run together at ${type.fontSize}: ${says(el)}`);
     }
+    // Type has five sizes and three weights, and a corner is 6px for a box, 4
+    // for a key and 1 to 3 for a mark. design-check.py holds the sheets to them;
+    // a class of Tailwind's and what the browser sets by itself pass it by.
+    const type = new Set();
+    const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (all.nextNode()) {
+      const el = all.currentNode.parentElement;
+      if (!all.currentNode.data.trim() || el.closest("script, style, noscript, .sr-only") || !shown(el)) continue;
+      const [size, weight] = [parseFloat(getComputedStyle(el).fontSize), +getComputedStyle(el).fontWeight];
+      if (![13, 14, 16, 22, 28].includes(size)) type.add(`type of ${size}px, a size of its own: ${says(el)}`);
+      if (![400, 500, 600].includes(weight)) type.add(`type at ${weight}, a weight of its own: ${says(el)}`);
+    }
+    for (const el of document.querySelectorAll("body *")) {
+      const cs = getComputedStyle(el);
+      const drawn = cs.backgroundColor !== "rgba(0, 0, 0, 0)" || parseFloat(cs.borderTopWidth) > 0 || cs.boxShadow !== "none";
+      if (!drawn || el.closest("svg") || !shown(el)) continue;
+      for (const corner of [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius])
+        if (!corner.includes("%") && parseFloat(corner) < 100 && ![0, 1, 2, 3, 4, 6].includes(parseFloat(corner))) type.add(`a corner of ${corner}, one of its own: ${says(el)}`);
+    }
+    issues.push(...type);
+    // One edge (desktop/DESIGN.md): the lines of a page begin 48px into its
+    // column, with a word, a field or an icon, and the 24px before them hold a
+    // mark and no words. So the first line of a page begins on the edge, and so
+    // does any line that begins near it. The pages that no step opened stood at
+    // 64 and at 72 for as long as this was measured by hand, a place at a time.
+    const column = ".window-main, .agent-panel";
+    const elsewhere = [
+      ".toolbar, .file-tabs, .find-bar, .tv-tabs, .web-bar, .ag-head", // a bar: its icon is at 16 and its words after that
+      "pre, table, .cm-editor, .code-rows, .diff, svg", // code after its line numbers, and what is drawn
+      "[role=dialog], [role=menu], [role=listbox], [role=tooltip], .ag-menu, .rp-tip, .fe-ask", // what floats over the page
+      "[data-slot=button], .seg, .ag-chip", // a key or a chip: its plate stands on the edge, not its words
+      ".welcome", // centred: no page has begun
+      ".sr-only",
+    ].join(", ");
+    for (const main of document.querySelectorAll(column)) {
+      const from = main.getBoundingClientRect().left;
+      const words = [];
+      const on = (x) => x > 47 && x < 50;
+      // A box that is drawn on the edge keeps what it holds at an inset of its own.
+      const boxed = (el) => {
+        for (let up = el; up && up !== main; up = up.parentElement) {
+          const cs = getComputedStyle(up);
+          const drawn = (parseFloat(cs.borderLeftWidth) > 0 && cs.borderLeftColor !== "rgba(0, 0, 0, 0)") || cs.backgroundColor !== "rgba(0, 0, 0, 0)";
+          if (drawn && on(up.getBoundingClientRect().left - from)) return true;
+        }
+        return false;
+      };
+      const walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const [node, el] = [walk.currentNode, walk.currentNode.parentElement];
+        const text = node.data.trim();
+        if (!text || el.closest(column) !== main || el.closest(elsewhere) || !shown(el)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) {
+          const [x, end] = [r.left - from, r.right - from];
+          if (r.width <= 1 || r.bottom <= 0 || r.top >= innerHeight) continue;
+          if (text.length === 1 && x >= 23 && end <= 41) continue; // a letter in the box of a mark
+          words.push({ el, text: text.slice(0, 30), x, top: r.top, bottom: r.bottom });
+        }
+      }
+      for (const el of main.querySelectorAll("textarea, input, svg")) {
+        const r = el.getBoundingClientRect();
+        if (el.closest(column) !== main || el.parentElement.closest(elsewhere) || !shown(el) || r.width <= 1 || r.bottom <= 0 || r.top >= innerHeight) continue;
+        const cs = getComputedStyle(el);
+        const icon = el.tagName === "svg";
+        // Its own width about its middle: a mark that turns takes more room than that as it goes.
+        const [wide, middle] = [parseFloat(cs.width), (r.left + r.right) / 2 - from];
+        if (icon && (wide > 20 || (middle - wide / 2 >= 23 && middle + wide / 2 <= 41))) continue; // a drawing, or a mark in its box
+        const x = icon ? middle - wide / 2 : r.left - from + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+        words.push({ el, text: icon ? "an icon" : "a field", x, top: r.top, bottom: r.bottom });
+      }
+      const where = (w) => `${w.text} in ${(w.el.parentElement.getAttribute("class") || w.el.parentElement.tagName).split(" ")[0]}`;
+      // Two words stand on one line when each has its middle beside the other.
+      const beside = (a, b) => Math.abs(a.top + a.bottom - b.top - b.bottom) < Math.max(a.bottom - a.top, b.bottom - b.top);
+      const near = new Set();
+      for (const w of words) {
+        if (w.x < 20 || w.x > 60 || on(w.x)) continue;
+        // A number set to the right of its column ends on a line, as a figure does.
+        if (/right|end/.test(getComputedStyle(w.el).textAlign) || words.some((b) => b.x < w.x - 1 && beside(w, b)) || boxed(w.el)) continue;
+        near.add(`words at ${Math.round(w.x)}px, not on the page's edge at 48: ${where(w)}`);
+      }
+      issues.push(...near);
+      // What is scrolled away was the first line, not what shows now.
+      const top = words.reduce((a, b) => (b.top < a.top ? b : a), words[0]);
+      if (!top) continue;
+      let scrolled = false;
+      for (let up = top.el; up && up !== main; up = up.parentElement) scrolled ||= up.scrollTop > 0;
+      const first = words.filter((w) => beside(w, top)).reduce((a, b) => (b.x < a.x ? b : a));
+      if (!scrolled && !on(first.x) && !boxed(first.el)) issues.push(`a page whose first line begins at ${Math.round(first.x)}px, not 48: ${where(first)}`);
+    }
     // A drawing cuts what passes its edge: a label of a chart ends inside it.
     for (const el of document.querySelectorAll("svg text")) {
       const art = el.ownerSVGElement;

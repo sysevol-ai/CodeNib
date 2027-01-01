@@ -380,7 +380,8 @@ export BELOW='((q, left) => {
 })((s) => document.querySelector(s), (e) => e.getBoundingClientRect().left)'
 # Through a file: the bash of macOS (3.2) misreads quotes inside "$(... <<PY)".
 python3 - "$REPO" "$TREE" "$NOTES" > "$WORK/steps.json" <<'PY'
-import json, os, sys
+import json, os, sys, time
+from datetime import datetime, timezone
 repo, tree, notes = sys.argv[1:]
 code = "(document.querySelector('.file-editor .cm-content')?.textContent || '')"
 # Where words stand and how they are set, kept to compare after a step: the
@@ -425,6 +426,61 @@ def edge(*places):
     return ("((m) => " + json.dumps(list(places)) + ".every((q) => ((e) => !!e && Math.abs("
             "e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft) - m - 48) <= 1)"
             "(document.querySelector(q))))(document.querySelector('.window-main').getBoundingClientRect().left)")
+# What to do with what a page shows stands in its bar.
+def keys(*names):
+    return ("[...document.querySelectorAll('.toolbar .tv-actions button')].map((b) => b.textContent.trim()).join(' | ') === "
+            + json.dumps(" | ".join(names)))
+# Two columns of one width, side by side.
+pair = "((a, b) => Math.abs(a.width - b.width) <= 1 && a.top === b.top && b.left > a.right)(...[...document.querySelectorAll('.revision-pair > section')].map((e) => e.getBoundingClientRect()))"
+# What a colour of the sheet is on the page, to hold another against.
+def coloured(at, token):
+    return ("((e, probe) => { probe.style.color = 'var(" + token + ")'; document.body.append(probe); const want = getComputedStyle(probe).color; probe.remove();"
+            " return !!e && getComputedStyle(e).color === want; })(document.querySelector(" + json.dumps(at) + "), document.createElement('i'))")
+def opened(view, answers=None):
+    """The page of *view*, with *answers* in place of the service's."""
+    stored = "" if answers is None else f"localStorage.setItem('codenib.mock-answers', {json.dumps(json.dumps(answers))}); "
+    return stored + f"localStorage.setItem('codenib.last-view', {json.dumps(json.dumps({'repo': repo, **view}))}); location.reload()"
+# What no stand-in agent makes: changes proposed to the docs from a thread and
+# from a comment, and edits of the person's own that are not committed.
+now = time.time()
+ago = lambda hours: datetime.fromtimestamp(now - hours * 3600, timezone.utc).isoformat().replace("+00:00", "Z")
+thread = {"key": "claude-code:s1", "source": "claude-code", "id": "s1", "title": "Make the discount apply once", "started": ago(5), "updated": ago(2), "requests": 6}
+diff = lambda path, *lines: f"--- a/{path}\n+++ b/{path}\n" + "\n".join(lines) + "\n"
+update = lambda id, status, **more: {"id": id, "thread": thread, "agent": "claude", "status": status, "created": now - 7200, "edits": [], "dropped": [], **more}
+gone = {"kind": "symbol", "text": "pricing.total_of", "reason": "pricing.py has no total_of; total is close", "doc_line": 4}
+made = {
+    "GET .*/doc-updates$": {"watching": True, "threads": [], "proposals": [
+        update("p1", "needs_review", summary="Two things this thread learned are not in the docs.", edits=[
+            {"path": "docs/pricing.md", "kind": "gotcha", "why": "The total was a cent off until the rounding moved out of the loop.",
+             "evidence": "Rounding each price first is what made the basket of three wrong.", "unverified": ["round_total"],
+             "recurs": [{"key": "codex:a", "agent": "codex", "started": ago(90), "title": "Why is the total off by one cent?"}],
+             "diff": diff("docs/pricing.md", "@@ -3,2 +3,3 @@", " # Pricing", "-`total` adds the prices up.", "+`total` adds the prices up and rounds once, at the end.", "+Round inside the loop and a basket of three is a cent off.")},
+            {"path": "AGENTS.md", "kind": "convention", "why": "Two sessions looked for how the tests are run.", "evidence": "", "creates": True,
+             "diff": diff("AGENTS.md", "@@ -0,0 +1,2 @@", "+# Notes for agents", "+- Run `pytest -q` from the repository's root.")}],
+            dropped=[{"path": "docs/pricing.md", "kind": "decision", "why": "Codes are read in capitals", "reason": "already said there"}],
+            hit_again=["l:p0:0"], hits=[{"id": "l:p0:0", "evidence": "It added 0.1 to a price again."}]),
+        update("f1", "needs_review", summary="The function was renamed.", broken=[gone], still_broken=[gone],
+               thread={**thread, "source": "docs", "title": "Pricing", "updated": ago(1), "requests": 0},
+               edits=[{"path": "docs/pricing.md", "kind": "gotcha", "why": "It says total_of, which is total now.", "evidence": "",
+                       "diff": diff("docs/pricing.md", "@@ -4,1 +4,1 @@", "-`total_of` adds the prices up.", "+`total` adds the prices up.")}]),
+        update("p2", "working"), update("p3", "failed", error="The agent stopped before it answered.")],
+        "lessons": [{"id": "l:p0:0", "proposal": "p0", "index": 0, "path": "AGENTS.md", "kind": "convention", "why": "Prices are whole cents",
+                     "written": now - 90000, "seen_before": 0, "threads": 2, "hit_again": [], "in_docs": True}]},
+    "GET .*/revisions$": {"revisions": [
+        {"id": "r1", "page": "doc--docs-pricing", "page_title": "Pricing", "quote": "total adds the prices up", "comment": "Say where the rounding happens.",
+         "agent": "claude", "original": "`total` adds the prices up.", "replacement": "`total` adds the prices up, and rounds once at the end.",
+         "summary": "It now says where the rounding happens.", "status": "needs_review", "created": now - 2600}]},
+    "GET .*/uncommitted/docs": {"docs": [
+        {"id": "doc--docs-pricing", "path": "docs/pricing.md", "title": "Pricing", "files": ["shop/pricing.py"], "sections": ["Totals"]},
+        {"id": "doc--readme", "path": "README.md", "title": "Shop", "files": ["shop/pricing.py"], "broken": [{"text": "total_of", "line": 12, "reason": "says total_of, which is gone"}]}]},
+    "GET .*/uncommitted": {
+        "branch": "fix-total", "against": "origin/main", "ahead": 2, "commits": [{"sha": "9be8ade7", "subject": "fix: round the total once"}],
+        "files": [{"path": "shop/pricing.py", "kind": "modified"}, {"path": "shop/basket.py", "kind": "new"}, {"path": "docs/pricing.md", "kind": "modified"}, {"path": "shop/old_prices.py", "kind": "deleted"}],
+        "added": 5, "deleted": 2, "truncated": False, "hunks": [
+            {"id": "h1", "path": "shop/pricing.py", "header": "@@ -5,2 +5,3 @@ PRICES", "added": 2, "deleted": 1, "lines": [" def total(names):", "-    return sum(PRICES[name] for name in names)", "+    prices = [PRICES[name] for name in names]", "+    return round(sum(prices), 2)"]},
+            {"id": "h2", "path": "shop/basket.py", "header": "@@ -0,0 +1,2 @@", "added": 2, "deleted": 0, "lines": ["+from shop.pricing import total", "+BASKET = []"]},
+            {"id": "h3", "path": "docs/pricing.md", "header": "@@ -3,1 +3,1 @@", "added": 1, "deleted": 1, "lines": ["-`total_of` adds the prices up.", "+`total` adds the prices up."]}]},
+}
 # One height: every bar and head is as high as the title bar.
 bars = ("[...document.querySelectorAll('.toolbar, .sb-foot, .task-view > .tv-head, .file-tabs, .rv-file > .hunk-head')]"
         ".every((b) => Math.abs(b.getBoundingClientRect().height - 36) <= 1)")
@@ -1410,6 +1466,48 @@ print(json.dumps([
     {"name": "14wd2c-docs-end", "run": "window.__TAURI__.core.invoke = window.__api; document.querySelector('.inbox-broken').open = false", "settle": 100},
     {"name": "14wd3-report", "run": "window.__MENU__('report-problem')", "wait": ".report-dialog", "settle": 300, "expect": "/macOS 15.1/.test(document.querySelector('.report-dialog .report-text').textContent)"},
     {"name": "14wd4-back", "press": "Escape", "settle": 200, "run": "window.__MENU__('go-back')", "expect": "!document.querySelector('.report-dialog')"},
+    # What an agent proposes for the docs, what the person changed and has not
+    # committed, and what did not open. No step had shown these pages, and they
+    # kept an edge, boxes and keys of their own while every other page was
+    # brought to the look: they are a review's head, cards, and keys in the bar.
+    {"name": "14wf-taught", "run": opened({"kind": "docupdate", "id": "p1"}, made), "wait": ".doc-edit >> nth=1", "timeout": 20000, "settle": 500,
+     "expect": f"{edge('.review-title', '.doc-look', '.doc-why', '.doc-dropped')} && {bars} && {cornered}"
+               f" && {keys('Write all 2 to the docs', 'Discard')} && document.querySelectorAll('.doc-edit > .rv-file').length === 2"
+               # A document's words are words: only its marks are coloured.
+               " && !document.querySelector('.doc-edit .hljs-keyword') && !!document.querySelector('.doc-edit .hljs-code')"
+               # What to look at is amber. Red is for what failed.
+               f" && {coloured('.doc-told .doc-look', '--warn')} && {coloured('.doc-edit .doc-look', '--warn')}"},
+    {"name": "14wf1-skip", "click": ".doc-edit .rv-seen", "settle": 300,
+     "expect": f"{keys('Write 1 of 2 to the docs', 'Discard')} && document.querySelectorAll('.doc-edit.is-skipped').length === 1"},
+    {"name": "14wf2-fix", "run": opened({"kind": "docupdate", "id": "f1"}), "wait": ".doc-edit", "timeout": 20000, "settle": 500,
+     "expect": f"{edge('.review-title', '.doc-told p', '.doc-told li', '.doc-why')} && {keys('Write it to the docs', 'Discard')}"
+               " && !/`/.test([...document.querySelectorAll('.doc-look')].map((e) => e.textContent).join())"},
+    {"name": "14wf3-failed", "run": opened({"kind": "docupdate", "id": "p3"}), "wait": ".review-failed", "timeout": 20000, "settle": 500,
+     "expect": f"{edge('.review-title', '.review-failed')} && {keys('Read it again')} && {coloured('.review-failed', '--danger')}"},
+    {"name": "14wf4-reads", "run": opened({"kind": "docupdate", "id": "p2"}), "wait": ".doc-update .status-spin", "timeout": 20000, "settle": 500,
+     "expect": f"{edge('.review-title', '.review-sub')} && {keys()} && document.querySelectorAll('.doc-update .status-spin').length === 1"},
+    {"name": "14wf5-improve", "run": opened({"kind": "revision", "id": "r1"}), "wait": ".revision-pair", "timeout": 20000, "settle": 500,
+     "expect": f"{edge('.review-title', '.revision-pair')} && {pair} && {keys('Use the new paragraph', 'Discard')}"},
+    # Your own edits: a row's letter is its mark, and which edits is a switch of the bar.
+    {"name": "14wf6-edits", "run": opened({"kind": "uncommitted"}), "wait": ".uncommitted .hunk", "timeout": 20000, "settle": 500,
+     "expect": f"{edge('.review-title', '.unc-file .mono', '.unc-docs h3', '.unc-docs .mono')} && {bars} && {cornered}"
+               " && [...document.querySelectorAll('.unc-file')].every((r) => Math.abs(r.getBoundingClientRect().height - 28) <= 1)"
+               " && document.querySelector('.toolbar .seg [role=radio][aria-checked=true]').textContent === 'Uncommitted'"
+               f" && {coloured('.unc-file [data-kind=new]', '--ok')} && {coloured('.unc-file [data-kind=deleted]', '--danger')}"},
+    {"name": "14wf7-branch", "click": ".toolbar .seg-option >> nth=1", "wait": ".unc-commits", "settle": 400, "expect": edge(".review-title", ".unc-commits")},
+    # A project that opens, and one that did not, with what it said last.
+    {"name": "14wf8-opening", "run": "window.__state = (status, error = '') => window.__TAURI__.core.invoke('repositories').then(([one]) => window.__MOCK_EMIT__('codenib://status', { ...one, status, error })); window.__state('starting')",
+     "wait": ".opening-quiet", "settle": 700, "expect": edge(".opening-quiet > span")},
+    {"name": "14wf9-stopped", "run": "for (const line of ['Views:', '  bm25           fresh (0.41s)', '  symbol_graph   stopped']) window.__MOCK_EMIT__('codenib://progress', { repo: " + json.dumps(repo).replace('"', "'") + ", line }); window.__state('failed', 'The index could not be read')",
+     "wait": ".opening-log", "settle": 300, "expect": edge(".opening h1", ".opening .lead", ".opening-log")},
+    {"name": "14wfa-said", "click": ".opening-log summary", "settle": 300, "expect": f"document.querySelector('.opening-log').open && {edge('.opening-log')}"},
+    {"name": "14wfb-gone", "run": opened({"kind": "docupdate", "id": "nothing"}), "wait": ".empty-state", "timeout": 20000, "settle": 400, "expect": edge(".empty-state h2", ".empty-state p")},
+    {"name": "14wfc-history", "run": opened({"kind": "replay"}, {"GET .*/replay": {"__error": "git log stopped: the repository has no commits"}}), "wait": ".empty-state", "timeout": 20000, "settle": 400,
+     "expect": edge(".empty-state h2", ".empty-state p")},
+    # A page seen before shows from its copy: one that does not open was never seen.
+    {"name": "14wfd-page", "run": "Object.keys(localStorage).filter((k) => k.startsWith('codenib.page:')).forEach((k) => localStorage.removeItem(k)); " + opened({"kind": "page", "page": "doc--docs-pricing"}, {"GET .*/wiki/doc--": {"__error": "The page could not be read"}}), "wait": ".empty-state", "timeout": 20000, "settle": 400,
+     "expect": f"{edge('.empty-state h2', '.empty-state p')} && {bars}"},
+    {"name": "14wfe-end", "run": "localStorage.removeItem('codenib.mock-answers')", "settle": 100},
     # A workflow: the agents it starts, by phase, in one line of the thread.
     # The edge of the docs and files ends above the bar: it takes no click there.
     {"name": "14x-start", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start-row .status-mark", "settle": 500,

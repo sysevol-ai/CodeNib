@@ -1,15 +1,11 @@
 /* The real window: everything the prototype drew as a picture of a window is
-   now the window itself. Same tokens, same scale (13 / 16 / 22 / 34). */
+   now the window itself. */
 
 html,
 body,
 #root {
   height: 100%;
   overflow: hidden;
-}
-
-body {
-  background: var(--sheet);
 }
 
 .app-window {
@@ -101,33 +97,36 @@ body {
 .welcome,
 .opening,
 .empty-state {
-  max-width: 640px;
-  padding: 88px 32px 48px 72px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 16px;
 }
 
-.welcome h1,
-.opening h1 {
+/* A page that is not there yet, or did not open: its words begin where the
+   page's would, on its edge and at its first line. */
+.opening,
+.empty-state {
+  gap: 12px;
+  padding: 28px 24px 48px 48px;
+}
+
+:is(.opening, .empty-state) > * {
+  max-width: 640px;
+}
+
+.welcome h1 {
   margin: 0;
-  font-size: 28px;
-  line-height: 40px;
-  font-weight: 600;
-  letter-spacing: -0.04em;
   display: flex;
   align-items: center;
-  gap: 12px;
 }
 
-.opening h1 .status-spin {
-  width: 24px;
-  height: 24px;
+.opening h1,
+.empty-state h2 {
+  margin: 0;
 }
 
-.welcome .lead,
-.opening .lead {
+.welcome .lead {
   margin: 0;
   font-size: 16px;
   line-height: 26px;
@@ -157,12 +156,8 @@ body {
   color: var(--ink);
 }
 
-.empty-state h2 {
-  margin: 0;
-  font-size: 22px;
-  line-height: 30px;
-}
-
+/* What it says is a sentence under a title, as on a review. */
+.opening .lead,
 .empty-state p {
   margin: 0;
   color: var(--ink-2);
@@ -445,66 +440,6 @@ body {
   max-width: 1040px;
 }
 
-/* ---------- segmented choices (add dialog tabs, page writer) ---------- */
-.segmented {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--well);
-  max-width: 100%;
-}
-
-.segment {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ink-2);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.segment svg {
-  width: 14px;
-  height: 14px;
-}
-
-.segment:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-.segment[data-active="yes"] {
-  background: var(--sheet);
-  color: var(--ink);
-  box-shadow: var(--shadow-box);
-}
-
-.segment:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.segment-note {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--muted-ink);
-}
-
-.add-tabs {
-  align-self: flex-start;
-}
-
-.add-option.is-block {
-  flex-direction: column;
-  gap: 8px;
-  cursor: default;
-}
-
 .add-warn {
   margin: 0;
   font-size: 13px;
@@ -697,20 +632,10 @@ button.sb-service:hover {
   color: var(--muted-ink);
 }
 
-.page-wait h2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 22px;
-  font-weight: 600;
-}
-
-.page-wait p {
-  margin: 0;
-  max-width: 520px;
-  color: var(--ink-2);
-  line-height: 24px;
+/* What is under way turns in the 24px before its words. */
+.empty-state :is(h2, .empty-wait) > .status-mark {
+  margin: 0 8px 0 -24px;
+  vertical-align: -3px;
 }
 
 .page-wait .page-wait-meta {
@@ -960,38 +885,24 @@ button.sb-service:hover {
 }
 
 /* ---------- a proposed paragraph, beside the one it replaces ---------- */
-.revision-comment {
-  margin: 0;
-  max-width: 720px;
-  padding: 8px 14px;
-  background: color-mix(in oklab, var(--mark) 12%, var(--sheet));
-  color: var(--ink-2);
-  font-size: 14px;
-  line-height: 24px;
-}
-
 .revision-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
-  max-width: 1040px;
+  margin-top: 12px;
 }
 
 .revision-pair h2 {
   margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
   color: var(--muted-ink);
 }
 
 .revision-pair .article {
-  padding: 14px 16px;
-  border: 1px solid var(--line);
+  padding: 12px;
+  border: 1px solid var(--line-soft);
   border-radius: 6px;
   font-size: 14px;
-  line-height: 25px;
+  line-height: 24px;
 }
 
 .revision-old {
@@ -1124,10 +1035,10 @@ button.sb-service:hover {
 .hist-sum {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 6px 2px;
+  padding: 6px 8px;
   text-align: left;
   font-size: 13px;
   color: var(--ink);
@@ -1139,6 +1050,7 @@ button.sb-service:hover {
 }
 
 .hist-sum .sb-chev {
+  order: 1;
   width: 12px;
   height: 12px;
   flex: none;
@@ -1149,6 +1061,7 @@ button.sb-service:hover {
   width: 14px;
   height: 14px;
   flex: none;
+  margin: 0 1px;
   color: var(--muted-ink);
 }
 
@@ -1180,7 +1093,7 @@ button.sb-service:hover {
   display: grid;
   gap: 8px;
   justify-items: start;
-  padding: 2px 0 12px 38px;
+  padding: 2px 8px 12px 32px;
 }
 
 .hist-turn {
@@ -1251,8 +1164,9 @@ button.sb-service:hover {
 .cb-session {
   display: grid;
   gap: 2px;
-  width: 100%;
-  padding: 5px 4px;
+  width: calc(100% + 32px);
+  margin-left: -32px;
+  padding: 5px 8px;
   text-align: left;
   border-radius: 6px;
   cursor: pointer;
@@ -1265,7 +1179,7 @@ button.sb-service:hover {
 .cb-session-title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   color: var(--ink);
 }
@@ -1274,6 +1188,7 @@ button.sb-service:hover {
   width: 14px;
   height: 14px;
   flex: none;
+  margin: 0 1px;
 }
 
 .cb-session-outcome {
@@ -1281,11 +1196,11 @@ button.sb-service:hover {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  padding-left: 19px;
+  padding-left: 24px;
 }
 
 .cb-session-files {
-  padding-left: 19px;
+  padding-left: 24px;
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -1414,13 +1329,14 @@ button.sb-service:hover {
   align-items: center;
   gap: 8px;
   height: 32px;
-  padding: 0 14px 0 16px;
+  padding: 0 14px 0 24px;
 }
 
 .cb-line > svg {
   width: 14px;
   height: 14px;
   flex: none;
+  margin: 0 1px;
   color: var(--muted-ink);
 }
 
@@ -1449,7 +1365,7 @@ button.sb-service:hover {
 }
 
 .cb-main {
-  padding: 0 16px 8px 38px;
+  padding: 0 16px 8px 48px;
 }
 
 .cb-chip {
@@ -2635,6 +2551,7 @@ button.sb-service:hover {
   flex: none;
   width: 14px;
   height: 14px;
+  margin: 0 1px;
 }
 .tp-wait[data-live="yes"] {
   color: var(--ink-2);
@@ -2844,11 +2761,6 @@ code.md-file:hover {
 
 .arch-empty > p {
   margin: 8px 0 20px;
-}
-
-.view-title .arch-of {
-  color: var(--muted-ink);
-  font-weight: 500;
 }
 
 .arch-summary {
@@ -4611,22 +4523,16 @@ mark.match {
   color: var(--warn);
 }
 
-.unc-plus {
-  color: var(--ok);
-  font-variant-numeric: tabular-nums;
+/* How much a change is, after how many files it is in. */
+.review-title > .rv-sum {
+  margin-left: 12px;
+  font-weight: 400;
 }
 
-.unc-minus {
-  color: var(--danger);
-  font-variant-numeric: tabular-nums;
-}
-
+/* The letter of a row is its mark: it stands in the 24px before the words,
+   and the row's plate reaches past both, as in the inbox. */
 .unc-files {
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
+  margin: 0 -8px 0 -32px;
   padding: 0;
   list-style: none;
 }
@@ -4634,13 +4540,20 @@ mark.match {
 .unc-file {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
   gap: 8px;
   width: 100%;
-  padding: 3px 8px;
+  height: 28px;
+  padding: 0 8px;
   border-radius: 6px;
   color: var(--ink-2);
   text-align: left;
+}
+
+.unc-file > .mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .unc-file:hover {
@@ -4650,7 +4563,8 @@ mark.match {
 
 .unc-none {
   margin: 0;
-  padding: 10px 14px;
+  padding: 4px 12px 8px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -4658,13 +4572,9 @@ mark.match {
   scroll-margin-top: 16px;
 }
 
-.uncommitted .hunk .diff + .diff {
-  border-top: 1px solid var(--line-soft);
-}
-
 .unc-file .rt-git {
-  margin-left: 0;
-  width: 1em;
+  width: 16px;
+  margin: 0;
   text-align: center;
 }
 
@@ -4719,23 +4629,13 @@ mark.match {
   color: var(--nib);
 }
 
-.unc-scope {
-  align-self: flex-start;
-}
-
 /* Docs that link to the changed lines: they may now be out of date. */
-.unc-docs {
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
 .unc-docs h3 {
-  margin: 6px 8px 0;
+  margin: 4px 0;
   font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-2);
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--ink);
 }
 
 .unc-doc-why {
@@ -4748,16 +4648,12 @@ mark.match {
   font-size: 13px;
 }
 
-.rt-git.is-stale {
-  color: var(--warn);
-}
-
 .unc-commits {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   margin: 0;
-  padding: 0 8px;
+  padding: 0;
   list-style: none;
 }
 
@@ -5153,20 +5049,6 @@ mark.match {
   color: var(--ink);
 }
 
-/* A repository with no documents of its own. */
-.no-docs {
-  max-width: 640px;
-  margin: 72px auto;
-  padding: 0 32px;
-  color: var(--ink-2);
-}
-
-.no-docs h1 {
-  margin: 0 0 8px;
-  color: var(--ink);
-  font-size: 22px;
-}
-
 /* ---------- doc updates proposed from finished threads ---------- */
 .inbox-head-aside {
   margin-left: auto;
@@ -5229,59 +5111,69 @@ mark.match {
   border-top: 1px solid var(--line-soft);
 }
 
+/* A document's update is read as a change is reviewed. Why it is proposed is
+   told on the page, in words; what it writes is in the review's card. */
 .doc-edit {
-  max-width: 1040px;
-  margin: 18px 0;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-
-.doc-edit.is-skipped {
-  opacity: 0.5;
-}
-
-.doc-edit-head {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
-  font-size: 13px;
+  margin-top: 16px;
 }
 
-.doc-edit-head > svg {
-  width: 14px;
-  height: 14px;
-  color: var(--muted-ink);
+.doc-edit.is-skipped > :not(.hunk),
+.doc-edit.is-skipped .rv-hunk {
+  opacity: 0.45;
 }
 
-.doc-edit-kind {
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-  background: color-mix(in oklab, var(--ink-2) 12%, var(--sheet));
+.doc-why {
+  margin: 0;
+  color: var(--ink);
+}
+
+/* What someone said, in a thread or about a passage: its words stand on the
+   edge and the line that marks them before it. */
+.doc-quote {
+  max-width: 720px;
+  margin: 0 0 0 -14px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line); /* design: a quotation */
+  color: var(--ink-2);
+  white-space: pre-wrap;
+}
+
+.review-head > .doc-quote {
+  margin-top: 8px;
+}
+
+/* What the person should look at before they write it. */
+.doc-look {
+  margin: 0;
+  color: var(--warn);
+}
+
+.doc-told > p {
+  margin: 0;
+}
+
+.doc-told ul {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.doc-told li {
   color: var(--ink-2);
 }
 
-.doc-edit-kind[data-kind="gotcha"],
-.doc-edit-kind[data-kind="dead-end"] {
-  background: color-mix(in oklab, var(--warn) 22%, var(--sheet));
-}
-
-.doc-edit-path {
-  font-family: var(--font-mono, ui-monospace, monospace);
-}
-
-.doc-edit-new {
-  font-size: 13px;
+.doc-told li > span {
+  margin-left: 12px;
   color: var(--muted-ink);
 }
 
-.doc-edit-why {
-  margin: 8px 0;
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--ink);
+.doc-told .doc-quote {
+  margin-top: 4px;
 }
 
 .inbox-lessons {
@@ -5289,16 +5181,6 @@ mark.match {
   font-size: 13px;
   line-height: 20px;
   color: var(--muted-ink);
-}
-
-.doc-hit-again ul {
-  display: grid;
-  gap: 4px;
-  margin: 0 0 16px;
-  padding: 0;
-  list-style: none;
-  font-size: 13px;
-  line-height: 21px;
 }
 
 .doc-lesson-link {
@@ -5323,29 +5205,9 @@ mark.match {
   color: var(--muted-ink);
 }
 
-.doc-fix-refs ul {
-  display: grid;
-  gap: 4px;
-  margin: 0 0 16px;
-  padding: 0;
-  list-style: none;
-  font-size: 13px;
-  line-height: 21px;
-}
-
-.doc-fix-refs li code {
-  color: var(--ink);
-}
-
-.doc-fix-why {
-  display: block;
-  color: var(--muted-ink);
-}
-
 .doc-edit-recurs {
   display: grid;
   gap: 2px;
-  margin: 0 0 10px;
   font-size: 13px;
   line-height: 20px;
   color: var(--muted-ink);
@@ -5358,21 +5220,8 @@ mark.match {
   color: var(--ink-2);
 }
 
-.doc-edit-evidence {
-  margin: 0 0 10px;
-  font-size: 13px;
-  line-height: 21px;
-  white-space: pre-wrap;
-}
-
-.doc-edit .diff .diff-t {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .doc-dropped {
-  max-width: 1040px;
-  margin: 10px 0;
+  margin: 8px 0;
   font-size: 13px;
   color: var(--muted-ink);
 }

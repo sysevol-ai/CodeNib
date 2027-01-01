@@ -114,8 +114,13 @@ pre code,
 .hljs .hljs-attribute,
 .hljs .hljs-property,
 .hljs .hljs-selector-class,
-.hljs .hljs-selector-id {
+.hljs .hljs-selector-id,
+.hljs .hljs-link {
   color: var(--hl-attr);
+}
+
+.hljs .hljs-link {
+  text-decoration: underline;
 }
 
 .hljs .hljs-params,

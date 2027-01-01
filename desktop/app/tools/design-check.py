@@ -13,9 +13,11 @@ that two of them style is laid out by both.
 
 The colours are checked as well: each must stand out from what it lies on by
 the ratio ``FLOORS`` gives it, and each surface of ``STEPS`` lies above or
-below the page by a step inside its range.
+below the page by a step inside its range. The window opens on the colour of
+the page, so that nothing flashes before the app is drawn.
 """
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -172,6 +174,8 @@ EDGES = "line|line-soft|line-strong|frame-color|box-color|border|input"
 
 #: The page, with its bars and panes, is one surface: these name it.
 PAGE = ["--sheet", "--background"]
+#: The app's window, which the system paints before the page is in it.
+WINDOW = SRC.parents[1] / "src-tauri" / "tauri.conf.json"
 #: The sidebar lies a step above the page and code in wells a step below it:
 #: the token, which side of the page it is on, and how far. A sidebar as dark
 #: as the page, or darker, was a field of black down the left of the window.
@@ -221,6 +225,11 @@ def wrong_steps() -> list:
         f"{name} is {named.get(name, 'no plain colour')}, {PAGE[0]} is {page}"
         for name in PAGE[1:]
         if named.get(name) != page
+    ]
+    wrong += [
+        f"the window opens on {opens} ({WINDOW.name}), {PAGE[0]} is {page}"
+        for window in json.loads(WINDOW.read_text("utf-8"))["app"]["windows"]
+        if (opens := window.get("backgroundColor", "no colour")) != page
     ]
     for name, side, least, most in STEPS:
         if name not in named:

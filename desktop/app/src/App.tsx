@@ -205,8 +205,8 @@ function PageScreen({
             onReview={(task) => go({ kind: "review", repo, task })}
           />
         ) : (
-          <div className="no-docs">
-            <h1>{entry.name}</h1>
+          <div className="empty-state">
+            <h2>{entry.name}</h2>
             <p>
               This project has no documents of its own yet. Open a file from the sidebar, or press ⌘K to find one.
             </p>
@@ -316,6 +316,7 @@ function ReviewScreen({ repo, task }: { repo: string; task: string }) {
 
 function UncommittedScreen({ repo }: { repo: string }) {
   const { repos, data } = useStore();
+  const [tools, setTools] = useState<HTMLElement | null>(null);
   const entry = repos.find((r) => r.path === repo);
   if (!entry) return <Welcome />;
   if (entry.status !== "ready" || !data[repo]?.notes)
@@ -327,10 +328,22 @@ function UncommittedScreen({ repo }: { repo: string }) {
     );
   return (
     <>
-      <Toolbar parts={[entry.name, "Changes"]} />
+      <Toolbar parts={[entry.name, "Changes"]} tools={setTools} />
       <ScrollArea className="main-scroll">
-        <UncommittedView repo={repo} />
+        <UncommittedView repo={repo} tools={tools} />
       </ScrollArea>
+    </>
+  );
+}
+
+/** A change proposed to a document: what to do with it stands in the bar, as
+ *  on a review. */
+function ProposalScreen({ called, children }: { called: string; children: (tools: HTMLElement | null) => ReactNode }) {
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <Toolbar parts={["Inbox", called]} tools={setTools} />
+      <ScrollArea className="main-scroll">{children(tools)}</ScrollArea>
     </>
   );
 }
@@ -605,20 +618,14 @@ function Shell() {
             {view.kind === "replay" && <ReplayScreen repo={view.repo} file={view.file} />}
             {view.kind === "uncommitted" && <UncommittedScreen repo={view.repo} />}
             {view.kind === "revision" && (
-              <>
-                <Toolbar parts={["Inbox", "Improve this passage"]} />
-                <ScrollArea className="main-scroll">
-                  <RevisionView key={view.id} repo={view.repo} id={view.id} />
-                </ScrollArea>
-              </>
+              <ProposalScreen called="Improve this passage">
+                {(tools) => <RevisionView key={view.id} repo={view.repo} id={view.id} tools={tools} />}
+              </ProposalScreen>
             )}
             {view.kind === "docupdate" && (
-              <>
-                <Toolbar parts={["Inbox", "Doc updates"]} />
-                <ScrollArea className="main-scroll">
-                  <DocUpdateView key={view.id} repo={view.repo} id={view.id} />
-                </ScrollArea>
-              </>
+              <ProposalScreen called="Doc updates">
+                {(tools) => <DocUpdateView key={view.id} repo={view.repo} id={view.id} tools={tools} />}
+              </ProposalScreen>
             )}
             {view.kind === "home" && (
               <>

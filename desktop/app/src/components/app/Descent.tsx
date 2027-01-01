@@ -92,9 +92,9 @@ export function Descent({
   const best = steps[steps.length - 1].best;
   // Names at the edge, from the top down, none over another.
   const names = [
-    { key: "before", at: y(chip.before!), text: `${ms(chip.before!)} ${chip.baseline ? chip.baseline.replace(/^the /, "") : "before"}`, title: chip.baseline ? `What ${chip.baseline} takes` : "What the code took before" },
-    ...(best < chip.before! ? [{ key: "best", at: y(best), text: `${ms(best)} best`, title: "The quickest version so far" }] : []),
-    ...(least ? [{ key: "least", at: near ? y(least) : TALL - EDGE, text: `${near ? "" : "↓ "}${ms(least)} data alone`, title: `${chip.limit!.why}: ${ms(least)}` }] : []),
+    { key: "before", at: y(chip.before!), took: ms(chip.before!), what: chip.baseline ? chip.baseline.replace(/^the /, "") : "before", title: chip.baseline ? `What ${chip.baseline} takes` : "What the code took before" },
+    ...(best < chip.before! ? [{ key: "best", at: y(best), took: ms(best), what: "best", title: "The quickest version so far" }] : []),
+    ...(least ? [{ key: "least", at: near ? y(least) : TALL - EDGE, took: `${near ? "" : "↓ "}${ms(least)}`, what: "data alone", title: `${chip.limit!.why}: ${ms(least)}` }] : []),
   ].sort((a, b) => a.at - b.at);
   names.forEach((n, i) => (n.at = Math.max(n.at, i ? names[i - 1].at + LINE : 0)));
   return (
@@ -148,12 +148,12 @@ export function Descent({
         <div className="vs-names">
           {names.map((n) => (
             <span key={n.key} data-name={n.key} style={{ top: n.at }} title={n.title}>
-              {n.text}
+              <span className="vs-at">{n.took}</span> {n.what}
             </span>
           ))}
           {waiting && (
             <span data-name="waits" title="The share of its time that a version waits for memory">
-              {shown.waits !== undefined && part(shown.waits)} waiting
+              {shown.waits !== undefined && <span className="vs-at">{part(shown.waits)}</span>} waiting
             </span>
           )}
         </div>

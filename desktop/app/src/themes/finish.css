@@ -372,6 +372,8 @@ button.sb-service {
 .window-body .window-main .task-view > .tv-head {
   order: 1;
   height: var(--bar);
+  /* Its mark stands under the prompt, its words under the words. */
+  padding-left: 24px;
   border-top: 1px solid var(--line);
   border-bottom: 0;
 }
@@ -858,9 +860,10 @@ code.md-file:hover {
 /* ---------- pages ---------- */
 .review-title,
 .inbox-title,
-.view-title,
 .dp h1,
-.welcome h1 {
+.welcome h1,
+.opening h1,
+.empty-state h2 {
   font-size: 22px;
   line-height: 28px;
   font-weight: 500;
@@ -943,9 +946,15 @@ code.md-file:hover {
   border-top: 0;
 }
 
-.inbox .inbox-empty,
-.inbox .inbox-more > summary {
+.inbox .inbox-empty {
   padding-left: 32px;
+}
+
+/* What is folded away opens with the arrow where a row has its mark, and is
+   told where a row has its title. */
+.inbox .inbox-more > summary {
+  gap: 8px;
+  padding-left: 8px;
 }
 
 /* A row opened in place: its steps begin where its title does. */
@@ -1073,6 +1082,11 @@ input:is([type="radio"], [type="checkbox"]) {
 .start :is(.nt-note, .nt-folder, .start-opening) {
   max-width: 836px;
   margin-left: 24px;
+}
+
+/* What is under way says so on the edge, with its mark in the 24px before. */
+.start :is(.nt-going, .start-opening p) {
+  margin-left: -24px;
 }
 
 /* How it runs, in the bar every page of the app ends in. */
@@ -1262,6 +1276,12 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .rv-file:not(.is-seen) > .hunk-head {
   border-bottom: 1px solid var(--line-soft);
+}
+
+/* A card that does not fold begins with its name, on the line of what is
+   written in it. */
+.rv-file > .hunk-head:not(:has(> .rv-name)) {
+  padding-left: 12px;
 }
 
 .rv-name {
@@ -1706,7 +1726,7 @@ input:is([type="radio"], [type="checkbox"]) {
 .agent-panel .tv-box > .ag-row:last-child > .ag-foot {
   order: 3;
   grid-column: 2 / -1;
-  margin-left: -4px;
+  margin-left: -8px;
 }
 
 .agent-panel .tv-box > textarea {
@@ -1724,14 +1744,23 @@ input:is([type="radio"], [type="checkbox"]) {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0;
+  margin: 0 0 0 -24px;
   font-size: 13px;
+  line-height: 20px;
   color: var(--muted-ink);
 }
 
 .opening-quiet svg {
   width: 14px;
   height: 14px;
+  margin: 0 1px;
+}
+
+/* The box of what it said hangs past the edge: its lines stand on it. */
+.opening-log .opening-lines {
+  width: calc(100% + 13px);
+  margin-left: -13px;
+  padding: 8px 12px;
 }
 
 .opening-log {
@@ -1749,7 +1778,7 @@ input:is([type="radio"], [type="checkbox"]) {
   padding-top: 0;
 }
 
-.tv-events > :is(.tp-empty, .tp-asked) {
+.ag-steps > :is(.tp-empty, .tp-asked, .tp-rest) {
   padding-left: 24px;
 }
 
@@ -1885,7 +1914,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .agent-panel[data-wide] .ag-head {
-  padding: 0 14px;
+  padding-right: 14px;
 }
 
 .agent-panel[data-wide] .ag-title {
@@ -1937,7 +1966,7 @@ input:is([type="radio"], [type="checkbox"]) {
   align-items: center;
   gap: 8px;
   height: var(--bar);
-  padding: 0 16px;
+  padding: 0 16px 0 24px;
   border-top: 1px solid var(--line-soft);
   font-size: 13px;
   color: var(--ink-2);
@@ -3041,7 +3070,7 @@ input:is([type="radio"], [type="checkbox"]) {
 .tp-fold {
   position: absolute;
   top: 0;
-  left: -4px;
+  left: -2px;
   z-index: 1;
   display: grid;
   place-items: center;
@@ -3255,7 +3284,7 @@ input:is([type="radio"], [type="checkbox"]) {
   align-items: center;
   gap: 4px;
   height: var(--bar);
-  padding: 0 10px;
+  padding: 0 10px 0 12px;
   border-bottom: 1px solid var(--line-soft);
 }
 
@@ -3291,8 +3320,8 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .web-start {
   width: 100%;
-  max-width: 560px;
-  padding: 32px 24px;
+  max-width: 584px;
+  padding: 32px 24px 32px 48px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -3366,7 +3395,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .ag-log > .tp-head {
-  padding: 0 0 0 24px;
+  padding-right: 0;
 }
 
 .tp-head-words {
@@ -4014,7 +4043,8 @@ input:is([type="radio"], [type="checkbox"]) {
   gap: 8px;
   height: var(--bar);
   min-width: 0;
-  padding: 0 24px 0 16px;
+  /* The way back stands where a mark does, its name on the edge. */
+  padding: 0 24px 0 20px;
   border-bottom: 1px solid var(--line-soft);
   font-size: 13px;
 }
@@ -4025,7 +4055,8 @@ input:is([type="radio"], [type="checkbox"]) {
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  margin-right: -4px;
+  border-radius: 4px;
   color: var(--muted-ink);
 }
 
@@ -4035,8 +4066,8 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .sub-back svg {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
 }
 
 .sub-name,
@@ -4141,19 +4172,19 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .report-page {
-  padding: 48px 24px;
   overflow: auto;
+}
+
+/* The box hangs past the edge, so that the report in it stands on it. */
+.report-page .report-text {
+  width: calc(100% + 12px);
+  margin-left: -12px;
 }
 
 .report-page h1 {
   font-size: 22px;
   line-height: 28px;
   letter-spacing: -0.01em;
-}
-
-.report-page .lead {
-  font-size: 14px;
-  line-height: 22px;
 }
 
 /* ---- CodeNib as an agent -------------------------------------------------- */
@@ -4547,6 +4578,7 @@ input:is([type="radio"], [type="checkbox"]) {
 .vs-read dd,
 .vs-input,
 .vs-ms,
+.vs-at,
 .vs-saved,
 .vs-share,
 .tp-does-for,
@@ -4775,6 +4807,12 @@ select:not([multiple]) {
 
 :is(.doc-dropped, .cb-sessions, .ka-system, .ka details, .opening-log, .ade-drawer details)[open] > summary::before {
   rotate: 0deg;
+}
+
+/* On a page it stands in the 24px before the words, in the middle of a mark's
+   box there. */
+details:is(.doc-dropped, .cb-sessions, .opening-log) > summary::before {
+  margin: 0 10px 0 -22px;
 }
 
 /* A row of two lines in a floating box is 44px: two lines of 18px and 4px

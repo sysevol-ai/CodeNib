@@ -326,6 +326,14 @@
         window.__FAILED__ = (window.__FAILED__ || 0) + 1;
         throw "The connection was lost";
       }
+      // localStorage "codenib.mock-answers" = { "GET .*/doc-updates$": {...} }:
+      // what matches is answered with that, for a page whose data no stand-in
+      // agent makes. { "__error": "why" } is a service that could not.
+      for (const [asked, answer] of Object.entries(JSON.parse(localStorage.getItem("codenib.mock-answers") || "{}")))
+        if (new RegExp(asked).test(line)) {
+          if (answer.__error) throw answer.__error;
+          return answer;
+        }
       const response = await fetch(`/__proxy/${r.port}${path}`, {
         method,
         headers: { "Content-Type": "application/json", "X-CodeNib-Session": r.session },

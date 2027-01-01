@@ -1239,7 +1239,7 @@ button.dp-cell:hover,
 /* What happened here lately, in one sentence above what waits. */
 .start-lately {
   margin: 0;
-  padding: 0 8px;
+  padding: 0 8px 0 32px;
   color: var(--ink-2);
   font-size: 13px;
   line-height: 20px;

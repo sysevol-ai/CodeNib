@@ -33,7 +33,7 @@
 }
 
 /* A switch is seen by its fill, so its own edge keeps that distance. */
-.toolbar-tools > .seg {
+:is(.toolbar-tools, .toolbar-own) > .seg {
   margin-right: 5px;
 }
 
@@ -250,7 +250,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 8px;
+  padding: 0 8px 0 12px;
   border-bottom: var(--frame) solid var(--line);
 }
 
@@ -264,8 +264,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 6px;
-  border-radius: 6px;
+  height: 24px;
+  /* The name is on the edge of the words under it. */
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
   font-size: 13px;
   color: var(--ink);
   text-align: left;
@@ -296,7 +299,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 0 14px;
+  /* The page's edge, as in the main column: marks from 24px, words at 48. */
+  padding: 0 14px 0 24px;
 }
 
 .ag-start {
@@ -454,7 +458,7 @@
 .ag-box:not(.tv-box) > .ag-row:last-child > .ag-foot {
   order: 3;
   grid-column: 2 / -1;
-  margin-left: -4px;
+  margin-left: -8px;
 }
 
 .ag-box:not(.tv-box) > textarea {
@@ -733,8 +737,9 @@
 }
 
 /* ---------- the side panes: toggles ---------- */
+/* After it the name in the bar is on the page's edge, 48px in. */
 .toolbar > .pane-toggle:first-child {
-  margin-left: -6px;
+  margin-left: -4px;
 }
 
 /* A pane's toggle stays quiet while the pane is open: the pane shows it. */
@@ -918,11 +923,12 @@
 }
 
 .nt-sent .status-spin,
+.nt-going .status-spin,
 .start-opening .status-spin {
   flex: none;
   width: 14px;
   height: 14px;
-  margin-top: 3px;
+  margin: 3px 1px 0;
 }
 
 .start-opening .opening-lines {
@@ -1086,13 +1092,6 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-}
-
-.nt-going .status-spin {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin-top: 3px;
 }
 
 .nt-state {
