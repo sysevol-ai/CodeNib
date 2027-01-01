@@ -252,7 +252,7 @@
 }
 
 .sb-chev {
-  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .sb-chev[data-open="yes"] {
@@ -388,7 +388,7 @@
 .toolbar-tools {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 
 .toolbar-tools [data-variant="outline"] {
@@ -544,7 +544,7 @@ mark.anchor.is-focus {
   font-weight: 400;
   color: var(--muted-ink);
   white-space: nowrap;
-  border-radius: 6px;
+  border-radius: 4px;
   text-decoration: underline dotted;
   text-decoration-color: var(--line);
   text-underline-offset: 4px;
@@ -776,10 +776,6 @@ mark.anchor.is-focus {
   fill: var(--ink);
 }
 
-.call-path[data-animate="yes"] .cp-hop {
-  animation: cp-draw 520ms cubic-bezier(0.2, 0, 0, 1) both;
-}
-
 .cp-stops {
   list-style: none;
   margin: 0;
@@ -794,10 +790,6 @@ mark.anchor.is-focus {
   align-items: flex-start;
   gap: 8px;
   flex: none;
-}
-
-.call-path[data-animate="yes"] .cp-stop {
-  animation: cp-in 320ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 .cp-name {
@@ -821,16 +813,6 @@ mark.anchor.is-focus {
 .call-path figcaption {
   margin-top: 14px;
   color: var(--muted-ink);
-}
-
-@keyframes cp-draw {
-  from { stroke-dashoffset: 1; }
-  to { stroke-dashoffset: 0; }
-}
-
-@keyframes cp-in {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: none; }
 }
 
 /* ---------- margin notes ---------- */
@@ -982,7 +964,7 @@ mark.anchor.is-focus {
 }
 
 .late-in {
-  animation: late-in 150ms ease-out 300ms both;
+  animation: late-in 120ms ease-out 300ms both;
 }
 
 @keyframes late-in {
@@ -1043,7 +1025,7 @@ mark.anchor.is-focus {
   max-width: 560px;
   padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--raised);
   font-size: 13px;
   line-height: 20px;
@@ -1422,7 +1404,7 @@ mark.anchor.is-focus {
   min-height: 240px;
   padding: 8px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 
 .board-col.takes {
@@ -1440,7 +1422,6 @@ mark.anchor.is-focus {
   gap: 8px;
   height: 28px;
   margin: 0;
-  padding-left: 8px;
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
@@ -1468,7 +1449,7 @@ mark.anchor.is-focus {
 .board-card {
   position: relative;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--raised);
 }
 
@@ -1499,7 +1480,7 @@ mark.anchor.is-focus {
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
-  border-radius: 7px;
+  border-radius: var(--radius);
   font-size: 13px;
   line-height: 18px;
 }

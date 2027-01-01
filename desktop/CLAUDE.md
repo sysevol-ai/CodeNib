@@ -11,7 +11,10 @@ and where the app stands beside it is in
 The Desktop workflow runs these on macOS only, for any change under
 `desktop/`, `codenib/` or `web/`. Its macOS jobs are often cancelled after
 15 minutes with "The job was not acquired by Runner of type hosted": then the
-checks did not run, so run them yourself.
+checks did not run, so run them yourself. A person runs a cancelled job
+again from the run's page. A cloud session cannot: `rerun-failed-jobs`
+answers 403 to its token, so say that the job did not run and ask, or wait
+for the run that the branch's next change starts.
 
 - `npm run build` in `desktop/app` (`tsc -b`, then the Vite build)
 - `python3 desktop/app/tools/design-check.py`
@@ -37,6 +40,17 @@ or a workflow, which ends before its thread does. To wait for the thread, use
 `.tv-events[data-live=no]`; a fixed pause passed here and failed on the Mac
 (#1319).
 
+A thread is at rest before its turn begins as well as after it. A step that
+needs the turn to be over waits for what the turn leaves, together with the
+rest: `.tv-events[data-live=no] >> text=Added SUMMER`. The key to send was
+there before a late turn began, the next step read the menu of a thread at
+work, which has two rows and not five, and failed on the Mac one run in three
+(#1328).
+
+A step holds many rules in one expectation. When it fails, the check names
+the parts that were not met, under `not met:`. Read those first: the picture
+is a download away, and from a cloud session out of reach.
+
 The window check takes its steps once for every engine and colour scheme,
 against the same services. A stand-in whose state moves as it is used has to
 begin anew for each thread: `stub-measuring.py` holds one search for each
@@ -45,6 +59,23 @@ the second engine looks.
 
 A new check goes into `.github/workflows/desktop.yml` in the same change, or
 nothing runs it: `inbox-check` crashed unnoticed from #1271 on.
+
+## In a cloud container
+
+Two of the checks above need care on Linux without a Mac:
+
+- WebKit runs there without `playwright install`:
+  `eval "$(python3 desktop/app/tools/webkit-linux.py <dir>)"`, then
+  `ENGINES=webkit desktop/app/tools/window-check.sh <out-dir>`. It is
+  WebKit's Linux port, so say that the Mac's was not run. That port's
+  compositor crashes now and then, on an idle machine too, and the check
+  stops with `Page crashed` at a different step each time, so far always
+  while a dialog or a menu was opening; `dmesg` then shows
+  `ThreadedCompositor … segfault … libWPEWebKit`. That is not a failed
+  step and not the Mac's engine: run the check again, and say how far each
+  run came.
+- `cargo test --locked` does not build without GTK (`gdk-3.0`). Say that it
+  was not run.
 
 ## macOS
 
@@ -71,3 +102,17 @@ main into a branch, run the window check again.
   sheet to its `FEATURES`.
 - The window check finds a control by its label. When you move or rename one,
   search `window-check.sh` for the old label (#1289 left eight steps behind).
+- A check that fails on main is repaired by every branch that meets it. #1307
+  and the round on the look both renamed the Versions classes, moved the pane
+  edge and repaired the same steps, and were then reconciled by hand. Look at
+  the open PRs first, or repair main in a PR of its own.
+- A rule that a check holds is met by every part that lands after it was
+  written. The round on the look was rebased onto #1312, #1316 and #1321, and
+  their new parts failed its rules in a dozen places: a size of type, a
+  corner, three slow movements, two hover fills in a hairline's colour, and
+  readings in the page's face. Run `design-check.py` and the window check on
+  the merged tree, and bring the new parts to the rule in the same change.
+- One name can mean two things inside one feature's sheet, which
+  `design-check.py` does not see: `.sw-unit` was the name of an axis in one
+  branch and a unit beside a reading in #1312, and the axis took the
+  reading's size. After a rebase, search the sheets for each class you added.

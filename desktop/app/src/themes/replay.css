@@ -257,7 +257,7 @@
 
 .rp-said {
   color: var(--ink);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.5;
   -webkit-line-clamp: 8;
 }
@@ -304,7 +304,7 @@
   top: 0;
   display: flex;
   align-items: center;
-  height: 34px;
+  height: var(--bar);
   background: var(--desk);
 }
 
@@ -444,7 +444,7 @@
   width: 34px;
   height: 28px;
   margin-top: 9px;
-  border-radius: 5px;
+  border-radius: 4px;
   color: var(--muted-ink);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -609,7 +609,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .rp-words[data-moves] {
-    animation: rp-in 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
+    animation: rp-in 120ms cubic-bezier(0.2, 0.7, 0.2, 1);
   }
 }
 
@@ -672,7 +672,7 @@
 .bh-sum {
   margin: 0;
   color: var(--ink-2);
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .bh-sum strong {
@@ -772,8 +772,8 @@
 }
 
 .bh-tested svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
 
 .bh-more {
@@ -836,19 +836,19 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .bh-one {
-    animation: rp-in 0.3s both;
+    animation: rp-in 120ms both;
   }
 
   .bh-one:nth-child(2) {
-    animation-delay: 0.05s;
+    animation-delay: 40ms;
   }
 
   .bh-one:nth-child(3) {
-    animation-delay: 0.1s;
+    animation-delay: 80ms;
   }
 
   .bh-one:nth-child(n + 4) {
-    animation-delay: 0.15s;
+    animation-delay: 120ms;
   }
 }
 

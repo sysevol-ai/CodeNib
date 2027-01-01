@@ -20,14 +20,15 @@
   --hl-type: #6eb4bf;
   --hl-str: #a1c181;
   --hl-num: #d3a06c;
-  --hl-com: #7f8593;
+  --hl-com: #898f9d;
   --hl-attr: #dd7f85;
   --hl-builtin: #6eb4bf;
   --hl-punct: #a4a8b3;
 
-  /* The gutter is furniture: numbers only just visible, the current line's
-     number a step up. */
-  --gutter-ink: #50555d;
+  /* The gutter is furniture: its numbers step back from the code, yet a
+     number that cannot be read is no number, so they clear 3:1. The current
+     line's number is a step up. */
+  --gutter-ink: #676c74;
   --gutter-ink-here: #b5bac1;
   --code-line-here: rgba(255, 255, 255, 0.035);
 }

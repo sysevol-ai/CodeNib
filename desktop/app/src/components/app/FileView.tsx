@@ -333,9 +333,11 @@ export function FileScreen(props: FileProps) {
 }
 
 /** What is asked of a file now and then: its history, and how code is shown. */
-function FileMenu({ code, onSymbols, history, onHistory, place, placeOpen, onPlace }: {
+function FileMenu({ code, onSymbols, onReplace, history, onHistory, place, placeOpen, onPlace }: {
   code: boolean;
   onSymbols: () => void;
+  /** Only for a file that can be written. */
+  onReplace?: () => void;
   history: boolean;
   onHistory: () => void;
   place?: string;
@@ -343,6 +345,8 @@ function FileMenu({ code, onSymbols, history, onHistory, place, placeOpen, onPla
   onPlace: () => void;
 }) {
   const shows = useCodeView();
+  // What a row opens takes the caret, once the menu has closed.
+  const then = useRef<(() => void) | null>(null);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -350,12 +354,27 @@ function FileMenu({ code, onSymbols, history, onHistory, place, placeOpen, onPla
           <MoreHorizontal />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
+      <DropdownMenuContent
+        align="end"
+        className="w-60"
+        onCloseAutoFocus={(e) => {
+          if (!then.current) return;
+          // The caret goes where the row put it, not back to this key.
+          e.preventDefault();
+          then.current();
+          then.current = null;
+        }}
+      >
         <DropdownMenuItem onSelect={onHistory}>{history ? "Hide history" : "History"}</DropdownMenuItem>
         {place && <DropdownMenuItem onSelect={onPlace}>{placeOpen ? `Hide this ${place}` : `About this ${place}`}</DropdownMenuItem>}
         {code && (
           <DropdownMenuItem onSelect={onSymbols}>
             Symbols<DropdownMenuShortcut>⌘J</DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
+        {code && onReplace && (
+          <DropdownMenuItem onSelect={() => (then.current = onReplace)}>
+            Replace…<DropdownMenuShortcut>⌥⌘F</DropdownMenuShortcut>
           </DropdownMenuItem>
         )}
         {code && <DropdownMenuSeparator />}
@@ -562,6 +581,7 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
                 <FileMenu
                   code={!picture && !rendered}
                   onSymbols={() => setPalette({ open: true, mode: "outline" })}
+                  onReplace={readOnly ? undefined : () => editor.current?.replace()}
                   history={history}
                   onHistory={() => setHistory((x) => !x)}
                   place={about ? (shown.branch !== null ? "branch" : "worktree") : undefined}

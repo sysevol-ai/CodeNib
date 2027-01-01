@@ -773,6 +773,14 @@ build the frontend (`npm --prefix app run build`), start
 `app/tools/bridge-mock.js` stands in for the app process and forwards `api`
 calls to that service, and the check opens each step in Chromium and WebKit.
 
+On Linux, Playwright's WebKit needs libraries that `playwright install` puts
+into the system. Where that is not possible, `app/tools/webkit-linux.py <dir>`
+takes the WebKit build of the window check's Playwright from its official
+image, and the libraries it needs, into `<dir>`, and prints what to export:
+`eval "$(python3 app/tools/webkit-linux.py ~/.cache/codenib-webkit)"`, then
+`ENGINES=webkit app/tools/window-check.sh <out-dir>`. It is WebKit's Linux
+port, not the Mac's.
+
 `node app/tools/ade-check.mjs <out-dir>` checks the System ADE's board, which
 codenib.ai shows and the app's window does not, without a service or a GPU. It draws the measurements in `examples/transpose` with the
 app's own components and built styles, at three window sizes and in the empty,

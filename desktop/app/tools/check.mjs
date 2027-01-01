@@ -24,6 +24,42 @@ const standing = () => {
     toasts: [...document.querySelectorAll("[data-sonner-toast]")].map((t) => t.innerText),
   };
 };
+/** The parts of an expectation that `&&` joins at its top level. One step
+ *  holds a dozen rules in one expectation, and in CI the picture is a
+ *  download away: a step that fails names the parts that were not met. */
+const parts = (script) => {
+  const found = [];
+  let [depth, from, before] = [0, 0, ""];
+  for (let i = 0; i < script.length; i++) {
+    const c = script[i];
+    if (c === "'" || c === '"' || c === "`") {
+      // To the quote that closes it.
+      for (i++; i < script.length && script[i] !== c; i++) if (script[i] === "\\") i++;
+    } else if (c === "/" && !/[\w)\]$]/.test(before)) {
+      // A pattern and not a division: to the slash that closes it.
+      for (i++; i < script.length && script[i] !== "/"; i++) {
+        if (script[i] === "\\") i++;
+        else if (script[i] === "[") while (i < script.length && script[i] !== "]") i += script[i] === "\\" ? 2 : 1;
+      }
+    } else if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+    else if (c === "&" && script[i + 1] === "&" && depth === 0) {
+      found.push(script.slice(from, i));
+      from = i + 2;
+      i++;
+    }
+    if (script[i]?.trim()) before = script[i];
+  }
+  return [...found, script.slice(from)].map((part) => part.trim()).filter(Boolean);
+};
+/** Which parts of a failed expectation are false. A part that cannot be read
+ *  alone, as one that an earlier part guards, is left out. */
+const unmet = async (page, script) => {
+  const all = parts(script);
+  const no = [];
+  if (all.length > 1) for (const part of all) if (!(await page.evaluate(part).catch(() => true))) no.push(part);
+  return no.map((part) => `\n    not met: ${part}`).join("");
+};
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Playwright comes from the repository's web/ dev dependencies.
 const require = createRequire(process.env.PLAYWRIGHT_FROM || path.join(here, "../../../web/package.json"));
@@ -40,12 +76,12 @@ async function audit(page, label) {
   const report = await page.evaluate(() => {
     const issues = [];
     if (document.documentElement.scrollWidth > innerWidth + 1) issues.push("sideways scroll");
-    const texts = [...document.querySelectorAll("h1,h2,h3,p,li,span,button,a,td,th,code")]
+    const texts = [...document.querySelectorAll("h1,h2,h3,p,li,span,button,a,td,th,code,label")]
       .filter((el) => el.offsetParent && el.getClientRects().length && el.children.length === 0 && el.textContent.trim() && !el.closest(".sr-only"));
     for (const el of texts) {
       const cs = getComputedStyle(el);
       const fs = parseFloat(cs.fontSize);
-      if (fs < 12.5 && !el.closest("[data-sonner-toast],.code-n,kbd,[data-slot=kbd]")) issues.push(`small text ${fs}px: ${el.textContent.trim().slice(0, 30)}`);
+      if (fs < 12.5 && !el.closest(".code-n,kbd,[data-slot=kbd]")) issues.push(`small text ${fs}px: ${el.textContent.trim().slice(0, 30)}`);
       if (cs.overflow === "hidden" && cs.textOverflow !== "ellipsis" && !/gradient/.test(cs.maskImage || cs.webkitMaskImage || "") && el.scrollWidth > el.clientWidth + 2 && cs.whiteSpace === "nowrap")
         issues.push(`clipped: ${el.textContent.trim().slice(0, 30)}`);
     }
@@ -98,6 +134,55 @@ async function audit(page, label) {
           && el.contains(document.elementFromPoint((Math.max(r.left, 8) + Math.min(r.right, 78)) / 2, (Math.max(r.top, 8) + Math.min(r.bottom, 26)) / 2)))
           issues.push(`under the window's buttons: ${el.getAttribute("aria-label") || el.textContent.trim().slice(0, 30) || el.className}`);
       }
+    // The look's roles hold on whatever a step shows (desktop/DESIGN.md). A
+    // dialog, a picker and the editor's find panel were at other sizes for as
+    // long as only pages were measured.
+    const shown = (el) => el.getClientRects().length && el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) !== false;
+    // The height a part is laid out at, whatever turns or scales it meanwhile.
+    const high = (el) => Math.round(parseFloat(getComputedStyle(el).height) * 10) / 10;
+    const says = (el) => (el.getAttribute("aria-label") || el.textContent.trim() || el.getAttribute("placeholder") || el.className.toString()).slice(0, 30);
+    const off = (el, role) => shown(el) && Math.abs(high(el) - role) > 0.5;
+    for (const el of document.querySelectorAll("[data-slot=button]")) if (off(el, 24)) issues.push(`a key ${high(el)}px high, not 24: ${says(el)}`);
+    // A field that draws its own box. The line a picker or a find bar is
+    // searched on draws none: it is the line of its head.
+    const boxed = (el) => ((cs) => parseFloat(cs.borderTopWidth) > 0 || !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor))(getComputedStyle(el));
+    for (const el of document.querySelectorAll("input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=hidden]), select, [data-slot=select-trigger]"))
+      if (boxed(el) && off(el, 28)) issues.push(`a field ${high(el)}px high, not 28: ${says(el)}`);
+    for (const el of document.querySelectorAll("[data-slot=command-input-wrapper]")) if (off(el, 36)) issues.push(`the head of a picker ${high(el)}px high, not 36`);
+    // What was measured and stands by itself is in mono. A number among the
+    // words of a sentence stays in the page's type, and the board's two
+    // display readouts, of 32px and more, keep the light face they were drawn in.
+    const reading = /^[−+–-]?\d[\d.,]*\s?(ms|µs|ns|s|min|h|d|%|×|KB|kB|MB|GB|MiB|GiB|MB\/s|GB\/s|TB\/s)$/;
+    for (const el of document.querySelectorAll("body *")) {
+      if (el.children.length || !reading.test(el.textContent.trim()) || !shown(el)) continue;
+      if ([...el.parentElement.childNodes].some((n) => n.nodeType === 3 && /\p{L}/u.test(n.nodeValue))) continue;
+      const type = getComputedStyle(el);
+      if (parseFloat(type.fontSize) < 32 && !/mono/i.test(type.fontFamily.split(",")[0]))
+        issues.push(`a reading not in mono: ${el.textContent.trim()} in ${(el.parentElement.getAttribute("class") || el.parentElement.tagName).split(" ")[0]}`);
+    }
+    // A reading narrows its spaces by a length worked out at its own size. A
+    // unit set smaller inside it inherits that length, and its words run together.
+    for (const el of document.querySelectorAll("body *")) {
+      if (![...el.childNodes].some((n) => n.nodeType === 3 && /\S\s+\S/.test(n.nodeValue)) || !shown(el)) continue;
+      const type = getComputedStyle(el);
+      if (parseFloat(type.wordSpacing) < -0.4 * parseFloat(type.fontSize)) issues.push(`words run together at ${type.fontSize}: ${says(el)}`);
+    }
+    // A drawing cuts what passes its edge: a label of a chart ends inside it.
+    for (const el of document.querySelectorAll("svg text")) {
+      const art = el.ownerSVGElement;
+      if (!shown(el) || !el.textContent.trim() || getComputedStyle(art).overflow === "visible") continue;
+      const [word, frame] = [el.getBoundingClientRect(), art.getBoundingClientRect()];
+      if (word.right > frame.right + 0.5 || word.left < frame.left - 0.5) issues.push(`a label cut at the edge of its drawing: ${el.textContent.trim().slice(0, 30)}`);
+    }
+    // The browser draws no mark of ours: a choice and a part that folds carry
+    // the app's chevron. (WebKit draws a summary's triangle another way, which
+    // this does not see; the sheets hide both.)
+    for (const el of document.querySelectorAll("summary, select")) {
+      if (!shown(el)) continue;
+      const cs = getComputedStyle(el);
+      if (el.tagName === "SUMMARY" && cs.display === "list-item" && cs.listStyleType !== "none") issues.push(`the browser's triangle: ${says(el)}`);
+      if (el.tagName === "SELECT" && !el.multiple && cs.appearance !== "none" && cs.webkitAppearance !== "none") issues.push(`the browser's arrow on a choice: ${says(el)}`);
+    }
     return issues;
   });
   return report.map((r) => `${label}: ${r}`);
@@ -191,7 +276,7 @@ for (const name of engines) {
           await page.waitForTimeout(100);
           met = await page.evaluate(step.expect);
         }
-        if (!met) problems.push(`${label}: expected ${step.expect} (read ${await page.evaluate("JSON.stringify([window.__read, window.__now])")})`);
+        if (!met) problems.push(`${label}: expected ${step.expect} (read ${await page.evaluate("JSON.stringify([window.__read, window.__now])")})${await unmet(page, step.expect)}`);
       }
       // allowErrors: this step breaks something on purpose.
       if (step.allowErrors) errors.length = 0;

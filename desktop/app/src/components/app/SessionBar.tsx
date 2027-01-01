@@ -256,7 +256,10 @@ export function SessionBar({ repo, task, where, events, session }: { repo: strin
       <PopoverTrigger asChild>
         <button type="button" className="ss-open" title="Where it runs, its context, memory, MCP servers and skills">
           {alias ? <Server aria-hidden="true" /> : <Laptop aria-hidden="true" />}
-          <span className="ss-machine">{alias ? (lost ? `${alias} · reconnecting…` : `${alias} (SSH)`) : "This Mac"}</span>
+          {/* This Mac is the usual place: a narrow bar shows its mark alone. */}
+          <span className="ss-machine" data-default={alias ? undefined : ""}>
+            {alias ? (lost ? `${alias} · reconnecting…` : `${alias} (SSH)`) : "This Mac"}
+          </span>
           {part !== null && (
             <span className="ss-context" aria-label={`${percent} of its context used`}>
               <Ring part={part} />

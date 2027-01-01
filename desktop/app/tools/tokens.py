@@ -2,51 +2,60 @@
 
 from pathlib import Path
 
+# One hue for every neutral (240, the nib's side of grey) and even steps of
+# lightness: the wells code stands in, the page, the sidebar a step above it,
+# then what floats, what the pointer is on and what is chosen. The contrasts
+# beside them are on the sheet.
 PAPER = dict(
-    desk="#0c0f10",
-    sheet="#101315",
-    well="#15181a",
-    raised="#181b1d",
-    hover="#1e2123",
-    ink="#e2e4e6",
-    ink2="#b2b4b6",
-    muted="#8a8e91",
-    line="#282b2e",
-    linesoft="#202325",
-    linestrong="#3a3e44",
-    faint="#6b7178",
-    plate="#222427",
-    nib="#3db8f0",
+    desk="#0a0c0e",  # the wells code stands in: a step below the face, no hole
+    sheet="#0f1214",  # the page, with its bars and panes
+    well="#14181a",  # the sidebar, a field, a strip over code
+    raised="#191c1f",  # menus, dialogs: what floats
+    hover="#1e2225",
+    plate="#252a2d",  # the chosen row
+    linesoft="#24282b",  # 1.27, and 1.20 on the sidebar: inside a group
+    line="#2e3437",  # 1.49, 1.41: between two parts of the window
+    linestrong="#454b4f",  # 2.12, 2.02: around what floats or takes typing
+    faint="#6c7378",  # 3.90: marks and placeholders, not words to read
+    muted="#8f969b",  # 6.27
+    ink2="#bbc0c4",  # 10.25
+    ink="#e9ebee",  # 15.74
+    nib="#3db8f0",  # 8.34
     nibsoft="rgba(61, 184, 240, 0.14)",
     nibline="#3db8f0",
-    primary="#0d4766",
-    primaryfg="#d9f2ff",
-    primaryline="#1b6a92",
-    primaryhover="#115679",
-    danger="#e07a80",
-    ok="#7fc27a",
-    warn="#dec184",
+    nibink="#02111a",  # 8.48 on the nib: what stands on something lit
+    # A key is neutral, as on an instrument: the one filled key of a page is
+    # ink with the page's colour for its word. Colour is for readings and for
+    # what is lit, never for a control at rest.
+    primary="#e9ebee",
+    primaryfg="#0f1214",
+    primaryline="#e9ebee",
+    primaryhover="#d2d4d7",
+    danger="#f77172",  # 6.77
+    ok="#5dd68f",  # 10.28
+    warn="#f4be4f",  # 11.03
     docs="#5dcaa5",
     github="#afa9ec",
-    mark="#dec184",
-    markline="#b99a5b",
-    addbg="#1c2c24",
-    addfg="#8fc98a",
-    delbg="#351c22",
-    delfg="#e28389",
+    mark="#f4be4f",
+    markline="#ad8532",
+    addbg="#132a1c",
+    addfg="#75da9c",
+    delbg="#371819",
+    delfg="#f68482",
     frame="1px",
     box="1px",
-    radius="5px",
-    framecolor="#282b2e",
-    boxcolor="#313538",
+    radius="6px",
+    bar="36px",  # every bar and head of the window; a row is 28px
+    framecolor="#2e3437",
+    boxcolor="#373d41",
     shwindow="0 0 0 0.5px #000, 0 28px 80px rgba(0, 0, 0, 0.5)",
-    shcard="0 10px 30px rgba(0, 0, 0, 0.35)",
+    shcard="0 12px 32px rgba(0, 0, 0, 0.5)",
     shbox="none",
     shboxhover="none",
     shboxpress="none",
     lift="0px",
     sink="0px",
-    codebg="#0c0f10",
+    codebg="#0a0c0e",
     codehl="rgba(61, 184, 240, 0.12)",
     scheme="dark",
     a1="#ee7d48",
@@ -55,7 +64,25 @@ PAPER = dict(
     a4="#ec77a0",
     a5="#ab9df5",
     anone="#8e949b",
+    # The code under these words moved on since they were written. A fifth
+    # signal, apart from the four states: it asks for a second reading, not
+    # for an answer.
+    changed="#ab9df5",
 )
+
+
+def chevron(colour: str) -> str:
+    """The app's chevron as a picture, for what takes no element of ours.
+
+    A native select has no place for an icon, and a summary's mark is a mask.
+    It is lucide's chevron-down, with the stroke every icon has at 12px.
+    """
+    return (
+        "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' "
+        "viewBox='0 0 24 24' fill='none' stroke-width='2.4' stroke-linecap='round' "
+        f"stroke-linejoin='round' stroke='%23{colour.lstrip('#')}'%3E"
+        "%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")"
+    )
 
 
 def block(t: dict) -> str:
@@ -77,6 +104,7 @@ def block(t: dict) -> str:
         "--nib": t["nib"],
         "--nib-soft": t["nibsoft"],
         "--nib-line": t["nibline"],
+        "--nib-ink": t["nibink"],
         "--danger": t["danger"],
         "--ok": t["ok"],
         "--warn": t["warn"],
@@ -102,6 +130,7 @@ def block(t: dict) -> str:
         "--code-bg": t["codebg"],
         "--code-hl": t["codehl"],
         "--radius": t["radius"],
+        "--bar": t["bar"],
         # shadcn tokens, read from the named ones
         "--background": t["sheet"],
         "--foreground": t["ink"],
@@ -137,6 +166,8 @@ def block(t: dict) -> str:
         "--area-4": t["a4"],
         "--area-5": t["a5"],
         "--area-none": t["anone"],
+        "--changed": t["changed"],
+        "--chevron": chevron(t["muted"]),
         "color-scheme": t["scheme"],
     }
     return "\n".join(f"  {k}: {val};" for k, val in v.items())
