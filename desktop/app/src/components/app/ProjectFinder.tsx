@@ -204,7 +204,8 @@ export function Step({ title, onBack, children }: { title: string; onBack: () =>
 export function HostStep({ busy, first = "", onBack, onPath }: { busy?: string; first?: string; onBack: () => void; onPath: (path: string) => void }) {
   const [host, setHost] = useState(first);
   const [path, setPath] = useState("");
-  const ready = !busy && !!host && path.startsWith("/");
+  const [bare, setBare] = useState(false);
+  const ready = !busy && !!host && path.startsWith("/") && !bare;
   return (
     <Step title="A folder on another machine" onBack={onBack}>
       <form
@@ -214,7 +215,7 @@ export function HostStep({ busy, first = "", onBack, onPath }: { busy?: string; 
           if (ready) onPath(`${host}:${path.replace(/\/+$/, "") || "/"}`);
         }}
       >
-        <HostSide host={host} setHost={setHost} path={path} setPath={setPath} disabled={!!busy} />
+        <HostSide host={host} setHost={setHost} path={path} setPath={setPath} disabled={!!busy} onBare={setBare} />
         <Button type="submit" className="op-go" disabled={!ready}>
           {busy || "Open"}
         </Button>

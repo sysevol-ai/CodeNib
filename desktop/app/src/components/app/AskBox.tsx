@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, ShieldQuestion, Square } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { goesOn, writeIn } from "@/hooks/use-box";
@@ -90,6 +90,7 @@ export function AskBox({
   // up, one with words in it does not.
   useLayoutEffect(() => {
     const el = own.current;
+    el?.querySelector(".tp-ask-what")?.scrollTo(0, 0);
     const has = document.activeElement;
     if (!el || el.closest("[inert]") || document.querySelector("[role=dialog], [role=menu], [role=listbox]")) return;
     const box = has?.matches(".ag-box textarea") && el.closest(VIEW)?.contains(has) ? (has as HTMLTextAreaElement) : null;
@@ -174,8 +175,12 @@ export function AskBox({
         )}
       </div>
       {(e.diff || e.command) && (
-        <div className="tp-ask-what" key={e.call} ref={goesOn} tabIndex={0} aria-label={e.diff ? "The lines it would change" : isWorkflow(e) ? "Its script" : "The command"}>
-          {children(e)}
+        // From one request to the next the box stays, and what is in it changes.
+        // While the box itself was out, the conversation was shorter by it: WebKit
+        // works the sizes out as a key is switched off, and cut the conversation to
+        // that end. It stood above its end from then on and followed no more.
+        <div className="tp-ask-what" ref={goesOn} tabIndex={0} aria-label={e.diff ? "The lines it would change" : isWorkflow(e) ? "Its script" : "The command"}>
+          <Fragment key={e.call}>{children(e)}</Fragment>
         </div>
       )}
       <div className="tp-ask-row">

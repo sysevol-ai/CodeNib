@@ -879,12 +879,15 @@ export function HostSide({
   path,
   setPath,
   disabled,
+  onBare,
 }: {
   host: string;
   setHost: (alias: string) => void;
   path: string;
   setPath: (path: string) => void;
   disabled: boolean;
+  /** Told whether the folder is seen to be no checkout: nothing opens there. */
+  onBare: (bare: boolean) => void;
 }) {
   const { hosts, refreshHosts, probeHost, updateHost } = useStore();
   useEffect(() => {
@@ -945,6 +948,8 @@ export function HostSide({
   const exact = listing && listing !== "error" ? listing.entries.find(([name]) => name === stem) : undefined;
   // A path ending in "/" lists that folder itself: a checkout holds .git.
   const inside = path.endsWith("/") && listing && listing !== "error" ? listing.entries.some(([n]) => n === ".git") : null;
+  const bare = (!!exact && !exact[1]) || inside === false;
+  useEffect(() => onBare(bare), [bare, onBare]);
 
   return (
     <>
@@ -1030,6 +1035,7 @@ export function HostSide({
                 role="option"
                 aria-selected={index === pick}
                 data-active={index === pick ? "yes" : "no"}
+                onMouseMove={() => index !== pick && setPick(index)}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   complete(name);
@@ -1044,7 +1050,7 @@ export function HostSide({
         <span className="add-sub">
           {listing === "error"
             ? `${dir || "~"} is not a folder on ${host}.`
-            : (exact && !exact[1]) || inside === false
+            : bare
               ? "Not a git checkout: pick a folder marked git."
               : inside || exact?.[1]
                 ? "A git checkout."

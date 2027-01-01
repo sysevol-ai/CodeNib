@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
+import { scrollOn } from "@/hooks/use-box";
 
 /** From this many steps on, only those near the window are laid out. The
  *  window check lowers it, to see an ordinary conversation drawn that way. */
@@ -33,6 +34,8 @@ export function useLongList(list: RefObject<HTMLElement | null>, busy: () => boo
     /** Steps measured at a time: as many as took a moment before. */
     let many = 10;
     let width = el.clientWidth;
+    /** The part of a pixel that the last measuring could not scroll by. */
+    let owed = 0;
     /** The first step that ends below `y`; they stand one under another. */
     const at = (y: number) => {
       let [from, to] = [0, el.children.length];
@@ -61,8 +64,10 @@ export function useLongList(list: RefObject<HTMLElement | null>, busy: () => boo
         step.style.contentVisibility = "";
         known.add(step);
       });
-      const moved = (read?.getBoundingClientRect().top ?? 0) - top;
-      if (Math.abs(moved) >= 0.5) el.scrollTop += moved;
+      const moved = (read?.getBoundingClientRect().top ?? 0) - top + owed;
+      owed = Math.abs(moved) >= 0.5 ? scrollOn(el, moved) : moved;
+      // More than that is the end of the list, which cannot go further.
+      if (Math.abs(owed) >= 1) owed = 0;
     };
     near.current = () => {
       if (!long) return;

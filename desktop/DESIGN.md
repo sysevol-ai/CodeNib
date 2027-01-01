@@ -70,8 +70,8 @@ is for.
   it ✓; it is set for an edge, and muted words on it were under 4.5:1. Nor is
   the nib's blue: it says that there is something to send. In a box that
   floats, a step above its own surface cannot be seen, so there the plate is
-  on the row the pointer or the keys are on, and what is chosen carries a
-  check or a line around it.
+  on the one row that ↩ takes, which the pointer moves as the arrows do, and
+  what is chosen carries a check or a line around it.
 - **What can be pressed answers the pointer** ✓, and everywhere in one way. A
   key, a row or a tab takes `--hover`; one that stands on that step already,
   as what can be changed at a thread's foot does, takes `--plate`, and the
@@ -216,6 +216,9 @@ is for.
   the rest (*Show all*, *Read the whole answer*) stands only where something is
   cut ✓ (`useCut`): told by the number of letters, it stood under words that were
   all there.
+- **A name tells one thing.** Of two projects of one name, each says beside it
+  what tells it from the other ✓: the machine, unless that is this Mac, or the
+  folder it is in.
 - **What was looked for is in sight.** The row that Enter runs stands first in
   the palette. A line that was found begins a few words before the hit, so that
   the hit is not behind the "…".

@@ -91,8 +91,11 @@ code one was commenting on (#1334).
   measured where a conversation stood before its last part had come. The box one
   writes in, whole in sight before, has to be in sight there too.
 - What scrolls is then put back where it stood, and at its end only if it stood
-  there. Two pixels above it is not the end: sent on to it, a conversation had
-  lost its place, and the next step told of a fault that was the check's own.
+  there: two pixels above it is not the end.
+- How long the stand-in's conversation gets depends on how fast the machine is: a
+  follow-up is heard by the turn that runs, or begins a turn of its own. A step
+  that needs it to fit the window, or not to, sets a height with a sheet that it
+  adds and takes away again (`14t8ih1d-left`).
 - The audit waits until what moves has come to rest, 1.5 s at the most. It had
   told of a menu on its way to its new place, and of a chevron half turned.
 - The two engines answer two questions of the audit differently. The letters
@@ -126,8 +129,9 @@ work, which has two rows and not five, and failed on the Mac one run in three
 (#1328).
 
 A step holds many rules in one expectation. When it fails, the check names
-the parts that were not met, under `not met:`. Read those first: the picture
-is a download away, and from a cloud session out of reach.
+the parts that were not met, under `not met:`, and of a comparison what stood on
+either side. Read those first: the picture is a download away, and from a cloud
+session out of reach.
 
 The window check takes its steps once for every engine and colour scheme,
 against the same services. A stand-in whose state moves as it is used has to
@@ -191,6 +195,19 @@ not equal to itself a moment later.
 - What comes late over a box or under the lines one reads moves them. What was
   last read of a change is shown at once when its thread is opened again
   (`lastRead`, `useLookup`), and the newer answer takes its place.
+- WebKit scrolls by whole pixels and cuts off the rest: told 100.99, a list
+  stands at 100, and put back four times it stands four pixels further up. Put it
+  back with `scrollOn` (`src/hooks/use-box.ts`), and from the place the person
+  left, not from the one it was last put back to. The Mac told of this twice, and
+  the first time it was taken for a fault of the check.
+- A conversation that fits the window never scrolls. What is read as it scrolls,
+  such as whether the box one writes in is in sight, has to be read as its size
+  changes too: a window made smaller took the box away from who was writing.
+- Change what is in a box of a conversation and leave the box. The lines that an
+  agent asks about were taken out and put in anew for each request, and the key
+  that was pressed went off in the same change. WebKit works the sizes out as a
+  key goes off: the conversation was shorter by those lines, was cut to that end,
+  stood 30 px above its own from then on and followed no more.
 
 ## Traps in the sheets
 

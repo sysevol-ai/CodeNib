@@ -24,10 +24,13 @@ const standing = () => {
     toasts: [...document.querySelectorAll("[data-sonner-toast]")].map((t) => t.innerText),
   };
 };
-/** The parts of an expectation that `&&` joins at its top level. One step
- *  holds a dozen rules in one expectation, and in CI the picture is a
- *  download away: a step that fails names the parts that were not met. */
-const parts = (script) => {
+/** The parts of an expectation that `&&` joins at its top level, or the two
+ *  sides of a comparison. One step holds a dozen rules in one expectation, and
+ *  in CI the picture is a download away: a step that fails names the parts that
+ *  were not met, and what stood on either side. */
+const AND = /^&&/;
+const COMPARED = /^(?:[!=]==?|[<>]=?)/;
+const parts = (script, by = AND) => {
   const found = [];
   let [depth, from, before] = [0, 0, ""];
   for (let i = 0; i < script.length; i++) {
@@ -43,10 +46,11 @@ const parts = (script) => {
       }
     } else if ("([{".includes(c)) depth++;
     else if (")]}".includes(c)) depth--;
-    else if (c === "&" && script[i + 1] === "&" && depth === 0) {
+    else if (c === "=" && script[i + 1] === ">") i++;
+    else if (depth === 0 && by.test(script.slice(i, i + 3))) {
       found.push(script.slice(from, i));
-      from = i + 2;
-      i++;
+      from = i + by.exec(script.slice(i, i + 3))[0].length;
+      i = from - 1;
     }
     if (script[i]?.trim()) before = script[i];
   }
@@ -56,9 +60,15 @@ const parts = (script) => {
  *  alone, as one that an earlier part guards, is left out. */
 const unmet = async (page, script) => {
   const all = parts(script);
-  const no = [];
-  if (all.length > 1) for (const part of all) if (!(await page.evaluate(part).catch(() => true))) no.push(part);
-  return no.map((part) => `\n    not met: ${part}`).join("");
+  let said = "";
+  for (const part of all) {
+    if (await page.evaluate(part).catch(() => true)) continue;
+    const sides = parts(part, COMPARED);
+    const read = sides.length === 2 ? await Promise.all(sides.map((side) => page.evaluate(`JSON.stringify(${side})`).catch(() => undefined))) : [];
+    const values = read.length && read.every(Boolean) ? ` (${read.map((value) => value.slice(0, 120)).join(" and ")})` : "";
+    if (all.length > 1 || values) said += `\n    not met: ${part}${values}`;
+  }
+  return said;
 };
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Playwright comes from the repository's web/ dev dependencies.

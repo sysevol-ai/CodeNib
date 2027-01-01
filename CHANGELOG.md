@@ -357,7 +357,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   smaller, under a conversation and on a line of a change, and after *Fork from
   here*. It was cut at the foot of the window or gone below it.
 - A conversation in the Mac app stays where you read it when the window changes
-  its size, and when a file beside it is closed. It went on to its end.
+  its size, and when a file beside it is closed. It went on to its end. And one
+  whose agent asks for your OK more than once goes on to follow it as you look
+  through what it asks.
 - An answer in the Mac app is as large beside a page and in the Inbox as on the
   thread's own page. It was smaller there than the steps around it.
 - Words that you select in a field of the Mac app can be read. They were dark on
@@ -378,6 +380,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   longer broken in their middle. How full the context is stays in sight there.
 - In the Mac app's ⌘K the row that ↩ runs stays at the top while results come in,
   and a line that was found begins close to what you looked for.
+- Two projects of one name can be told apart in the Mac app's sidebar, by the
+  machine or the folder each is in, and a project that you just added stands
+  open there.
 - The buttons at the top right of the Mac app stand at equal distances, and the
   last one lines up with the column under it. Menus opened with the mouse no
   longer have a white ring.

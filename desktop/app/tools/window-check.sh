@@ -412,6 +412,8 @@ def place(name, at):
             f" l.scrollTop = 0; l.dispatchEvent(new Event('scroll')); }} window.__{name} = {words % at}")
 def still(name, at):
     return f"((now) => {{ window.__now = now; return now.every((x, i) => Math.abs(x - window.__{name}[i]) < 1); }})({words % at})"
+# A conversation stands at its end, where what comes next is followed.
+at_end = "((l) => l.scrollHeight - l.scrollTop - l.clientHeight)(document.querySelector('.tv-events')) < 2"
 def fork(name):
     """A thread's menu, and its entry that forks it."""
     entry = "[role=menuitem] >> text=Fork into a new thread"
@@ -781,8 +783,15 @@ print(json.dumps([
     {"name": "10b-host-chosen", "click": "#host-alias", "wait": ".picker-menu", "settle": 200},
     {"name": "10c-host-home", "click": ".picker-menu >> text=build-box", "wait": "#host-path", "settle": 400},
     {"name": "10d-folders", "click": "#host-path", "wait": ".add-suggest >> text=code", "settle": 300},
-    {"name": "10e-into-code", "click": ".add-suggest >> text=code", "wait": ".add-suggest >> text=receipts", "settle": 400},
-    {"name": "10f-checkout", "click": ".add-suggest >> text=shop", "wait": "text=A git checkout.", "settle": 400},
+    # Nothing opens in a folder that is seen to be no checkout.
+    {"name": "10e-into-code", "click": ".add-suggest >> text=code", "wait": ".add-suggest >> text=receipts", "settle": 400,
+     "expect": "/Not a git checkout/.test(document.querySelector('.op-form').textContent) && document.querySelector('.op-go').disabled"},
+    # The pointer moves the choice of the keys: two rows were lit, and only one of
+    # them was what Tab takes.
+    {"name": "10e1-pointed", "hover": ".add-suggest >> text=receipts", "settle": 200,
+     "expect": "((rows) => rows.length === 1 && /receipts/.test(rows[0].textContent))([...document.querySelectorAll('.add-suggest > li')].filter((li) => getComputedStyle(li).backgroundColor !== 'rgba(0, 0, 0, 0)'))"},
+    {"name": "10f-checkout", "click": ".add-suggest >> text=shop", "wait": "text=A git checkout.", "settle": 400,
+     "expect": "!document.querySelector('.op-go').disabled"},
     {"name": "11-close", "press": "Escape", "settle": 300},
     {"name": "12-file-history", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"},
      "reload": True, "wait": ".file-editor .cm-line", "timeout": 60000, "settle": 800},
@@ -1230,7 +1239,9 @@ print(json.dumps([
      "expect": "window.__off() > 200"},
     {"name": "14t8ig-stays", "run": "window.__top = document.querySelector('.tv-events').scrollTop; document.querySelector('.tv-tail').style.paddingBottom = '280px'", "settle": 200,
      "expect": "Math.abs(document.querySelector('.tv-events').scrollTop - window.__top) < 1"},
-    {"name": "14t8ih-end", "run": "(() => { const l = document.querySelector('.tv-events'); document.querySelector('.tv-tail').style.paddingBottom = ''; l.scrollTop = l.scrollHeight; })()", "settle": 200,
+    # Its lines are no whole number of pixels high from here on, as on a Mac.
+    {"name": "14t8ih-end", "run": "(() => { const l = document.querySelector('.tv-events'); document.querySelector('.tv-tail').style.paddingBottom = '';"
+            " window.__sheet = document.head.appendChild(document.createElement('style')); window.__sheet.textContent = '.tp-events .tp-say-text { line-height: 22.3px }'; l.scrollTop = l.scrollHeight; })()", "settle": 200,
      "expect": "window.__off() < 24"},
     # A little way up, the box still in sight and the keyboard in it. Made
     # smaller, the window goes on showing the box: the second look reads that.
@@ -1243,7 +1254,17 @@ print(json.dumps([
     {"name": "14t8ih1a-file", "click": ".tv-side .rt-row >> text=checkout.py", "wait": ".file-tab.is-on >> text=checkout.py", "settle": 500},
     {"name": "14t8ih1b-closed", "click": ".file-tab.is-on .file-tab-x", "wait": ".task-view .tv-box", "settle": 800,
      "expect": "!document.querySelector('.file-tab') && Math.abs(document.querySelector('.tv-events').scrollTop - window.__top) < 1"},
-    {"name": "14t8ih2-end", "run": "(() => { const l = document.querySelector('.tv-events'); l.scrollTop = l.scrollHeight; })()", "settle": 200,
+    # Where its box stands was told by a scroll alone, and a conversation that
+    # fits whole never scrolls. This one was seen last with the box out of sight.
+    # Opened again it has the keyboard there, and a window made smaller goes on
+    # showing it: the second look reads that.
+    {"name": "14t8ih1c-start", "run": "(() => { const l = document.querySelector('.tv-events'); l.dispatchEvent(new WheelEvent('wheel', { deltaY: -60, bubbles: true })); l.scrollTop = 0; })()", "settle": 200,
+     "expect": "window.__off() > 200"},
+    {"name": "14t8ih1d-left", "press": "Meta+i", "wait": ".inbox", "settle": 200,
+     "run": "window.__sheet.textContent = '.tv-events > :not(.tv-tail, :first-child) { display: none } .tv-events > :first-child { height: 500px }'"},
+    {"name": "14t8ih1e-whole", "click": ".sb-task:has-text('AUTUMN')", "wait": ".task-view .tv-box", "settle": 400,
+     "expect": "((l) => l.scrollHeight - l.clientHeight)(document.querySelector('.tv-events')) < 2 && document.activeElement.matches('.tv-box textarea')"},
+    {"name": "14t8ih2-end", "run": "(() => { const l = document.querySelector('.tv-events'); window.__sheet.remove(); l.scrollTop = l.scrollHeight; })()", "settle": 200,
      "expect": "window.__off() < 24"},
     # What is unfolded at the end opens under the line that was clicked.
     {"name": "14t8ii-line", "run": "window.__head = [...document.querySelectorAll('.tv-events .tp-group-head')].pop(); window.__at = window.__head.getBoundingClientRect().top; window.__head.click()", "settle": 300,
@@ -1423,11 +1444,12 @@ print(json.dumps([
     {"name": "14wa1-ask", "type": "Have subagents check the prices again", "press": "Enter", "wait": ".tp-ask-count", "timeout": 60000, "settle": 400,
      "expect": "((asks) => asks.length === 1 && /The subagent Find where prices round wants to run this/.test(asks[0].textContent) && /1 of 2/.test(asks[0].textContent))([...document.querySelectorAll('.tp-ask')])"
                " && /asks for your OK/.test(document.querySelector('.tv-head').textContent)"},
+    # The conversation stays at its end through it, and after the answer.
     {"name": "14wa1a-next", "click": ".tp-ask [aria-label='The next request']", "settle": 300,
-     "expect": "/The subagent Check the notes on discounts wants.*2 of 2.*touch notes.txt/s.test(document.querySelector('.tp-ask').textContent)"},
+     "expect": f"/The subagent Check the notes on discounts wants.*2 of 2.*touch notes.txt/s.test(document.querySelector('.tp-ask').textContent) && {at_end}"},
     # Esc says no to the one shown; the agent goes on, and still asks the other.
     {"name": "14wa1b-esc", "press": "Escape", "wait": "text=You said no to: touch notes.txt", "timeout": 20000, "settle": 500,
-     "expect": "/The subagent Find where prices round/.test(document.querySelector('.tp-ask').textContent) && !document.querySelector('.tp-ask-count') && document.querySelector('.tv-events').dataset.live === 'yes'"},
+     "expect": f"/The subagent Find where prices round/.test(document.querySelector('.tp-ask').textContent) && !document.querySelector('.tp-ask-count') && document.querySelector('.tv-events').dataset.live === 'yes' && {at_end}"},
     {"name": "14wa2-stopped", "click": ".tp-ask [aria-label=Stop]", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500,
      "expect": "!document.querySelector('.tp-ask') && !document.querySelector('.tv-box').dataset.away"},
     {"name": "14wa3-again", "click": ".tv-box textarea", "type": "Have subagents check them once more", "press": "Enter", "wait": ".tp-ask-count", "timeout": 60000, "settle": 400,
@@ -1827,7 +1849,9 @@ print(json.dumps([
     {"name": "16q-machine", "click": ".op-to .wb-pick", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200},
     {"name": "16r-to", "click": "[role=menuitem] >> text=gpu-01", "wait": ".op-to input", "settle": 300},
     {"name": "16s-clone", "click": "[cmdk-item] >> text=octocat/Hello-World", "wait": ".app-sidebar .sb-repo[title='On gpu-01']:has-text('Hello-World')", "timeout": 15000, "settle": 600,
-     "expect": "window.__PLACED__.folder === '~/CodeNib/octocat/Hello-World' && window.__PLACED__.alias === 'gpu-01' && !document.querySelector('.add-dialog') && /octocat.Hello-World/.test(document.querySelector('.start h1').textContent)"},
+     "expect": "window.__PLACED__.folder === '~/CodeNib/octocat/Hello-World' && window.__PLACED__.alias === 'gpu-01' && !document.querySelector('.add-dialog') && /octocat.Hello-World/.test(document.querySelector('.start h1').textContent)"
+               # It stands open, with the new thread in it.
+               " && document.querySelector(\".sb-repo[title='On gpu-01'] .sb-chev\").dataset.open === 'yes' && /New thread/.test(document.querySelector('.app-sidebar [data-current=yes]').textContent)"},
     # The project is chosen beside the machine, from wherever it is. Picking one
     # that is not in CodeNib yet does nothing until the words are sent.
     {"name": "16t-shop", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".where-bar .wb-pick >> nth=1", "timeout": 30000, "settle": 1000},
@@ -1898,7 +1922,9 @@ print(json.dumps([
     {"name": "16wd-chosen", "click": ".picker-menu >> text=build-box", "wait": ".wb-projects #host-path", "settle": 400},
     {"name": "16we-fits", "click": ".wb-projects #host-path", "type": "/home/dev/code/re", "wait": ".add-suggest >> text=receipts", "settle": 300},
     {"name": "16wf-taken", "press": "Enter", "wait": ".wb-projects >> text=A git checkout.", "settle": 400, "expect": "document.querySelector('.wb-projects #host-path').value.replace(/[/]$/, '') === '/home/dev/code/receipts'"},
-    {"name": "16wg-open", "press": "Enter", "wait": ".start h1:has-text('New thread in receipts')", "timeout": 15000, "settle": 400, "expect": "!document.querySelector('.wb-projects') && document.querySelector('.start textarea').value === 'Which receipts are open?'"},
+    {"name": "16wg-open", "press": "Enter", "wait": ".start h1:has-text('New thread in receipts')", "timeout": 15000, "settle": 400, "expect": "!document.querySelector('.wb-projects') && document.querySelector('.start textarea').value === 'Which receipts are open?'"
+               # Two projects of one name are told apart by the machine.
+               " && [...document.querySelectorAll('.sb-repo')].filter((r) => r.querySelector('.sb-repo-name').textContent === 'receipts').map((r) => r.querySelector('.co-host')?.textContent ?? '').sort().join('|') === '|build-box'"},
     # One this Mac may not see can still be another machine's to clone.
     {"name": "16w9-unseen", "click": ".where-bar .wb-pick >> nth=0", "type": "https://github.com/acme/vault", "wait": ".wb-projects .op-note >> text=acme/vault was not found", "settle": 300,
      "expect": "((all) => /^acme.vault.*not seen from this Mac/.test(all[0].textContent) && all[0].dataset.selected === 'true')([...document.querySelectorAll('.wb-projects [cmdk-item]')])"},
@@ -1908,7 +1934,8 @@ print(json.dumps([
     {"name": "16x1-step", "click": ".add-dialog [cmdk-item] >> text=Start from scratch…", "wait": ".add-dialog #new-project", "settle": 300,
      "expect": "document.querySelector('.add-dialog .op-go').disabled && /Open on\\s*This Mac/.test(document.querySelector('.op-to').textContent)"},
     {"name": "16x2-made", "type": "sketches", "press": "Enter", "wait": ".start h1:has-text('New thread in sketches')", "timeout": 15000, "settle": 400,
-     "expect": "!document.querySelector('.add-dialog') && window.__PLACED__.fresh && window.__PLACED__.folder === '~/CodeNib/sketches' && document.activeElement.matches('.start textarea')"},
+     "expect": "!document.querySelector('.add-dialog') && window.__PLACED__.fresh && window.__PLACED__.folder === '~/CodeNib/sketches' && document.activeElement.matches('.start textarea')"
+               " && /New thread/.test(document.querySelector('.app-sidebar [data-current=yes]')?.textContent)"},
     # CodeNib itself: told what to do, it has a thread do it in a project, and
     # its own conversation leads there. A mode chosen for changes is not for it:
     # Plan would have it start nothing.

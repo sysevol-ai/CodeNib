@@ -2780,10 +2780,6 @@ code.md-file:hover {
   font-size: 13px;
   cursor: pointer;
 }
-.add-suggest > li[data-active="yes"],
-.add-suggest > li:hover {
-  background: var(--hover);
-}
 .add-git {
   font-size: 13px;
   color: var(--muted-ink);

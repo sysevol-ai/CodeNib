@@ -60,7 +60,7 @@ import { backend, message, type RepoView } from "@/lib/backend";
 import { useAgent } from "@/lib/agent";
 import { ago, holdPlace, placeOf, type HeldPlace, type Need, taskNeed, threadNeeds, type RecentThread, type Subagent, type Task } from "@/lib/model";
 import { listedSubagents, subagentNeed } from "@/lib/subagents";
-import { listedId, placeName, projectsOnce, projectThreads, THIS_MAC, type ListedThread, type Once } from "@/lib/machines";
+import { listedId, nameAside, placeName, projectName, projectsOnce, projectThreads, THIS_MAC, type ListedThread, type Once } from "@/lib/machines";
 import { forgetPlacing, isGoing, stopPlacing, usePlacing } from "@/lib/placing";
 import { comingAt, comingProject, dropThread, type NewThread, ownThread, showThread, threadTitle, useAllNewThreads } from "@/lib/newThreads";
 import { useStore } from "@/lib/store";
@@ -611,8 +611,10 @@ function AskCodeNib() {
 }
 
 /** One project, once, whatever machines it is open on. What starts from its name
- *  is on the machine in use, or where the person last worked on it. */
-function ProjectTree({ project: { repo, on, all } }: { project: Once }) {
+ *  is on the machine in use, or where the person last worked on it. `aside`
+ *  tells it from another of its name. */
+function ProjectTree({ project, aside }: { project: Once; aside: string }) {
+  const { repo, on, all } = project;
   const { data, view, go, open, restart, startTask } = useStore();
   const unsent = useAllNewThreads();
   // What is shown may be about a project still to come, listed as its own.
@@ -622,11 +624,15 @@ function ProjectTree({ project: { repo, on, all } }: { project: Once }) {
   // project's threads; opening it does not start its service.
   const [expanded, setExpanded] = useState(isHere || all.some((r) => !!data[r.path]?.recent?.length || !!data[r.path]?.notes?.tasks.length));
   const tasks = all.flatMap((r) => data[r.path]?.notes?.tasks ?? []);
-  // A task just started shows in the list, also in a project that had none.
+  // A task just started shows in the list, also in a project that had none. So
+  // does the new thread of one just added: it is listed, at times, a moment
+  // before the window goes to it.
   const count = useRef(tasks.length);
+  const was = useRef(isHere);
   useEffect(() => {
-    if (isHere && tasks.length > count.current) setExpanded(true);
+    if (isHere && (tasks.length > count.current || !(was.current || tasks.length))) setExpanded(true);
     count.current = tasks.length;
+    was.current = isHere;
   }, [isHere, tasks.length]);
   // One sent to it from another project or machine: there it is.
   const arrives = all.some((r) => unsent[r.path]?.list.some((t) => t.held && !comingProject(t.to)));
@@ -637,8 +643,7 @@ function ProjectTree({ project: { repo, on, all } }: { project: Once }) {
     const notes = data[r.path]?.notes;
     return n + (notes?.tasks.filter((t) => taskNeed(t, notes.annotations) === "needs").length ?? 0);
   }, 0);
-  // It keeps one name, also where a machine writes that in another way.
-  const { name } = all.find((r) => !r.alias) ?? all[0];
+  const name = projectName(project);
   // Its name goes to the project, where a task starts, and opens its list;
   // named again there, or by the arrow, the list folds.
   const toggle = (next: boolean) => {
@@ -665,6 +670,7 @@ function ProjectTree({ project: { repo, on, all } }: { project: Once }) {
               }}
             />
             <span className="sb-repo-name">{name}</span>
+            <Where place={aside} />
             <span className="sb-right">{projectMark(repo, tasks, needs)}</span>
           </SidebarMenuButton>
         </CollapsibleTrigger>
@@ -810,7 +816,7 @@ export function AppSidebar() {
           <SidebarGroupLabel className="sb-label">Projects</SidebarGroupLabel>
           <SidebarMenu>
             {once.map((project) => (
-              <ProjectTree key={project.all[0].id ?? project.all[0].path} project={project} />
+              <ProjectTree key={project.all[0].id ?? project.all[0].path} project={project} aside={nameAside(project, once)} />
             ))}
             <ComingProjects />
             <SidebarMenuItem>

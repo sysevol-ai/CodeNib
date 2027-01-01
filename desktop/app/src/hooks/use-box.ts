@@ -24,6 +24,16 @@ export function onWidth(el: HTMLElement, then: () => void): () => void {
   };
 }
 
+/** Scrolls *el* by *by* pixels, to the nearest whole one, and says what is left
+ *  of them. Left to the browser, WebKit cuts a part of a pixel off: a conversation
+ *  that was put back at every width of a pane being dragged crept up by a pixel
+ *  each time. */
+export function scrollOn(el: HTMLElement, by: number): number {
+  const to = el.scrollTop + by;
+  el.scrollTop = Math.round(to);
+  return to - el.scrollTop;
+}
+
 /** The keyboard to the box at the end of a conversation, and the conversation to
  *  its end, where the box stands whole. WebKit brings no more than the line one
  *  types in into sight, at the very foot of the window, and what then comes over

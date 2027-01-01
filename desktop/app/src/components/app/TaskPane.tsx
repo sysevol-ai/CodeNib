@@ -86,7 +86,7 @@ interface Run {
 const RUN_QUOTE_LINES = 40;
 /** What "Go on from here" sends after a run that failed. */
 const GO_ON = "Go on from where you stopped.";
-import { writeIn } from "@/hooks/use-box";
+import { scrollOn, writeIn } from "@/hooks/use-box";
 import { LONG, useLongList } from "@/hooks/use-long-list";
 import { cn } from "@/lib/utils";
 import { AgentLogo } from "./AgentLogo";
@@ -1018,6 +1018,8 @@ interface ReadTo {
   end: boolean;
   width: number;
   height: number;
+  /** The step at the top, and how far it stood from the edge as the person left
+   *  it: read again each time it was put back, parts of a pixel added up. */
   step: number;
   off: number;
   /** What lies below the window, while the whole of the box at the end is in
@@ -1029,6 +1031,11 @@ const underBox = (el: HTMLElement) => {
   const box = el.querySelector(".tv-box")?.getBoundingClientRect();
   const { top, bottom } = el.getBoundingClientRect();
   return box && box.top >= top && box.bottom <= bottom ? el.scrollHeight - el.scrollTop - el.clientHeight : null;
+};
+const atTop = (el: HTMLElement) => {
+  const edge = el.getBoundingClientRect().top;
+  const step = Math.max(0, [...el.children].findIndex((x) => x.getBoundingClientRect().bottom > edge));
+  return { step, off: (el.children[step]?.getBoundingClientRect().top ?? edge) - edge };
 };
 
 export function StepList({
@@ -1119,7 +1126,8 @@ export function StepList({
   /** Where it was put back to, until the person moves it. Close to the end there,
    *  it does not go on to the end: that may not all have come yet. */
   const held = useRef(NaN);
-  const atEnd = (el: HTMLElement) => !(Math.abs(el.scrollTop - held.current) < 1) && el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  const isHeld = (el: HTMLElement) => Math.abs(el.scrollTop - held.current) < 1;
+  const atEnd = (el: HTMLElement) => !isHeld(el) && el.scrollHeight - el.scrollTop - el.clientHeight < 24;
   const back = useRef(readTo.get(taskId));
   useLayoutEffect(() => {
     if (!back.current || !listRef.current) return;
@@ -1169,8 +1177,10 @@ export function StepList({
     const keep = (was: ReadTo) => {
       const step = el.children[was.step] as HTMLElement | undefined;
       if (stick.current) return void (el.scrollTop = el.scrollHeight);
-      if (inBox(was)) el.scrollTop = el.scrollHeight - el.clientHeight - was.under!;
-      else if (step) el.scrollTop += step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
+      if (inBox(was)) {
+        el.scrollTop = el.scrollHeight - el.clientHeight - was.under!;
+        Object.assign(was, atTop(el));
+      } else if (step) scrollOn(el, step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off);
       held.current = el.scrollTop;
     };
     // While an edge is dragged only the steps near the window break their lines
@@ -1220,13 +1230,15 @@ export function StepList({
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el) return;
-    const sizes = new ResizeObserver((changes) => {
+    const sizes = new ResizeObserver(() => {
       if (stick.current) return toEnd();
       high.current = el.scrollHeight;
       stick.current = el.scrollTop > 0 && atEnd(el);
-      // A step that grew may have pushed the box out of the window.
+      // No scroll tells of these: a step that grew may have pushed the box out of
+      // the window, and a conversation that fits whole has it in sight, which one
+      // beside a file, where it was seen last, had not.
       const was = readTo.get(taskId);
-      if (was && changes.every((change) => change.target !== el)) was.under = underBox(el);
+      if (was) was.under = underBox(el);
     });
     // By its border box, so that a step's own padding counts as it growing.
     const watch = (step: Element) => sizes.observe(step, { box: "border-box" });
@@ -1257,7 +1269,7 @@ export function StepList({
     const el = listRef.current;
     anchor.current = null;
     if (!was || !el) return;
-    el.scrollTop += (mine(was.turn)?.getBoundingClientRect().top ?? was.top) - was.top;
+    scrollOn(el, (mine(was.turn)?.getBoundingClientRect().top ?? was.top) - was.top);
   }, [away]);
   /** Where a jump scrolled to: while it stays there its message is the one
    *  being read, however late the browser says that it scrolled. */
@@ -1573,7 +1585,8 @@ export function StepList({
       onScroll={(ev) => {
         const el = ev.currentTarget;
         // A scroll the browser made for another size is not the person's.
-        const { width, height } = readTo.get(taskId) ?? { width: el.clientWidth, height: el.clientHeight };
+        const was = readTo.get(taskId);
+        const { width, height } = was ?? { width: el.clientWidth, height: el.clientHeight };
         if (width !== el.clientWidth || height !== el.clientHeight) return;
         const end = atEnd(el);
         // Steps that fold pull the list up before what follows them has grown:
@@ -1584,9 +1597,7 @@ export function StepList({
         if (!taskId) return;
         mark();
         tellHead.current();
-        const edge = el.getBoundingClientRect().top;
-        const step = Math.max(0, [...el.children].findIndex((x) => x.getBoundingClientRect().bottom > edge));
-        const off = (el.children[step]?.getBoundingClientRect().top ?? edge) - edge;
+        const { step, off } = was && isHeld(el) ? was : atTop(el);
         readTo.set(taskId, { top: el.scrollTop, end: stick.current, width, height, step, off, under: underBox(el) });
       }}
     >

@@ -3299,8 +3299,9 @@ input:is([type="radio"], [type="checkbox"]) {
   position: relative;
 }
 
-/* The machine a thread is on, at the end of its row. */
-.app-sidebar .sb-task > .co-host {
+/* The machine a thread is on, at the end of its row, and what tells a project
+   from another of its name, right after that. */
+.app-sidebar :is(.sb-task, .sb-repo) > .co-host {
   flex: none;
 }
 
@@ -5392,7 +5393,7 @@ details:is(.doc-dropped, .cb-sessions, .opening-log) > summary::before {
 .ag-menu-item.is-on,
 .folder-item[aria-selected="true"],
 .py-row:is(:hover, :focus-visible),
-.add-suggest > li:is(:hover, [data-active="yes"]),
+.add-suggest > li[data-active="yes"],
 .tlist-row:is(:hover, [data-highlighted]) {
   background: var(--plate);
 }
