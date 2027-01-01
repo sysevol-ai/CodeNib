@@ -48,7 +48,6 @@ export type View =
   /** The project's commits played back; one file followed when it is named. */
   | { kind: "replay"; repo: string; file?: string }
   /** How data moves through the chip while a kernel runs, as it was measured. */
-  | { kind: "datapath"; repo: string }
   /** The repository's files, as a mode of the page the person came from. */
   | { kind: "files"; repo: string; page: string; file?: string; checkout?: string; line?: number }
   /** The repository's architecture (the page is where the person came from). */
@@ -279,11 +278,14 @@ function savedView(): View {
   try {
     const raw = localStorage.getItem(LAST);
     const view = raw
-      ? (JSON.parse(raw) as View | { kind: "impact" | "walkthrough" | "map"; repo: string; page: string })
+      ? (JSON.parse(raw) as View | { kind: "impact" | "walkthrough" | "map"; repo: string; page: string } | { kind: "datapath"; repo: string })
       : null;
     // Impact, Walkthrough and Architecture are gone: their bookmarks open the page.
     if (view && (view.kind === "impact" || view.kind === "walkthrough" || view.kind === "map"))
       return { ...view, kind: "page" };
+    // The screen that drew a project's measurement files is gone: a reading is
+    // shown in the thread that measured it. Its bookmark opens the project.
+    if (view && view.kind === "datapath") return { kind: "start", repo: view.repo };
     // A page without a name was "the repository", which now opens on its tasks.
     if (view && view.kind === "page" && !view.page && !view.checkout) return { kind: "start", repo: view.repo };
     if (view && view.kind !== "home") return view as View;

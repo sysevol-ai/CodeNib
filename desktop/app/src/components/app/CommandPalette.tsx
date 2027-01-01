@@ -11,7 +11,6 @@ import {
   History,
   Inbox,
   Keyboard,
-  Cpu,
   ListTree,
   MessageCircleQuestion,
   PanelLeft,
@@ -100,6 +99,20 @@ interface StepHit {
   seq: number;
   kind: string;
   snippet: string;
+}
+
+/** Where a thread is and when it was last touched. The age is a reading, as
+ *  it is in the sidebar, so it has an element of its own. */
+function Touched({ where, at }: { where: (string | false | null | undefined)[]; at: string }) {
+  const place = where.filter(Boolean).join(" · ");
+  const age = ago(at);
+  return (
+    <span className="palette-dir">
+      {place}
+      {place && age && " · "}
+      {age && <span className="palette-age">{age}</span>}
+    </span>
+  );
 }
 
 export function CommandPalette() {
@@ -277,17 +290,6 @@ export function CommandPalette() {
             icon: <History />,
             keys: ["⇧", "⌘", "H"],
             run: () => go({ kind: "replay", repo: here, ...(view.kind === "files" && view.file ? { file: view.file } : {}) }),
-          },
-        ]
-      : []),
-    ...(here
-      ? [
-          {
-            id: "datapath",
-            title: "System ADE · Data path",
-            words: "kernel ade megakernel persistent cuda nsight gpu chip kernel bottleneck memory cache bandwidth profile measurement performance systems",
-            icon: <Cpu />,
-            run: () => go({ kind: "datapath", repo: here }),
           },
         ]
       : []),
@@ -524,9 +526,7 @@ export function CommandPalette() {
                 <span className="palette-task">
                   <Marked text={t.title} query={q} />
                 </span>
-                <span className="palette-dir">
-                  {[repos.length > 1 && t.repo.name, t.repo.alias, ago(t.at)].filter(Boolean).join(" · ")}
-                </span>
+                <Touched where={[repos.length > 1 && t.repo.name, t.repo.alias]} at={t.at} />
               </CommandItem>
             ))}
           </CommandGroup>

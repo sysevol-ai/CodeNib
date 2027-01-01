@@ -1,13 +1,21 @@
 .dp:has(> .ade) {
-  padding: 0;
+  padding: 0 0 48px;
   container-type: inline-size;
+}
+/* The board reaches from edge to edge of the page. What stands under it
+   keeps the page's own edge. */
+.dp:has(> .ade) > :not(.ade) {
+  margin-inline: 48px 28px;
+}
+.dp:has(> .ade) > .ade + * {
+  margin-top: 28px;
 }
 .ade {
   color: var(--ink-2);
   background: var(--sheet);
   font-size: 13px;
   line-height: 20px;
-  height: calc(100dvh - 36px);
+  height: calc(100dvh - var(--bar));
   min-height: 440px;
   display: flex;
   flex-direction: column;
@@ -59,6 +67,13 @@
 }
 .ade-tip {
   white-space: pre-line;
+}
+.ade-tip > * {
+  display: block;
+}
+.ade-tip > small {
+  margin-top: 4px;
+  color: var(--faint);
 }
 .ade :is(b, strong) {
   font-weight: 500;
@@ -124,16 +139,16 @@
   width: max-content;
   padding: 0;
 }
-.ade-excerpt span {
+.ade-excerpt button > span {
   display: block;
   width: 36px;
   color: var(--muted-ink);
 }
-/* The entire strip is one control, with a single zero line. */
+/* One control over the sizes. The filled dot is a median past the margin; the
+   bar behind it is how far the runs reach; the band is the margin itself. */
 .ade-sweep {
   position: relative;
   padding-left: 48px;
-  height: 176px;
   color: var(--muted-ink);
   font-size: 13px;
 }
@@ -144,7 +159,7 @@
 }
 .ade-brackets {
   position: absolute;
-  inset: 0 0 28px 48px;
+  inset: 0 0 auto 48px;
 }
 .ade-brackets div {
   padding: 4px 12px;
@@ -152,15 +167,36 @@
 }
 .ade-brackets div[data-fit="true"] {
   background: var(--well);
-  border-radius: 8px;
+  border-radius: 6px;
 }
-.ade-parity {
+.ade-tick {
   position: absolute;
-  left: 0;
-  transform: translateY(-50%);
+  inset-inline: 0;
+  height: 0;
+  line-height: 0;
+}
+.ade-tick:after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 48px;
+  border-top: 1px solid var(--line);
+}
+.ade-tick[data-one="true"] {
+  color: var(--ink);
+}
+.ade-tick[data-one="true"]:after {
+  border-color: var(--faint);
+}
+.ade-even {
+  position: absolute;
+  inset-inline: 48px 0;
+  background: var(--hover);
+}
+.ade-bars {
+  height: 100%;
 }
 .ade-bars button {
-  height: 176px;
+  height: 100%;
   position: relative;
   justify-content: center;
   align-items: end;
@@ -168,69 +204,85 @@
 .ade .ade-bars button:hover {
   background: none;
 }
-.ade-bars button i {
-  position: absolute;
-  height: 1px;
-  width: 100%;
-  background: var(--faint);
-}
-.ade-bars button b {
-  position: absolute;
-  width: 2px;
-  border-radius: 1px;
-  background: var(--muted-ink);
-}
-.ade-bars button b[data-open="true"] {
-  opacity: 0.45;
-}
+.ade-bars button i,
+.ade-bars button b,
 .ade-bars button em {
   position: absolute;
-  transform: translateY(-50%);
+}
+.ade-bars button b {
+  width: 1px;
+  background: var(--faint);
+}
+.ade-bars button i {
+  width: 6px;
+  border-radius: 3px;
+  background: var(--ink-2);
+  opacity: 0.4;
+}
+.ade-bars button em,
+.ade-tally i {
   border-radius: 50%;
   width: 9px;
   height: 9px;
   border: 1px solid var(--ink-2);
   background: var(--ink-2);
 }
-.ade-bars button em[data-open="true"] {
+.ade-bars button em {
+  transform: translateY(-50%);
+}
+/* No difference is a flat mark on the line; not known is an empty one. */
+.ade-bars button[data-verdict="even"] em,
+.ade-tally i[data-verdict="even"] {
+  width: 10px;
+  height: 3px;
+  border: 0;
+  border-radius: 1px;
+}
+.ade-bars button[data-verdict="unclear"] em,
+.ade-tally i[data-verdict="unclear"] {
   background: var(--sheet);
-  border-color: var(--muted-ink);
 }
 .ade-bars button[aria-pressed="true"] {
   color: var(--nib);
 }
-.ade-bars button[aria-pressed="true"] b {
+.ade-bars button[aria-pressed="true"] :is(b, i, em) {
   background: var(--nib);
-  opacity: 1;
 }
 .ade-bars button[aria-pressed="true"] em {
-  width: 12px;
-  height: 12px;
   border-color: var(--nib);
   outline: 6px solid var(--nib-soft);
 }
-.ade-bars button[aria-pressed="true"] em[data-open="false"] {
-  background: var(--nib);
+.ade-bars button[aria-pressed="true"][data-verdict="unclear"] em {
+  background: var(--sheet);
 }
-.ade-bars button:hover:after,
-.ade-hits button:hover:after {
+/* The size pointed at, in every chart of the page at once. */
+.ade-bars button[data-over="true"]:after,
+.ade-hits button[data-over="true"]:after {
   content: "";
   position: absolute;
-  inset: 28px 50% 28px auto;
-  border-left: 1px dotted var(--ink-2);
+  inset: 28px 50% 32px auto;
+  border-left: 1px solid var(--faint);
 }
-.ade-bars:has(button:hover):before {
-  position: absolute;
-  content: "";
-  width: 100%;
-  height: 1px;
-  top: var(--cross);
-  background: var(--faint);
-  pointer-events: none;
-  z-index: 1;
+.ade-hits button[data-over="true"]:after {
+  inset-block: 0 14px;
+}
+.ade-tally {
+  display: flex;
+  gap: 16px;
+  margin-inline-start: auto;
+}
+.ade-tally > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ade-tally b {
+  color: var(--ink);
+  font-weight: 500;
 }
 /* One shared physical path. Each row owns the fills over its two rails. */
-.ade-comparison figcaption > span:has(> .ade-key) {
+.ade-comparison figcaption > span:has(> .ade-key),
+.ade-comparison figcaption > span:has(> .ade-tally) {
   display: contents;
 }
 .ade-key,
@@ -281,7 +333,7 @@
   color: var(--ink);
   text-align: center;
   font-weight: 500;
-  border-radius: 12px;
+  border-radius: var(--radius);
   line-height: 16px;
 }
 .ade-cache {
@@ -367,7 +419,7 @@
   overflow-wrap: anywhere;
 }
 .ade-runtime strong {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
 }
 .ade-runtime b {
@@ -379,7 +431,7 @@
 }
 .ade-runtime small {
   color: var(--muted-ink);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 400;
 }
 .ade-runtime .ade-meter {
@@ -395,7 +447,7 @@
 }
 .ade-launches > span {
   background: var(--well);
-  border-radius: 8px;
+  border-radius: var(--radius);
   line-height: 40px;
   padding-inline: 10px;
   color: var(--ink-2);
@@ -458,7 +510,7 @@
   padding-block: 12px 16px;
 }
 .ade-launch {
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--well);
   padding-block: 8px 12px;
   flex-basis: 0;
@@ -715,9 +767,6 @@
 }
 .ade .ade-hits button:enabled:hover {
   background: transparent;
-}
-.ade-hits button:hover:after {
-  inset-block: 0;
 }
 .ade-axis {
   position: absolute;

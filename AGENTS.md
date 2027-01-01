@@ -314,10 +314,9 @@ ones for the README.
 - Follow the reader's theme. A README figure has no background of its own and
   ships as `NAME-light.svg` and `NAME-dark.svg` in a `<picture>` element. The
   product captures are the only images that keep their own dark surface.
-- Keep captures current. When the Wiki's map or Overview changes, take the
-  README's captures again with `node web/scripts/capture-readme.mjs`; when the
-  app window on codenib.ai changes, film it again with
-  `node web/scripts/capture-readme-app.mjs`. Do not retouch them. A moving capture ships with a still one for readers who turn
+- Keep captures current. When the System ADE on codenib.ai changes, film the
+  README's capture again with `node web/scripts/capture-readme-app.mjs`. Do
+  not retouch it. A moving capture ships with a still one for readers who turn
   motion off.
 - No raw output as illustration. Logs, long command output and generated
   files belong behind a link to the page that explains them, not in the
@@ -445,6 +444,13 @@ ones for the README.
   (`codenib/_module_command.py`), so a project's `random.py` or `json.py`
   cannot stand in for the standard library (#1271). Git is never started in
   the home folder or above it (#1277).
+- An index update rewrites the BM25 files in place first and saves the manifest
+  last, seconds or minutes later, and holds `compiler_cache_lock` throughout. A
+  reader whose manifest does not match the files must ask under that lock
+  whether a later index explains it (`_index_was_replaced` in
+  `codenib/web/repo_registry.py`) before it reports damage. Refreshing alone
+  does not tell: until the update ends it reads the earlier manifest again.
+  Never skip the fingerprint check to get past the mismatch.
 - ContextBench source-overlap diagnostics must use the pinned official
   `Gold.line_spans_init()` normalization (available as `gold_line_spans` in
   evaluator reports), not raw annotation path strings. Container-prefixed

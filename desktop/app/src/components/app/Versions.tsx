@@ -8,13 +8,14 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Need } from "@/lib/model";
 import type { Move } from "@/lib/dataPath";
-import { atItsLeast, atOtherSizes, BEFORE, ms, percent, slowerAt, type Chip, type Held, type Result, type Seen, type Trials } from "@/lib/trials";
+import { atItsLeast, atOtherSizes, baselineOf, BEFORE, calledOf, measuredBy, ms, percent, slowerAt, versionNamed, type Chip, type Held, type Result, type Seen, type Trials } from "@/lib/trials";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
 import { CodeLine } from "./CodeLines";
+import { Descent } from "./Descent";
 import { StatusMark } from "./StatusMark";
 
-const MARK: Partial<Record<Result["state"], Need>> = { wrong: "failed", measuring: "working" };
+const MARK: Partial<Record<Result["state"], Need>> = { wrong: "failed", failed: "failed", measuring: "working" };
 
 /** Words with the names of the code in them, `like this`, in the code's font. */
 export function Named({ text }: { text: string }) {
@@ -46,7 +47,8 @@ function Bar({ took, seen, x }: { took: number; seen?: Seen; x: (ms: number) => 
 function said(trials: Trials, chip: Chip, id: string): string[] {
   const was = trials.before?.[chip.id]?.split;
   if (id === BEFORE) {
-    if (chip.before === undefined) return [];
+    // Nothing is timed yet: who measures is all there is to say.
+    if (chip.before === undefined) return measuredBy(trials, chip);
     const share = was && was[1] / (was[0] + was[1]);
     return [
       share === undefined
@@ -57,35 +59,47 @@ function said(trials: Trials, chip: Chip, id: string): string[] {
             ? `It waits for memory ${percent(share)} of the time, and computes or reads what is close by for the rest.`
             : "It does not wait for memory: with its data close by it takes as long.",
       chip.limit ? `Moving its data alone takes ${ms(chip.limit.ms)}.` : "",
+      ...measuredBy(trials, chip),
     ];
   }
   const v = trials.versions.find((one) => one.id === id);
   const r = v?.on[chip.id];
   if (!v || !r) return [];
   const why = /[\p{L}\p{N})`%]$/u.test(v.why) ? `${v.why}.` : v.why;
-  if (r.state === "wrong") return [why, `Its answer is wrong. ${r.note ?? ""}`];
-  if (r.state !== "timed" || r.saved === undefined) return [why, r.note ?? ""];
+  // In a service's search: who made it, from which, and what the service calls it.
+  const made = [v.by && `by ${v.by}`, v.parent && `from ${versionNamed(trials, v.parent)}`].filter(Boolean).join(" ");
+  const there = trials.source ? [made && `Made ${made}.`, `${trials.source.service} calls it \`${v.id}\`${r.evidence ? `, measured as \`${r.evidence}\`` : ""}.`] : [];
+  if (r.state === "wrong") return [why, `Its answer is wrong. ${r.note ?? ""}`, ...there];
+  if (r.state === "failed") return [why, `It was not timed${r.stage ? `: it stopped at ${r.stage}` : ""}. ${r.note ?? ""}`, ...there];
+  if (r.state !== "timed" || r.saved === undefined) return [why, r.note ?? "", ...there];
   const [low, high] = r.range ?? [r.saved, r.saved];
   const wide = percent(low) !== percent(high);
   const between = `between ${percent(Math.min(Math.abs(low), Math.abs(high)))} and ${percent(Math.max(Math.abs(low), Math.abs(high)))}`;
+  // A service need not count turns.
   const verdict =
     r.verdict === "same"
-      ? `No gain that could be told from chance in ${r.won?.[1]} turns.`
-      : `It takes ${percent(r.saved)} ${r.saved > 0 ? "less" : "more"} time${wide ? `, ${between},` : ""} and was quicker in ${r.won?.[0]} of ${r.won?.[1]} turns.`;
-  const over = !r.over?.won
+      ? `No gain that could be told from chance${r.won ? ` in ${r.won[1]} turns` : ""}.`
+      : `It takes ${percent(r.saved)} ${r.saved > 0 ? "less" : "more"} time${wide ? `, ${between},` : ""}${r.won ? ` and was quicker in ${r.won[0]} of ${r.won[1]} turns` : ""}.`;
+  const best = r.over && `${versionNamed(trials, r.over.id)}, the best until then`;
+  const over = !r.over
     ? ""
     : r.over.verdict === "same"
-      ? `Beside version ${r.over.id}, the best until then, it was quicker in ${r.over.won[0]} of ${r.over.won[1]} turns: no real gain.`
-      : `It takes ${percent(r.over.saved ?? 0)} ${(r.over.saved ?? 0) > 0 ? "less" : "more"} than version ${r.over.id}, the best until then.`;
+      ? `Beside ${best}, ${r.over.won ? `it was quicker in ${r.over.won[0]} of ${r.over.won[1]} turns: ` : ""}no real gain.`
+      : r.over.won || r.over.saved !== undefined
+        ? `It takes ${percent(r.over.saved ?? 0)} ${(r.over.saved ?? 0) > 0 ? "less" : "more"} than ${best}.`
+        : "";
   const time = (chip.before ?? 0) * (1 - r.saved);
   const least = chip.limit && r.saved > 0 && atItsLeast(time, chip.limit.ms) ? "That is about what moving its data once takes, so little is left to win." : "";
-  const right = `Its answer is right on new data${r.checked && r.checked > 1 ? ` at ${r.checked} sets of sizes` : ""}.`;
+  const right = `Its answer is right${trials.source ? "" : " on new data"}${r.checked && r.checked > 1 ? ` at ${r.checked} sets of sizes` : ""}.`;
   const again =
     r.again?.state === "timed" && r.again.saved !== undefined
       ? `Measured again as you kept it: ${percent(r.again.saved)} ${r.again.saved > 0 ? "less" : "more"} time.`
       : "";
-  return [why, verdict, over, ...atOtherSizes(chip, r), least, elsewhere(trials, chip, v.on), right, again];
+  return [why, verdict, over, ...atOtherSizes(chip, r), least, elsewhere(trials, chip, v.on), right, again, ...there];
 }
+
+/** The time of day something was read at, as the person's clock has it. */
+const clock = (read?: string) => (read ? new Date(read).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "it was first shown");
 
 export function Versions({
   trials,
@@ -96,6 +110,7 @@ export function Versions({
   onPoint,
   onKeep,
   working = false,
+  unread = "",
 }: {
   trials: Trials;
   picked?: string;
@@ -110,26 +125,32 @@ export function Versions({
   onKeep?: (version: string) => Promise<void>;
   /** The agent is still at it: keeping a version ends its turn. */
   working?: boolean;
+  /** Why a search a service holds could not be read again, where it could not. */
+  unread?: string;
 }) {
   const [on, setOn] = useState(trials.chips[0]?.id);
   const [keeping, setKeeping] = useState("");
+  const [over, setOver] = useState<string>();
   const chip = trials.chips.find((c) => c.id === on) ?? trials.chips[0];
   if (!chip) return null;
   const before = chip.before;
-  const now = trials.now ?? BEFORE;
+  // The worktree holds none of what a service measured.
+  const now = trials.source ? "" : (trials.now ?? BEFORE);
   const id = picked ?? (now || BEFORE);
   const took = (r?: Result) => (before === undefined || r?.saved === undefined ? undefined : before * (1 - r.saved));
   const most = Math.max(before ?? 1, ...trials.versions.map((v) => took(v.on[chip.id]) ?? 0));
   const x = (n: number) => Math.min(100, (n / most) * 100);
   const seen: Seen | undefined = id === BEFORE ? trials.before?.[chip.id] : trials.versions.find((v) => v.id === id)?.on[chip.id];
   const probes = (trials.probes ?? []).filter((p) => p.of === id);
+  // What a service holds cannot be kept from here yet: its files are with it.
+  const mayKeep = trials.source ? undefined : onKeep;
   const keep = (version: string) => {
-    if (!onKeep || keeping) return;
+    if (!mayKeep || keeping) return;
     setKeeping(version);
-    void onKeep(version).finally(() => setKeeping(""));
+    void mayKeep(version).finally(() => setKeeping(""));
   };
   const rows = [
-    { id: BEFORE, title: "The code before", r: before === undefined ? undefined : ({ state: "timed", saved: 0, ...trials.before?.[chip.id] } as Result) },
+    { id: BEFORE, title: baselineOf(chip).replace(/^./, (c) => c.toUpperCase()), r: before === undefined ? undefined : ({ state: "timed", saved: 0, ...trials.before?.[chip.id] } as Result) },
     ...trials.versions.map((v) => ({ id: v.id, title: v.title, r: v.on[chip.id] })),
   ];
   return (
@@ -147,9 +168,16 @@ export function Versions({
             ))}
           </span>
         )}
+        {trials.source && (
+          <span className="vs-from" data-unread={!!unread}>
+            {trials.source.service}
+            {unread ? `, not read again since ${clock(trials.source.read)}` : trials.state === "running" ? ", still searching" : ""}
+          </span>
+        )}
         <span className="vs-input">{chip.input}</span>
       </header>
-      <div className="vs-rows">
+      <Descent trials={trials} chip={chip} picked={id} over={over} onOver={setOver} onPick={onPick} working={working} />
+      <div className="vs-rows" onPointerLeave={() => setOver(undefined)}>
         {rows.map(({ id: one, title, r }) => {
           const time = took(r);
           const again = r?.again && r.again.state === undefined;
@@ -158,17 +186,17 @@ export function Versions({
           const slower = slowerAt(r);
           const turns = again ? r?.again?.turns : r?.state === "measuring" ? r.turns : undefined;
           return (
-            <div key={one} className="vs-row" data-state={r?.state ?? "none"} data-verdict={r?.verdict} data-over={r?.over?.verdict} aria-current={id === one}>
+            <div key={one} className="vs-row" data-state={r?.state ?? "none"} data-verdict={r?.verdict} data-over={r?.over?.verdict} data-lit={over === one} aria-current={id === one} onPointerEnter={() => setOver(one)}>
               <button type="button" className="vs-pick" aria-pressed={id === one} onClick={() => onPick(one)}>
                 {mark ? <StatusMark status={mark} /> : <i className="vs-idle" />}
-                <span className="vs-id">{one !== BEFORE && one}</span>
+                <span className="vs-id">{one !== BEFORE && calledOf(trials, one)}</span>
                 <span className="vs-title" title={title.replace(/`/g, "")}>
                   <Named text={title} />
                 </span>
                 <span className="vs-lane">
                   {time !== undefined && <Bar took={time} seen={r} x={x} />}
                   {chip.limit && time !== undefined && <i className="vs-least" style={{ left: `${x(chip.limit.ms)}%` }} title={`${chip.limit.why}: ${ms(chip.limit.ms)}`} />}
-                  {time === undefined && <span className="vs-says">{r?.state === "wrong" ? "Wrong answer" : trials.looking && one === BEFORE ? "Measuring it as it is" : r?.state === "measuring" ? "Checking its answer" : (r?.note ?? "Not measured")}</span>}
+                  {time === undefined && <span className="vs-says">{r?.state === "wrong" ? "Wrong answer" : r?.state === "failed" ? (r.stage ? `Stopped at ${r.stage}` : "Not timed") : trials.looking && one === BEFORE ? "Measuring it as it is" : r?.state === "measuring" ? (trials.source ? "Being measured" : "Checking its answer") : (r?.note ?? (trials.source && one === BEFORE ? "Not timed yet" : "Not measured"))}</span>}
                 </span>
                 <span className="vs-ms">{time !== undefined && ms(time)}</span>
                 <span className="vs-saved">
@@ -182,7 +210,7 @@ export function Versions({
                 </span>
                 {!!slower.length && <span className="vs-there">Slower at {slower.map((t) => `${t.at}, +${percent(t.saved)}`).join("; ")}</span>}
               </button>
-              {onKeep && (working ? one !== BEFORE : one !== now) && (one === BEFORE ? trials.versions.length > 0 : r?.state === "timed") && (
+              {mayKeep && (working ? one !== BEFORE : one !== now) && (one === BEFORE ? trials.versions.length > 0 : r?.state === "timed") && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -199,6 +227,7 @@ export function Versions({
         })}
       </div>
       <p className="vs-why">
+        {unread && <span>It could not be read again: {unread.replace(/[.\s]*$/, ".")} </span>}
         {said(trials, chip, id)
           .filter(Boolean)
           .map((t, i) => (
@@ -206,7 +235,7 @@ export function Versions({
               <Named text={t} />{" "}
             </span>
           ))}
-        {onOpen && id !== BEFORE && (
+        {onOpen && id !== BEFORE && !trials.source && (
           <button type="button" className="sb-link" onClick={() => onOpen(id)}>
             See its change
           </button>

@@ -1,4 +1,6 @@
-import { useState, type KeyboardEvent } from "react";
+import { memo, useMemo, useState, type KeyboardEvent } from "react";
+import { highlightLines } from "@/lib/highlight";
+import { Coloured } from "../CodeLines";
 import { ExperimentFigure } from "./ExperimentLayout";
 import { fmt, type Reading, type Selection } from "./model";
 
@@ -100,7 +102,7 @@ export function brief(s: Selection, file: string, line: number, text: string, no
   ].join("\n");
 }
 
-export function Code({
+export const Code = memo(function Code({
   s,
   onDraft,
   lit,
@@ -115,7 +117,13 @@ export function Code({
   const [asking, ask] = useState(-1),
     [note, write] = useState("");
   const files = e.files;
+  // The whole file is coloured and not the line alone, so a comment over several lines keeps its colour.
   const code = (e as { code?: Record<string, string> }).code;
+  const [was, is] = [code?.[files?.[base] ?? ""], code?.[files?.[cand] ?? ""]];
+  const coloured = useMemo(
+    () => [was, is].map((text, j) => (text == null ? [] : highlightLines(text, files?.[j ? cand : base]))),
+    [was, is, files, base, cand],
+  );
   if (!files || !code) return null;
   const from = files[base],
     to = files[cand];
@@ -202,7 +210,7 @@ export function Code({
                 <span role="cell">{r.b ?? ""}</span>
               )}
               <span role="cell">{r.kind === "add" ? "+" : r.kind === "del" ? "−" : ""}</span>
-              <code role="cell">{r.text || " "}</code>
+              <Coloured as="code" className="hljs" html={(r.b ? coloured[1][r.b - 1] : coloured[0][r.a! - 1]) || " "} />
               <span role="cell" className="ade-code-tags" data-ref={e.source + " · matched by name: __shared__ arrays and pointer parameters"}>
                 {r.kind !== "same" &&
                   tag(r.text).map((name, j) => (
@@ -238,4 +246,4 @@ export function Code({
       </div>
     </ExperimentFigure>
   );
-}
+});

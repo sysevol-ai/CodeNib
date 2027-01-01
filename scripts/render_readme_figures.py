@@ -21,12 +21,11 @@ needs the same fontTools with WOFF2 support::
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import re
 from pathlib import Path
 
-from render_contextbench_blog_figures import ROOT, Figure, element
+from render_contextbench_blog_figures import ROOT, Figure
 
 OUT = ROOT / "assets" / "readme"
 
@@ -64,9 +63,6 @@ TAKEOVERS = [
 # The scale of that figure runs from this change to zero, with these ticks.
 SCALE_MIN = -70
 TICKS = (-60, -40, -20, 0)
-
-# The guard's report on a real change to Requests, which the homepage also draws.
-RECORD = ROOT / "landing" / "assets" / "demos" / "guard-requests.json"
 
 _BACKGROUND = re.compile(r'<rect width="\d+" height="\d+" fill="#[0-9a-fA-F]+"/>\n?')
 
@@ -122,139 +118,7 @@ def thread_tokens(c: dict[str, str]) -> str:
     )
 
 
-def _bare(name: str) -> str:
-    return name.rpartition(".")[2]
-
-
-def _pulse(fig: Figure, track: str, color: str, span: float) -> None:
-    """A point of light along ``track`` for the first ``span`` of each cycle.
-
-    It is drawn only where animation runs and the reader has not turned motion
-    off; without it the figure says the same thing.
-    """
-    cycle = {"dur": "4.5s", "repeatCount": "indefinite"}
-    move = element(
-        "animateMotion",
-        path=track,
-        calcMode="linear",
-        keyPoints="0;1;1",
-        keyTimes=f"0;{span};1",
-        **cycle,
-    )
-    fade = element(
-        "animate",
-        attributeName="opacity",
-        values="0;1;1;0;0",
-        keyTimes=f"0;0.04;{span - 0.04:.2f};{span};1",
-        **cycle,
-    )
-    fig.parts.append(
-        element("circle", move + fade, class_="pulse", r=4, fill=color, opacity=0)
-    )
-
-
-def change_impact(c: dict[str, str]) -> str:
-    """The tests that reach one change, and the calls they reach it through."""
-    record = json.loads(RECORD.read_text(encoding="utf-8"))
-    change, tests = record["change"], record["guard"]["tests"]
-    listed, full = record["run"]["listed"], record["run"]["full_suite"]
-    failed = {_bare(test.rpartition("::")[2]) for test in listed["failed"]}
-    direct = [test for test in tests if test["depth"] == 1]
-    through = [test for test in tests if test["depth"] > 1]
-    routes = {tuple(test["path"][1:]) for test in through}
-    if len(direct) + len(through) != len(tests) or len(routes) != 1:
-        raise ValueError("the figure draws one call path to the changed function")
-    # From the change out: what calls it, then what calls that.
-    hops = [_bare(name) for name in reversed(routes.pop())]
-    if len(hops) != 3:
-        raise ValueError("the figure is laid out for a path of three functions")
-
-    styles = {
-        "change": {"family": "mono", "size": 15, "weight": 680, "fill": c["ink"]},
-        "hop": {"family": "mono", "size": 14, "weight": 500, "fill": c["ink"]},
-        "where": {"size": 13, "fill": c["muted"]},
-        "test": {"family": "mono", "size": 13, "fill": c["muted"]},
-        "failed": {"family": "mono", "size": 13, "weight": 680, "fill": c["fail"]},
-        "result": {"size": 13, "fill": c["fail"]},
-        "number": {"size": 36, "weight": 600, "spacing": -0.03, "fill": c["ink"]},
-        "says": {"size": 14, "fill": c["muted"]},
-    }
-    # The change and the last hop each head a column of tests.
-    xs, line, rows, pitch = [9, 256, 446], 42, 106, 27
-    last_row = rows + (max(len(direct), len(through)) - 1) * pitch
-    rule = last_row + 34
-    fig = Figure(WIDTH, rule + 58, styles)
-    still = "@media (prefers-reduced-motion: reduce) { .pulse { display: none } }"
-    fig.parts.append(f"<style>{still}</style>")
-
-    def arrow(x: float, y: float, dx: int, dy: int) -> None:
-        """An arrowhead at a point, along a call, towards the function called."""
-        fig.path(
-            f"M {x - 6 * dx - 5 * dy} {y - 6 * dy - 5 * dx} L {x} {y} "
-            f"L {x - 6 * dx + 5 * dy} {y - 6 * dy + 5 * dx}",
-            stroke=c["muted"],
-            sw=1.5,
-        )
-
-    fig.path(f"M {xs[0]} {line} H {xs[-1]}", stroke=c["muted"], sw=1.5)
-    arrow(xs[0] + 13, line, -1, 0)
-    arrow(xs[1] + 9, line, -1, 0)
-    where = f"{Path(change['file']).name}:{change['line']}"
-    lines = f"{change['deleted_lines']} lines removed"
-    for x, group, label in (
-        (xs[0], direct, f"{where}, {lines}"),
-        (xs[-1], through, ""),
-    ):
-        end = rows + (len(group) - 1) * pitch
-        fig.path(f"M {x} {line} V {end - 6}", stroke=c["base"], sw=1.25)
-        arrow(x, line + (13 if x == xs[0] else 9), 0, -1)
-        if label:
-            fig.text(x + 17, line + 29, label, "where")
-        for i, test in enumerate(group):
-            y = rows + i * pitch
-            name = _bare(test["path"][0])
-            bad = name in failed
-            fig.path(
-                f"M {x} {y - 8} Q {x} {y} {x + 8} {y} H {x + 22}",
-                stroke=c["fail"] if bad else c["base"],
-                sw=1.25,
-            )
-            fig.circle(x + 26, y, 5 if bad else 3.5, c["fail"] if bad else c["muted"])
-            fig.text(x + 38, y + 4.5, name, "failed" if bad else "test")
-            if bad:
-                width = fig.measure(name, "failed")
-                fig.text(x + 38 + width + 10, y + 4.5, "failed", "result")
-    # Light runs from the change out to the tests, the way its effect spreads.
-    for x, span in ((xs[0], 0.3), (xs[-1], 0.6)):
-        _pulse(fig, f"M {xs[0]} {line} H {x} V {last_row - 6}", c["accent"], span)
-    for x, hop in zip(xs, hops, strict=True):
-        first = x == xs[0]
-        fig.circle(x, line, 8 if first else 5, c["accent"] if first else c["muted"])
-        fig.text(x - 9, 17, f"{hop}()", "change" if first else "hop")
-    fig.path(f"M 0 {rule + 0.5} H {WIDTH}", stroke=c["rule"], sw=1)
-    total = record["guard"]["total_tests"]
-    for x, number, says in (
-        (0, f"{len(tests)}", f"of {total} test functions reach the change"),
-        (
-            xs[-1] - 9,
-            f"{listed['seconds']:.1f} s",
-            f"to find the failure, not {full['seconds']:.0f} s",
-        ),
-    ):
-        fig.text(x, rule + 48, number, "number")
-        fig.text(x + fig.measure(number, "number") + 12, rule + 48, says, "says")
-    names = [_bare(test["path"][0]) for test in tests]
-    return fig.svg(
-        f"The tests that reach a change to {hops[0]}() in Requests",
-        f"{len(tests)} of {total} test functions reach the change. "
-        f"{len(direct)} call {hops[0]}() directly and {len(through)} call it through "
-        f"{hops[2]}() and {hops[1]}(): {', '.join(names)}. "
-        f"Running them takes {listed['seconds']:.1f} seconds and finds the failure, "
-        f"{', '.join(sorted(failed))}; the full suite takes {full['seconds']:.0f}.",
-    )
-
-
-FIGURES = {"thread-tokens": thread_tokens, "change-impact": change_impact}
+FIGURES = {"thread-tokens": thread_tokens}
 
 
 def on_page(svg: str) -> str:

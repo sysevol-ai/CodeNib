@@ -1,7 +1,7 @@
 import { Activity, Play } from "lucide-react";
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { ExperimentLayout } from "./ExperimentLayout";
-import { compare, selected, short, targetsOf, time, type Experiment, type Gpu } from "./model";
+import { compare, selected, short, targetsOf, time, us, type Experiment, type Gpu } from "./model";
 import { Sweep, Device } from "./Overview";
 import { Bandwidth, Gap } from "./Evidence";
 import { Details } from "./Details";
@@ -61,28 +61,28 @@ function Board({
     [against, setBase] = useState(version.base),
     [timing, setTiming] = useState(""),
     [idx, pick] = useState<number>();
-  const [lit, light] = useState("");
+  const [lit, light] = useState(""),
+    [over, setOver] = useState<number>();
   const [drawer, open] = useState(""),
     [playing, play] = useState(false);
   const targets = targetsOf(e),
     t = targets[targetIndex] ?? targets[0];
   const bases = e.chain.slice(0, e.chain.indexOf(cand));
-  const s = compare(
-    e,
-    targets.indexOf(t),
-    bases.includes(against) ? against : bases[bases.length - 1],
-    timing in t.modes ? timing : Object.keys(t.modes)[0],
-    cand,
-  );
+  const from = bases.includes(against) ? against : bases[bases.length - 1],
+    at = targets.indexOf(t),
+    clock = timing in t.modes ? timing : Object.keys(t.modes)[0];
+  const s = useMemo(() => compare(e, at, from, clock, cand), [e, at, from, clock, cand]);
   const { base, mode, points, count, b, c, ref, field, timingRef } = s;
   const i = Math.min(count - 1, idx ?? s.best);
-  const sel = count ? selected(s, i) : undefined;
+  // The size pointed at moves often: what does not show it is not drawn again.
+  const sel = useMemo(() => (count ? selected(s, i) : undefined), [s, i, count]);
+  const lines = useMemo(() => (sel ? touched(sel) : {}), [sel]);
   const { running, failure, gpu } = props;
   const available = props.experiments.filter((r) => groupOf(r) === groupOf(e));
-  const select = (j: number) => {
+  const select = useCallback((j: number) => {
     pick(j);
     play(false);
-  };
+  }, []);
   useEffect(() => {
     if (!playing) return;
     const id = setTimeout(() => {
@@ -91,7 +91,7 @@ function Board({
     }, 550);
     return () => clearTimeout(id);
   }, [playing, i, count]);
-  const rail = groups.length > 1 ? <Versions groups={groups} value={version} pick={pickVersion} keyOf={key} /> : undefined;
+  const rail = groups.length > 1 ? <Versions groups={groups} value={version} pick={pickVersion} keyOf={key} at={over ?? i} size={select} /> : undefined;
   const toolbar = (
     <>
       <strong>
@@ -198,7 +198,7 @@ function Board({
             <>
               <strong data-ref={timingRef(i)}>{points[i].ratio.toFixed(2)}×</strong>
               <span data-ref={ref("sweep[" + i + "]")}>
-                {short(c.label, 20)} at {points[i].n}² · {points[i].verdict}
+                {us(sel.value(base))} → {us(sel.value(cand))} µs at {points[i].n}² · {points[i].verdict}
               </span>
             </>
           )
@@ -206,13 +206,13 @@ function Board({
       >
         {sel && (
           <>
-            <Sweep s={sel} pick={select} />
-            <Path s={sel} lines={touched(sel)} lit={lit} light={light} />
+            <Sweep s={sel} pick={select} over={over} onOver={setOver} />
+            <Path s={sel} lines={lines} lit={lit} light={light} />
             <Code s={sel} onDraft={props.onDraft} lit={lit} light={light} />
             <Device s={sel} />
             <section className="ade-evidence" aria-label="Evidence">
               <Gap s={sel} />
-              <Bandwidth s={sel} pick={select} />
+              <Bandwidth s={sel} pick={select} over={over} onOver={setOver} />
             </section>
           </>
         )}
@@ -262,7 +262,7 @@ export function SystemBoard(props: Props) {
   const [version, pickVersion] = useState<Choice>();
   const tip = useRef<HTMLDivElement>(null);
   const { experiments } = props;
-  const groups = experiments.filter((e, j) => experiments.findIndex((r) => groupOf(r) === groupOf(e)) === j);
+  const groups = useMemo(() => experiments.filter((e, j) => experiments.findIndex((r) => groupOf(r) === groupOf(e)) === j), [experiments]);
   const e = experiments.find((r) => key(r) === chosen) ?? groups[0];
   const v: Choice = version && e && key(e) === version.key ? version : { key: e ? key(e) : "", cand: e?.candidate ?? "", base: e?.base ?? "" };
   function trace(ev: PointerEvent<HTMLElement>) {
@@ -270,7 +270,17 @@ export function SystemBoard(props: Props) {
       target = (ev.target as Element).closest<HTMLElement>("[data-ref]");
     node.hidden = !target;
     if (!target) return;
-    node.textContent = target.dataset.ref!;
+    if (node.dataset.of !== target.dataset.ref) {
+      // What it is, what is known of it, and last where that is written down.
+      node.dataset.of = target.dataset.ref!;
+      node.replaceChildren(
+        ...target.dataset.ref!.split("\n").map((line, j, all) => {
+          const row = document.createElement(line.includes(" · $.") || line.includes("→ experiment.json") ? "small" : j || all.length === 1 ? "span" : "strong");
+          row.textContent = line;
+          return row;
+        }),
+      );
+    }
     node.style.left = Math.max(8, Math.min(ev.clientX + 12, innerWidth - 368)) + "px";
     node.style.top = (ev.clientY > innerHeight / 2 ? ev.clientY - 12 : ev.clientY + 20) + "px";
     node.style.transform = ev.clientY > innerHeight / 2 ? "translateY(-100%)" : "";

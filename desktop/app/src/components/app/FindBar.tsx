@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 
-/* Find in the open view (⌘F), as an editor's find bar: the matches are
-   marked where they are with the CSS highlight API, so the page itself is
-   not changed under React. ⌘G and ⇧⌘G or Enter and ⇧Enter step through them,
-   ⌘E finds the selected words, Esc closes. The code editor keeps its own. */
+/* Find in the open view (⌘F): one line of the page, under its bar and its
+   tabs. The matches are marked where they are with the CSS highlight API, so
+   the page itself is not changed under React. ⌘G and ⇧⌘G or Enter and ⇧Enter
+   step through them, ⌘E finds the selected words, Esc closes. The code editor
+   has the same line of its own (editorFind.ts): few of its lines are on the
+   page. */
 
 const ALL = "codenib-find";
 const NOW = "codenib-find-now";
@@ -139,6 +141,16 @@ export function FindBar({ root }: { root: () => Element | null }) {
     clearMarks();
   }, []);
 
+  // A file's source is searched on the editor's own line: this one goes when
+  // the page under it becomes one, and two lines never stand over the code.
+  useEffect(() => {
+    const where = root();
+    if (!open || !where) return;
+    const shown = new MutationObserver(() => where.querySelector(".file-editor") && close());
+    shown.observe(where, { subtree: true, childList: true });
+    return () => shown.disconnect();
+  }, [open, root, close]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || inEditor(e.target)) return;
@@ -177,6 +189,7 @@ export function FindBar({ root }: { root: () => Element | null }) {
   if (!open) return null;
   return (
     <div className="find-bar" role="search">
+      <Search />
       <input
         ref={input}
         value={words}
@@ -185,7 +198,9 @@ export function FindBar({ root }: { root: () => Element | null }) {
         spellCheck={false}
         onChange={(e) => setWords(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") {
+          // Enter that ends a word being composed is not a step; WebKit sends
+          // that one after the composing.
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
             e.preventDefault();
             show(atRef.current + (e.shiftKey ? -1 : 1), true);
           } else if (e.key === "Escape") {

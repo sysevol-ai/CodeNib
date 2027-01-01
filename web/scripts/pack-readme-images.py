@@ -1,11 +1,10 @@
 # SPDX-FileCopyrightText: 2026 CodeNib Contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Pack captures into README images: ``capture-readme.mjs`` calls this.
+"""Pack captures into README images: ``capture-readme-app.mjs`` calls this.
 
-``still SRC OUT WIDTH`` writes one PNG; ``loop FRAMES OUT WIDTH MS`` writes an
-endless animated WebP showing each frame for ``MS`` milliseconds; ``film FRAMES
-OUT WIDTH`` writes one showing each frame for as long as ``shown.json`` in
-FRAMES says it was on screen, losslessly, with repeated frames merged. All are
+``still SRC OUT WIDTH`` writes one PNG; ``film FRAMES OUT WIDTH`` writes an
+endless animated WebP showing each frame for as long as ``shown.json`` in
+FRAMES says it was on screen, losslessly, with repeated frames merged. Both are
 scaled to ``WIDTH`` pixels and given rounded, transparent corners, so a dark
 capture sits on a light page.
 """
@@ -36,10 +35,12 @@ def rounded(path: Path, width: int) -> Image.Image:
 
 
 def main() -> None:
-    mode, source, out, width, *rest = sys.argv[1:]
+    mode, source, out, width = sys.argv[1:]
+    if mode not in ("still", "film"):
+        raise SystemExit(f"unknown mode {mode!r}: still or film")
     if mode == "still":
         rounded(Path(source), int(width)).save(out, optimize=True)
-    elif mode == "film":
+    else:
         paths = sorted(Path(source).glob("[0-9]*.png"))
         shown = json.loads((Path(source) / "shown.json").read_text(encoding="utf-8"))
         frames: list[Image.Image] = []
@@ -61,20 +62,6 @@ def main() -> None:
             loop=0,
             lossless=True,
             method=6,
-        )
-    else:
-        paths = sorted(Path(source).glob("[0-9]*.png"))
-        frames = [rounded(path, int(width)) for path in paths]
-        frames[0].save(
-            out,
-            save_all=True,
-            append_images=frames[1:],
-            duration=int(rest[0]),
-            loop=0,
-            # Slow to pack, and a fifth smaller for it.
-            quality=58,
-            method=6,
-            minimize_size=True,
         )
     print(f"{out}  {Path(out).stat().st_size // 1024} KiB")
 

@@ -31,8 +31,12 @@ All notable user-facing changes are recorded here. CodeNib follows
   the agent tries, against the code before and with its answer checked. Point at
   a line to say what to try there, and keep the version you want, also while the
   agent is still at work. A faster version is timed at other sizes too, and says
-  where it is slower. See
+  where it is slower. A chart fills while the agent works: every turn that is
+  timed, the best time so far, the least the kernel could take, and how much of
+  the time waits for memory. See
   [Make a kernel faster](desktop/README.md#make-a-kernel-faster).
+- CUDA, Metal and OpenCL words such as `__shared__` and `threadgroup` are
+  coloured everywhere in the Mac app.
 - Threads in the Mac app can be renamed: right-click one in the sidebar, or
   *Go > Rename Task…*. An empty name goes back to the words it began with.
 - Claude Code can run a workflow in a thread of the Mac app: a script of its own
@@ -206,6 +210,32 @@ All notable user-facing changes are recorded here. CodeNib follows
   same session with a new change to review. Before, the Mac app started
   another task for the message, and `codenib app send` refused it. An SSH
   host needs this version too; the app offers to update one that is older.
+- The Mac app looks like a precise instrument. The page and its bars lie on
+  one dark surface, with the sidebar a shade lighter beside it and code in
+  wells a little darker; text is brighter, and the lines between regions and
+  the line numbers beside code are easier to see.
+  Every bar is one height, every row of a list another, and the words of
+  every page begin on one edge. What was measured, such as how long ago a
+  thread moved, how long a command took or how long a version of a kernel
+  takes, is in mono figures of one width.
+- The main button of a page in the Mac app is filled in white, and is blue
+  only while there is something to send, review or merge. Violet marks words
+  whose code has changed since they were written; the colours of the code
+  map no longer stand for anything else.
+- The send button of a new thread stands at the end of the line you write on.
+- *Find* (⌘F) in the Mac app is one line under the page's bar and its tabs, in
+  a file and on a page alike: what you look for, which match of how many you
+  are on, previous, next and close. Matches show as you type. It no longer
+  floats over the file's tools and the files beside the page, and the editor's
+  two rows of fields, buttons and tick boxes are gone. To replace, press ⌥⌘F
+  or choose *Replace…* in the file's menu: a second line comes under the
+  first. Find looks for the words as you type them, in any case; looking for a
+  pattern, a whole word or an exact case is no longer offered.
+- Dialogs, menus and pickers in the Mac app follow
+  the sizes of the pages: one height for a button, one for a field, and no text
+  smaller than the rest. In a menu the row you are on is the lit one, and what
+  is chosen carries a check. Comments in code are easier to read on added and
+  removed lines.
 - The Mac app says what an agent is doing while you wait: waiting for the
   model, thinking, reading a file, running a command, starting a subagent or
   writing, with the time and tokens spent, as Claude Code does in a terminal.
@@ -283,6 +313,10 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- The Wiki no longer answers "Internal Server Error" while CodeNib updates the
+  index of a project whose files changed right after it was opened. It asks the
+  window to try again until the new index is there. An index whose files do not
+  match its manifest, with no update running, still fails.
 - *Ask CodeNib* in the Mac app can start and follow threads with Claude Code and
   Codex: the app came without what its tools run on, so they never connected.
 - A Swift or Lua file no longer costs a repository its symbol graph (Map and
@@ -290,6 +324,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 - Agents that Codex starts in a thread are no longer stopped when Codex answers
   before they are done. The thread waits for them, and Codex then takes up what
   they did. Tokens they used are counted too.
+- In a narrow Mac app window the bar under a thread folds what is left at its
+  default, such as the model or *This Mac*, to an icon. It cut off what had
+  failed.
+- A long change in the Mac app is drawn before you scroll to it. Each file
+  was drawn only once it came into sight, so empty room showed first.
 - The buttons at the top right of the Mac app stand at equal distances, and the
   last one lines up with the column under it. Menus opened with the mouse no
   longer have a white ring.

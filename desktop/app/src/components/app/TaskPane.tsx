@@ -2037,9 +2037,43 @@ export function TaskView({
   const trials = trialsOf(task);
   const measured = useMeasured(
     repo,
-    task?.kind === "change" && task.worktree && !running && files?.length ? base : null,
+    task?.kind === "change" && task.worktree && !running && files?.length && !trials?.source ? base : null,
     `${task?.finished} ${trials?.now}`,
   );
+  // A search that a measuring service holds goes on without this window: it is
+  // read again while this thread is looked at, every few seconds while it runs
+  // and now and then once it has ended, since one may be taken up again. A read
+  // that fails leaves what was read before, and the sheet says since when.
+  const follows = !!base && !!trials?.source;
+  const every = trials?.state === "ended" ? 60000 : 5000;
+  const [unread, setUnread] = useState("");
+  useEffect(() => {
+    if (!follows) return;
+    let over = false;
+    // One read at a time: a service reached over ssh can take longer to answer
+    // than the wait between two reads.
+    let reading = false;
+    const read = () => {
+      if (document.hidden || reading) return;
+      reading = true;
+      void call(repo, "POST", `${base}/search`)
+        .then(() => {
+          if (!over) setUnread("");
+          return refreshNotes(repo);
+        })
+        .catch((e) => {
+          if (!over) setUnread(message(e));
+        })
+        .finally(() => {
+          reading = false;
+        });
+    };
+    const timer = window.setInterval(read, every);
+    return () => {
+      over = true;
+      window.clearInterval(timer);
+    };
+  }, [follows, every, base, call, repo, refreshNotes]);
   const wrongDocs = useLeftBehind(
     repo,
     task?.kind === "change" && task.worktree && files?.length && !running ? base : null,
@@ -2640,13 +2674,6 @@ export function TaskView({
                   : need === "needs"
                     ? "Waiting for your review"
                     : task.status.replace("_", " ")}
-          {/* What failed is said where the eye rests, not only where it happened. */}
-          {!running && task.status === "needs_review" && failed && (
-            <span className="tv-failed" title={failed.detail}>
-              {" · "}
-              {failed.words}
-            </span>
-          )}
           {task.status === "running" && runSince(events, task.started) && (
             <>
               {" · "}
@@ -2666,6 +2693,14 @@ export function TaskView({
             </>
           )}
         </span>
+        {/* What failed is said where the eye rests, not only where it happened.
+            It stands beside the state and not in it: a narrow bar cuts the
+            state's words, never these. */}
+        {!running && task.status === "needs_review" && failed && (
+          <span className="tv-failed" title={failed.detail}>
+            {failed.words}
+          </span>
+        )}
         {ownFiles.length > 0 && (
           <span className="tv-sum" title={`${plural(ownFiles.length, "file", "files")} changed`}>
             <span className="is-add">+{ownFiles.reduce((n, f) => n + f.added, 0)}</span>{" "}
@@ -2777,9 +2812,10 @@ export function TaskView({
                     }}
                     onKeep={task.worktree ? keepVersion : undefined}
                     working={running}
+                    unread={follows ? unread : ""}
                   />
                 )}
-                {!running && task.status === "needs_review" && base && (
+                {!running && task.status === "needs_review" && base && !trials?.source && (
                   <Measure
                     {...measured}
                     repo={repo}
@@ -2962,7 +2998,7 @@ export function TaskView({
                 </div>
               )}
               <Button
-                size="sm"
+                size="icon-xs"
                 variant="ghost"
                 onClick={closeFiles}
                 aria-label={tabs.length > 1 ? "Close every file" : "Close"}

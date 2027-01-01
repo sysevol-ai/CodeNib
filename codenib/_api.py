@@ -26,9 +26,11 @@ from __future__ import annotations
 #: compiled into (tasks/{id}/kernels). 7: which memory each line of them goes to
 #: (tasks/{id}/data-path). 8: the versions of a kernel measured in a thread, and
 #: keeping one (tasks/{id}/versions/{version}/keep). 9: a pull request's words,
-#: read and changed before it is pushed (tasks/{id}/pull-request). 10: a
-#: message to a thread whose change was merged carries it on
-#: (tasks/{id}/messages); an older server refuses it.
-API_LEVEL = 10
+#: read and changed before it is pushed (tasks/{id}/pull-request). 10: a sweep
+#: that is started and then asked for as it goes (datapaths/sweep), and what
+#: each turn of a version took (``pairs``). 11: a message to a thread whose
+#: change was merged carries it on (tasks/{id}/messages); an older server
+#: refuses it.
+API_LEVEL = 11
 
 __all__ = ["API_LEVEL"]

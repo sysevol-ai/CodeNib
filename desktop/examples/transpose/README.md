@@ -6,13 +6,17 @@ three eager CuPy launches by 1.38× and 1.11× in two runs. Replaying each
 schedule as a graph reversed the result. The persistent schedule delivered
 0.83× the throughput of the three-launch graph in both runs.
 
-Open this directory as a Git project and choose **System ADE · Data path**
-in CodeNib. Choose an experiment, then a kernel, baseline or timing mode
-when available. Hover for provenance. Click a size bar, drag, or use
-Left, Right, Home and End. **Runs** opens repeat measurements, min–max
-ranges, the experiment download and a draft action. **Source** and
-**SASS** open the recorded code evidence. **Kernel pairs** opens the
-workload estimator and comparison runner.
+The recorded runs are drawn at
+[codenib.ai/system-ade](https://codenib.ai/system-ade/), by the board that
+`desktop/app/tools/ade-check.mjs` builds from this folder. Choose an
+experiment, then a kernel, baseline or timing mode when available. Hover for
+provenance. Click a size bar, drag, or use Left, Right, Home and End.
+**Runs** opens repeat measurements, min–max ranges and the experiment
+download. **Source** and **SASS** open the recorded code evidence. **Kernel
+pairs** opens the workload estimator.
+
+The app's window does not open these files. In the app, a kernel's readings
+come from the thread that measured them.
 
 ## Measure a change
 
@@ -29,13 +33,9 @@ python -m codenib.lens.cuda --root "$project" kernels/padded.cu kernels/register
 python -m codenib.lens.cuda --root "$project" kernels/padded.cu kernels/swizzled.cu --profile
 ```
 
-For desktop execution set `CODENIB_CUDA_PROJECT` to the absolute Git root
-of **one trusted project** in the environment that starts its CodeNib
-service. The example folder must itself be the Git root for the buttons.
-The service runs device code from that project. Use **Run pipeline** for
-`pipeline/normalize.cu` and **Compare CUDA** for two self-contained matrix files.
-When the GPU is on another host, run the commands there and import the JSON
-on the desktop. The reader never launches a kernel on open.
+Each command writes its report into `measurements/`. When the GPU is on
+another host, run the commands there and bring the JSON back with the code.
+Reading a report never launches a kernel.
 
 ## What the megakernel measures
 
@@ -148,11 +148,9 @@ samples remain separate. Missing passes leave their fields empty.
 
 From the checkout, set `CUDA_VISIBLE_DEVICES=""` and `PYTHONPATH="$PWD"`.
 Build with `npm run build` in `desktop/app`. Run
-`python desktop/app/tools/design-check.py`,
-`desktop/app/tools/window-check.sh /tmp/windows python -m codenib` and
+`python desktop/app/tools/design-check.py` and
 `node desktop/app/tools/ade-check.mjs runs/ade-shots/local`.
 Set `PLAYWRIGHT_FROM` to a package.json with Playwright installed if needed.
-`ADE_ONLY=1` selects the Data path scenarios of the window check.
 The browser report saves the offline board, viewport and full-page
 screenshots, comparison views and audit JSON. Synthetic UI states are
 labeled. Performance samples cover offline load through font readiness

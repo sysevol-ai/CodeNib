@@ -1,5 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { X } from "lucide-react";
+import { highlightLines } from "@/lib/highlight";
+import { CodeLine, Coloured } from "../CodeLines";
 import { fmt, time, us, type Selection, type Experiment } from "./model";
 
 function Assembly({ s }: { s: Selection }) {
@@ -115,6 +117,8 @@ export function Details({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { e, i, samples, variants, field } = s;
+  const lines = kind === "Source" ? e.evidence?.lines : undefined;
+  const coloured = useMemo(() => (lines ? highlightLines(lines.join("\n"), e.file) : []), [lines, e.file]);
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();
@@ -205,17 +209,17 @@ export function Details({
       {kind === "Source" && (
         <div className="ade-excerpt" data-ref={e.evidence?.source ? e.evidence.source + " · $.lines" : field("links")}>
           {!e.current && <p>Source differs from the saved run.</p>}
-          {e.evidence?.lines.map((line, j) => (
+          {coloured.map((line, j) => (
             <button key={j} disabled={!onLine || !e.current} onClick={() => onLine?.(e, e.file, j + 1)}>
               <span>{j + 1}</span>
-              <code>{line}</code>
+              <Coloured as="code" className="hljs" html={line} />
             </button>
           ))}
           {s.target.links?.map((l, j) => (
             <button key={j} disabled={!onLine || !e.current} onClick={() => onLine?.(e, e.files?.[l.side] || e.file, l.line)}>
               <span>{l.line}</span>
               <code>
-                {l.side} · {l.code}
+                {l.side} · <CodeLine text={l.code} lang={e.files?.[l.side] || e.file} />
               </code>
             </button>
           ))}
