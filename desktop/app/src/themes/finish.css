@@ -1050,7 +1050,8 @@ code.md-file:hover {
 
 /* A row opened in place: its steps begin where its title does. */
 .inbox .task-steps {
-  padding: 0 8px 12px 32px;
+  gap: 16px;
+  padding: 12px 8px 12px 32px;
 }
 
 /* In the Inbox a thread reads as on its own page, its marks in the 24px before
@@ -2120,7 +2121,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 /* What goes along is named under the words, which so stay on their line. */
-.agent-panel[data-wide] .tv-box > .ag-chip {
+.agent-panel .tv-box > .ag-chip {
   order: 2;
 }
 
@@ -3901,14 +3902,33 @@ input:is([type="radio"], [type="checkbox"]) {
   flex: none;
 }
 
-/* The folder gives way long before the name does. */
+/* The folder gives way long before the name does. With no room for a few
+   letters the whole of it falls to a second line, which does not show: of
+   "shop/tax" one letter was left. */
 .tv-dir {
   flex: 0 1000000 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   min-width: 0;
+  height: 20px;
+  overflow: hidden;
+  color: var(--muted-ink);
+}
+
+/* It holds the first line, and its baseline is the row's. */
+.tv-dir::before {
+  content: "\200b";
+  width: 0;
+}
+
+.tv-dir > span {
+  flex: 1 1 40px;
+  min-width: 0;
+  max-width: max-content;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--muted-ink);
 }
 
 .tv-files li > .tv-file {

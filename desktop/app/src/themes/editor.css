@@ -341,11 +341,6 @@
   font-size: 14px;
 }
 
-.tv-events .tp-say {
-  font-size: 14px;
-  line-height: 22px;
-}
-
 .tp-events:focus {
   outline: none;
 }

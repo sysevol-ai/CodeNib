@@ -358,6 +358,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   here*. It was cut at the foot of the window or gone below it.
 - A conversation in the Mac app stays where you read it when the window changes
   its size, and when a file beside it is closed. It went on to its end.
+- An answer in the Mac app is as large beside a page and in the Inbox as on the
+  thread's own page. It was smaller there than the steps around it.
 - Words that you select in a field of the Mac app can be read. They were dark on
   a dark ground.
 - What you leave out of a change stays readable in the Mac app, and so do the

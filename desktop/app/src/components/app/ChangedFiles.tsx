@@ -46,7 +46,11 @@ export function FileLabel({ path }: { path: string }) {
   return (
     <>
       <Name name={name} />
-      {folder && <span className="tv-dir">{folder}</span>}
+      {folder && (
+        <span className="tv-dir">
+          <span>{folder}</span>
+        </span>
+      )}
     </>
   );
 }

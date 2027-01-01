@@ -97,7 +97,9 @@ is for.
 - **Type has roles** ✓: 13 px for the interface; 14 for the conversation, code
   and a sub-head; 16 for a document's text and the head of a section; 22 for
   the title of a page; 28 for a document's title and a large reading. Nothing
-  between and nothing under 13. Weights are 400, 500 and 600.
+  between and nothing under 13. Weights are 400, 500 and 600. A conversation
+  has its one size on its own page, beside a page and in the Inbox: at 13 there,
+  an answer was smaller than the steps around it.
 - **Code is in the mono font** ✓, and so is a path or a place in code that
   stands by itself: `shop/pricing.py:11`, `~/CodeNib`. The name of a file in a
   tree, a tab or a title is a name, and stays in the page's type. So does a

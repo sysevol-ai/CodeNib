@@ -2335,11 +2335,13 @@ button.tp-checks-head:hover .tp-group-chev {
   gap: 6px;
   max-height: 340px;
 }
+/* A conversation is read at one size wherever it stands. Beside a page and in
+   the Inbox an answer was smaller than the steps around it. */
 .tp-say {
   display: grid;
   gap: 2px;
-  font-size: 13px;
-  line-height: 21px;
+  font-size: 14px;
+  line-height: 22px;
   color: var(--ink);
 }
 .tp-say-text {
