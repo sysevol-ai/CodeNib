@@ -15,6 +15,8 @@
 # The command defaults to `codenib`; CI passes the app's own Python
 # (`.../python3.12 -m codenib`). ENGINES and SCHEMES pass to check.mjs;
 # PLAYWRIGHT_FROM names a package.json whose node_modules has Playwright.
+# Each of the first steps is looked at in the smallest window as well; ALSO=
+# (set, and empty) leaves that out, which takes a third less time.
 set -euo pipefail
 
 OUT="$(mkdir -p "${1:?usage: window-check.sh <out-dir> [codenib command...]}" && cd "$1" && pwd)"
@@ -390,7 +392,9 @@ words = ("((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e)
          " return [r.left + parseFloat(c.paddingLeft), r.top + parseFloat(c.paddingTop) + l / 2,"
          " parseFloat(c.fontSize), +c.fontWeight]; })(document.querySelector('%s'))")
 def place(name, at):
-    return f"window.__{name} = {words % at}"
+    # From its top: beside a file a thread ends sooner, without the places that
+    # use what it changed, so one at its very end cannot stand where it stood.
+    return f"for (const l of document.querySelectorAll('.tv-events')) l.scrollTop = 0; window.__{name} = {words % at}"
 def still(name, at):
     return f"((now) => {{ window.__now = now; return now.every((x, i) => Math.abs(x - window.__{name}[i]) < 1); }})({words % at})"
 def fork(name):
@@ -431,7 +435,10 @@ def keys(*names):
     return ("[...document.querySelectorAll('.toolbar .tv-actions button')].map((b) => b.textContent.trim()).join(' | ') === "
             + json.dumps(" | ".join(names)))
 # Two columns of one width, side by side.
-pair = "((a, b) => Math.abs(a.width - b.width) <= 1 && a.top === b.top && b.left > a.right)(...[...document.querySelectorAll('.revision-pair > section')].map((e) => e.getBoundingClientRect()))"
+# The passage as it is and as it was written anew: beside each other where a
+# line of each has room, and one under the other beside a conversation.
+pair = lambda how: f"((a, b) => Math.abs(a.width - b.width) <= 1 && {how})(...[...document.querySelectorAll('.revision-pair > section')].map((e) => e.getBoundingClientRect()))"
+beside, under = pair("a.top === b.top && b.left > a.right"), pair("a.left === b.left && b.top > a.bottom")
 # What a colour of the sheet is on the page, to hold another against.
 def coloured(at, token):
     return ("((e, probe) => { probe.style.color = 'var(" + token + ")'; document.body.append(probe); const want = getComputedStyle(probe).color; probe.remove();"
@@ -733,9 +740,10 @@ print(json.dumps([
     {"name": "6-close", "press": "Escape", "settle": 300},
     {"name": "6a-sidebar", "run": aside, "wait": ".sb-service", "settle": 200},
     {"name": "7-hosts", "click": ".sb-service", "wait": ".hosts-section", "settle": 800,
-     # Every action ends at one edge, in line with its name.
+     # Every action ends at one edge, in line with its name: of a key that is an
+     # icon, the icon does.
      "expect": "(() => { const at = [...document.querySelectorAll('.acct-action > :last-child, .host-actions > :last-child')]"
-               ".map((e) => e.getBoundingClientRect().right - (e.dataset.size === 'icon-sm' ? 8 : 0));"
+               ".map((e) => (e.dataset.size === 'icon-sm' ? e.querySelector('svg') : e).getBoundingClientRect().right);"
                " if (!(at.length > 1 && Math.max(...at) - Math.min(...at) < 1)) return false;"
                # Nothing touches the window's edge, and its top stays put as rows load.
                " const d = document.querySelector('.accounts-dialog'), r = d.getBoundingClientRect(),"
@@ -1488,7 +1496,9 @@ print(json.dumps([
     {"name": "14wf4-reads", "run": opened({"kind": "docupdate", "id": "p2"}), "wait": ".doc-update .status-spin", "timeout": 20000, "settle": 500,
      "expect": f"{edge('.review-title', '.review-sub')} && {keys()} && document.querySelectorAll('.doc-update .status-spin').length === 1"},
     {"name": "14wf5-improve", "run": opened({"kind": "revision", "id": "r1"}), "wait": ".revision-pair", "timeout": 20000, "settle": 500,
-     "expect": f"{edge('.review-title', '.revision-pair')} && {pair} && {keys('Use the new paragraph', 'Discard')}"},
+     "expect": f"{edge('.review-title', '.revision-pair')} && {under} && {keys('Use the new paragraph', 'Discard')}"},
+    {"name": "14wf5a-alone", "run": "window.__MENU__('toggle-task-pane')", "settle": 400, "expect": f"{edge('.review-title', '.revision-pair')} && {beside}"},
+    {"name": "14wf5b-again", "run": "window.__MENU__('toggle-task-pane')", "settle": 400, "expect": under},
     # Your own edits: a row's letter is its mark, and which edits is a switch of the bar.
     {"name": "14wf6-edits", "run": opened({"kind": "uncommitted"}), "wait": ".uncommitted .hunk", "timeout": 20000, "settle": 500,
      "expect": f"{edge('.review-title', '.unc-file .mono', '.unc-docs h3', '.unc-docs .mono')} && {bars} && {cornered}"
@@ -1500,7 +1510,11 @@ print(json.dumps([
     {"name": "14wf8-opening", "run": "window.__state = (status, error = '') => window.__TAURI__.core.invoke('repositories').then(([one]) => window.__MOCK_EMIT__('codenib://status', { ...one, status, error })); window.__state('starting')",
      "wait": ".opening-quiet", "settle": 700, "expect": edge(".opening-quiet > span")},
     {"name": "14wf9-stopped", "run": "for (const line of ['Views:', '  bm25           fresh (0.41s)', '  symbol_graph   stopped']) window.__MOCK_EMIT__('codenib://progress', { repo: " + json.dumps(repo).replace('"', "'") + ", line }); window.__state('failed', 'The index could not be read')",
-     "wait": ".opening-log", "settle": 300, "expect": edge(".opening h1", ".opening .lead", ".opening-log")},
+     # The sidebar says it too, on the line of the threads' names and not past its rows.
+     "wait": ".opening-log", "settle": 300, "expect": edge(".opening h1", ".opening .lead", ".opening-log")
+               + " && ((note, side) => { const r = document.createRange(); r.selectNodeContents(note); const at = [...r.getClientRects()].filter((b) => b.width > 1);"
+                 " return Math.abs(Math.min(...at.map((b) => b.left)) - side.left - 56) <= 1 && Math.max(...at.map((b) => b.right)) <= side.right - 8; })"
+                 "(document.querySelector('.app-sidebar .sb-note.is-failed > span'), document.querySelector('.app-sidebar').getBoundingClientRect())"},
     {"name": "14wfa-said", "click": ".opening-log summary", "settle": 300, "expect": f"document.querySelector('.opening-log').open && {edge('.opening-log')}"},
     {"name": "14wfb-gone", "run": opened({"kind": "docupdate", "id": "nothing"}), "wait": ".empty-state", "timeout": 20000, "settle": 400, "expect": edge(".empty-state h2", ".empty-state p")},
     {"name": "14wfc-history", "run": opened({"kind": "replay"}, {"GET .*/replay": {"__error": "git log stopped: the repository has no commits"}}), "wait": ".empty-state", "timeout": 20000, "settle": 400,
@@ -1882,7 +1896,9 @@ print(json.dumps([
      "expect": "/^scale on the /.test(document.querySelector('.vs-head').textContent) && document.querySelector('.vs-input').textContent === 'n 400,000' && /ms$/.test(document.querySelector('.vs-ms').textContent)"},
     {"name": "18c-tried", "wait": '.vs-row[data-verdict="faster"] .status-mark', "timeout": 90000},
     {"name": "18d-rests", "wait": 'textarea[placeholder^="Follow up"]', "timeout": 60000, "settle": 600,
-     "expect": sheet + " && ((rows) => rows.length === 3 && rows[1].dataset.state === 'wrong' && !rows[1].querySelector('.vs-keep, .vs-bar') && rows[2].getAttribute('aria-current') === 'true' && /^−\\d+%$/.test(rows[2].querySelector('.vs-saved').textContent) && /No loss could be told from chance at n 200,000\\..*Its answer is right on new data at 3 sets of sizes/.test(document.querySelector('.vs-why').textContent) && !document.querySelector('.vs-there'))([...document.querySelectorAll('.vs-row')])"},
+     "expect": sheet + " && ((rows) => rows.length === 3 && rows[1].dataset.state === 'wrong' && !rows[1].querySelector('.vs-keep, .vs-bar') && rows[2].getAttribute('aria-current') === 'true' && /^−\\d+%$/.test(rows[2].querySelector('.vs-saved').textContent) && /No loss could be told from chance at n 200,000\\..*Its answer is right on new data at 3 sets of sizes/.test(document.querySelector('.vs-why').textContent) && !document.querySelector('.vs-there'))([...document.querySelectorAll('.vs-row')])"
+               # Names and bars begin on one line each, and figures end on one.
+               " && [['.vs-title', 'left'], ['.vs-lane', 'left'], ['.vs-ms', 'right'], ['.vs-saved', 'right']].every(([part, side]) => ((at) => at.length > 1 && at.every((b) => Math.abs(b[side] - at[0][side]) <= 1))([...document.querySelectorAll('.vs-row ' + part)].map((e) => e.getBoundingClientRect())))"},
     # The chart over it: every turn is a dot, the wrong one is crossed out, the
     # best steps down, and a row pointed at is read above and marked there.
     {"name": "18d1-chart", "hover": ".vs-row:nth-child(2)", "wait": '.vs-col:nth-child(2)[data-on="true"]', "timeout": 5000, "settle": 200,
@@ -1926,7 +1942,7 @@ PY
 # exercises the whole shell before the kernel scenarios.
 if [[ "${ADE_ONLY:-0}" != 1 ]]; then
 REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"id\":\"github.com/example/shop\",\"clones\":[\"build-box:/srv/shop\"],\"port\":$API,\"session\":\"$KEY\"}]"
-(cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS_FILE="$WORK/steps.json" \
+(cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS_FILE="$WORK/steps.json" ALSO="${ALSO-1000x650}" \
   node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT") || exit 1 # Bash 3.2 goes on past a failed ( )
 
 # The parts that no step above leads to, in a window of its own and then in a

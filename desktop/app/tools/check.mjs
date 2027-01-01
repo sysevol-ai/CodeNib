@@ -69,6 +69,11 @@ const [out, reposJson, base = "http://127.0.0.1:8735"] = process.argv.slice(2);
 const repos = JSON.parse(reposJson);
 const engines = (process.env.ENGINES || "chromium,webkit").split(",");
 const schemes = (process.env.SCHEMES || "dark").split(",");
+const sized = (size) => ((w, h) => ({ width: w, height: h }))(...size.split("x").map(Number));
+// VIEWPORT=1000x650 checks a smaller window, and ALSO=1000x650 looks at each
+// step in that one too.
+const viewport = sized(process.env.VIEWPORT || "1320x860");
+const also = process.env.ALSO && sized(process.env.ALSO);
 // STEPS_FILE for a long list: Linux takes no more than 128 KB in one variable.
 const steps = JSON.parse(process.env.STEPS_FILE ? readFileSync(process.env.STEPS_FILE, "utf8") : process.env.STEPS || "null");
 
@@ -76,6 +81,7 @@ async function audit(page, label) {
   const report = await page.evaluate(() => {
     const issues = [];
     if (document.documentElement.scrollWidth > innerWidth + 1) issues.push("sideways scroll");
+    const aside = "pre, .cm-scroller, .code-lines, .diff, .md-code, .md-table, .mermaid-diagram, .tp-tool-body, .tv-file-body, .src-pop-body, .file-tabs-row, .tv-tabs, .file-picture-frame, .cp-wrap, .dp-code, .ade-code, .ade-excerpt";
     const texts = [...document.querySelectorAll("h1,h2,h3,p,li,span,button,a,td,th,code,label")]
       .filter((el) => el.offsetParent && el.getClientRects().length && el.children.length === 0 && el.textContent.trim() && !el.closest(".sr-only"));
     for (const el of texts) {
@@ -104,9 +110,22 @@ async function audit(page, label) {
     // browser, to show what has the focus: then its left side is gone.
     for (const el of document.querySelectorAll("body *")) {
       const room = el.scrollWidth - el.clientWidth;
+      // Only code, a table, a picture and a row of tabs go on sideways. A table
+      // that a command printed pushed a whole conversation out under the pane
+      // beside it, with the key to read it as it was printed.
+      if (room > 1 && /auto|scroll/.test(getComputedStyle(el).overflowX) && !el.matches(aside)) issues.push(`goes on sideways by ${room}: ${el.className.toString().slice(0, 60) || el.tagName}`);
       if (el.scrollLeft && getComputedStyle(el).overflowX === "hidden") issues.push(`moved sideways by ${el.scrollLeft}: ${el.className}`);
-      if (room > 1 && el.matches(".tv-head, .toolbar, .sub-head")) issues.push(`${el.className} too wide by ${room}: ${[...el.children].map((c) => `${c.className.toString().slice(0, 24)} ${c.offsetWidth}`).join(", ")}`);
+      if (room > 1 && el.matches(".tv-head, .toolbar, .sub-head, .ag-head")) issues.push(`${el.className} too wide by ${room}: ${[...el.children].map((c) => `${c.className.toString().slice(0, 24)} ${c.offsetWidth}`).join(", ")}`);
     }
+    // Its parts end where a pane that lies over it begins: the foot of a
+    // conversation ran on under the file, and "24%" stood there unseen.
+    for (const bar of document.querySelectorAll(".tv-head, .toolbar, .sub-head, .ag-head, .ag-bar"))
+      for (const part of bar.querySelectorAll("*")) {
+        const r = part.getBoundingClientRect();
+        if (!r.width || !r.height || ![...part.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) || !part.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })) continue;
+        const over = document.elementFromPoint(r.right - 2, (r.top + r.bottom) / 2)?.closest(".window-main, .tv-file-pane, .context-pane, .agent-panel, .app-sidebar");
+        if (over && !over.contains(bar)) issues.push(`under the pane beside it: ${part.textContent.trim().slice(0, 30)} in ${bar.className.toString().split(" ")[0]}`);
+      }
     // The open file has its tab in sight, however many are open beside it.
     for (const strip of document.querySelectorAll(".file-tabs-row")) {
       const [on, room] = [strip.querySelector(".is-on")?.getBoundingClientRect(), strip.getBoundingClientRect()];
@@ -154,13 +173,174 @@ async function audit(page, label) {
           && el.contains(document.elementFromPoint((Math.max(r.left, 8) + Math.min(r.right, 78)) / 2, (Math.max(r.top, 8) + Math.min(r.bottom, 26)) / 2)))
           issues.push(`under the window's buttons: ${el.getAttribute("aria-label") || el.textContent.trim().slice(0, 30) || el.className}`);
       }
+    // The boxes that cut what passes their edge, with what each shows of it. A
+    // part placed by itself is cut only by what holds its place, and above that.
+    const cutters = function* (el) {
+      let free = /absolute|fixed/.test(getComputedStyle(el).position);
+      if (getComputedStyle(el).position === "fixed") return;
+      for (let up = el.parentElement; up && up !== document.documentElement; up = up.parentElement) {
+        const cs = getComputedStyle(up);
+        if (free && cs.position === "static" && cs.transform === "none") continue;
+        const r = up.getBoundingClientRect();
+        const [left, top] = [r.left + up.clientLeft, r.top + up.clientTop];
+        yield { up, cs, left, top, right: left + up.clientWidth, bottom: top + up.clientHeight };
+        if (cs.position === "fixed") return;
+        free = cs.position === "absolute";
+      }
+    };
     // What floats over the page keeps clear of the window's edge. The branch
     // picker lay flush against it: its corner was cut off by the window's own.
-    for (const el of document.querySelectorAll("[data-radix-popper-content-wrapper] > *, .ag-menu, .nav-card, .select-bar, .fe-ask")) {
+    // And it is whole: the keys at a selection ended at the side of their pane.
+    for (const el of document.querySelectorAll("[data-radix-popper-content-wrapper] > *, .ag-menu, .nav-card, .select-bar, .fe-ask, .origin")) {
       const r = el.getBoundingClientRect();
       if (!r.width || !el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })) continue;
+      const called = el.className.toString().split(" ")[0] || el.dataset.slot;
       const gap = Math.min(r.left, r.top, innerWidth - r.right, innerHeight - r.bottom);
-      if (gap < 7.5) issues.push(`a floating box ${Math.round(gap)}px from the window's edge, not 8: ${el.className.toString().split(" ")[0] || el.dataset.slot}`);
+      if (gap < 7.5) issues.push(`a floating box ${Math.round(gap)}px from the window's edge, not 8: ${called}`);
+      for (const { up, cs, left, top, right, bottom } of cutters(el))
+        if ((cs.overflowX !== "visible" && (r.left < left - 0.5 || r.right > right + 0.5)) || (cs.overflowY !== "visible" && (r.top < top - 0.5 || r.bottom > bottom + 0.5))) {
+          issues.push(`a floating box cut by ${up.className.toString().split(" ")[0] || up.tagName}: ${called}`);
+          break;
+        }
+    }
+    // A toast stands over the bar at the window's foot, not on its keys.
+    for (const el of document.querySelectorAll("[data-sonner-toast]")) {
+      const r = el.getBoundingClientRect();
+      if (r.height && !el.getAnimations().length && innerHeight - r.bottom < 36) issues.push(`a toast over the bar at the foot: ${el.textContent.slice(0, 40)}`);
+    }
+    // A dialog taller than the window scrolls under its head: the key that
+    // closes it went up with the accounts.
+    for (const el of document.querySelectorAll("[data-slot=dialog-content] > [data-slot=dialog-close]")) {
+      const [key, box] = [el.getBoundingClientRect(), el.parentElement.getBoundingClientRect()];
+      if (key.height && (key.top < box.top || key.bottom > box.bottom)) issues.push("the key that closes the dialog is out of sight");
+    }
+    // What ends in an ellipsis still says something. A key or a box within the
+    // line is not cut but left out whole, and "From …" named nobody; and of a
+    // part that gave way last one letter was left.
+    for (const el of document.querySelectorAll("body *")) {
+      const cs = getComputedStyle(el);
+      if (cs.textOverflow !== "ellipsis" || /inline$|flex|grid/.test(cs.display) || el.scrollWidth <= el.clientWidth + 1 || !el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })) continue;
+      const box = el.getBoundingClientRect();
+      // Not what fell to a second line, which does not show.
+      if ([...cutters(el)].some(({ cs, top, bottom }) => cs.overflowY !== "visible" && (box.bottom <= top + 2 || box.top >= bottom - 2))) continue;
+      const [left, right] = [box.left + el.clientLeft + parseFloat(cs.paddingLeft), box.left + el.clientLeft + el.clientWidth - parseFloat(cs.paddingRight)];
+      const words = el.textContent.trim().slice(0, 40);
+      // With no room at all it is gone whole, as a file's folders are before its name.
+      if (words && right - left >= 1 && right - left < 24) issues.push(`cut to ${Math.round(right - left)}px: ${words}`);
+      for (const part of el.querySelectorAll("*")) {
+        if (!/^inline-/.test(getComputedStyle(part).display) || !part.textContent.trim()) continue;
+        const r = part.getBoundingClientRect();
+        if (r.left > left + 1 && r.left < right - 1 && r.right > right + 1) issues.push(`left out whole by an ellipsis: ${part.textContent.trim().slice(0, 40)}`);
+      }
+    }
+    // Words are whole, or end in an ellipsis or a fade: never inside a letter.
+    // (What scrolls is cut where it is scrolled to.)
+    const inside = new Set();
+    const drawn = []; // each run of words and each icon, as far as it shows
+    const scrolls = new Set(); // the boxes that hold them and scroll
+    const lines = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (lines.nextNode()) {
+      const el = lines.currentNode.parentElement;
+      if (!lines.currentNode.data.trim() || el.closest("script, style, .sr-only, .cm-editor, svg") || !el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })) continue;
+      const range = document.createRange();
+      range.selectNodeContents(lines.currentNode);
+      let shown = [...range.getClientRects()];
+      // Where spaces are kept, the one that a full line ends with hangs over the
+      // side of its box: only the words count there.
+      if (shown.length > 1 && /^(pre-wrap|break-spaces)/.test(getComputedStyle(el).whiteSpace))
+        shown = [...lines.currentNode.data.matchAll(/\S+/g)].flatMap((word) => {
+          range.setStart(lines.currentNode, word.index);
+          range.setEnd(lines.currentNode, word.index + word[0].length);
+          return [...range.getClientRects()];
+        });
+      // A short word stands on one line: a column of 30px broke "Before" and
+      // "10.00" in two, because what lay around the table breaks anywhere.
+      let box = el;
+      while (getComputedStyle(box).display === "inline") box = box.parentElement;
+      if (shown.length > 1 && box.clientWidth < 160)
+        for (const word of lines.currentNode.data.matchAll(/(?<![\w/-])[\w.,%]{2,12}(?![\w/-])/g)) {
+          range.setStart(lines.currentNode, word.index);
+          range.setEnd(lines.currentNode, word.index + word[0].length);
+          if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) inside.add(`a word broken in its middle: ${word[0]}`);
+        }
+      for (const r of shown) {
+        if (r.width < 2 || r.height < 5) continue;
+        const at = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+        const own = { up: el, cs: getComputedStyle(el), ...((b) => ({ left: b.left + el.clientLeft, top: b.top + el.clientTop, right: b.left + el.clientLeft + el.clientWidth, bottom: b.top + el.clientTop + el.clientHeight }))(el.getBoundingClientRect()) };
+        let whole = true, held = true;
+        for (const { up, cs, left, top, right, bottom } of [own, ...cutters(el)]) {
+          if (cs.display === "inline") continue;
+          if (/auto|scroll/.test(cs.overflowY)) scrolls.add(up);
+          if (/auto|scroll/.test(cs.overflowX + cs.overflowY) || at.right <= left + 1 || at.left >= right - 1 || at.bottom <= top + 2 || at.top >= bottom - 2) whole = false;
+          // A row of parts draws no ellipsis, whatever its style says.
+          const soft = (cs.textOverflow === "ellipsis" && !/flex|grid/.test(cs.display)) || /gradient/.test(cs.maskImage || cs.webkitMaskImage || "");
+          const by = () => `${(up.getAttribute("class") || up.tagName).split(" ")[0]}: ${lines.currentNode.data.trim().slice(0, 30)}`;
+          // Nor do they stand past the side of what cuts them, where nothing
+          // tells of them: a bar 30px short of its parts showed no "24%".
+          if (/auto|scroll/.test(cs.overflowX) || soft) held = false;
+          if (held && cs.overflowX !== "visible" && right > left && (at.left >= right - 1 || at.right <= left + 1)) inside.add(`words out of sight at the side of ${by()}`);
+          if (cs.overflowX !== "visible") {
+            if (whole && !soft && (at.right > right + 1 || at.left < left - 1)) inside.add(`words cut inside a letter by ${by()}`);
+            [at.left, at.right] = [Math.max(at.left, left), Math.min(at.right, right)];
+          }
+          if (cs.overflowY !== "visible") {
+            if (whole && !soft && (at.bottom > bottom + 3 || at.top < top - 3)) inside.add(`a line cut through its middle by ${by()}`);
+            [at.top, at.bottom] = [Math.max(at.top, top), Math.min(at.bottom, bottom)];
+          }
+        }
+        drawn.push({ el, ...at, what: lines.currentNode.data.trim().slice(0, 24) });
+      }
+    }
+    // Two things in one place can be read as neither, unless the upper one has a
+    // ground that covers the lower: a count that lies in the end of a title.
+    for (const el of document.querySelectorAll("svg")) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || r.width > 24 || el.parentElement.closest("svg, .cm-editor") || !el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })) continue;
+      const at = { left: r.left + 2, right: r.right - 2, top: r.top + 2, bottom: r.bottom - 2 };
+      for (const { cs, left, top, right, bottom } of cutters(el)) {
+        if (cs.display === "inline") continue;
+        if (cs.overflowX !== "visible") [at.left, at.right] = [Math.max(at.left, left), Math.min(at.right, right)];
+        if (cs.overflowY !== "visible") [at.top, at.bottom] = [Math.max(at.top, top), Math.min(at.bottom, bottom)];
+      }
+      drawn.push({ el, ...at, what: `the icon ${[...el.classList].at(-1) ?? ""}` });
+    }
+    const covers = (el) => { const cs = getComputedStyle(el); return cs.backgroundImage !== "none" || +(cs.backgroundColor.match(/^rgba\(.*, ([\d.]+)\)$/)?.[1] ?? 1) > 0.5; };
+    drawn.sort((a, b) => a.top - b.top);
+    drawn.forEach((a, i) => {
+      for (let j = i + 1; j < drawn.length && drawn[j].top < a.bottom - 5; j++) {
+        const b = drawn[j];
+        const [left, right, top, bottom] = [Math.max(a.left, b.left), Math.min(a.right, b.right), b.top, Math.min(a.bottom, b.bottom)];
+        if (a.el === b.el || right - left < 3 || bottom - top < 5) continue;
+        const here = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
+        const [upper, lower] = [here.indexOf(a.el), here.indexOf(b.el)].sort((x, y) => x - y);
+        if (upper >= 0 && !here.slice(upper, lower).some(covers)) inside.add(`one thing drawn over another: ${a.what} and ${b.what}`);
+      }
+    });
+    // A box of limited height in a page fades where it goes on, or has a ground
+    // whose edge cuts it: its bar shows only under the pointer, and a list of
+    // eight rows that held twelve looked whole.
+    for (const el of scrolls) {
+      const cs = getComputedStyle(el);
+      if (cs.maxHeight === "none" || el.scrollTop + el.clientHeight > el.scrollHeight - 2 || covers(el) || /gradient/.test(cs.maskImage || cs.webkitMaskImage || "")) continue;
+      if (el.matches(":focus-visible, :has(:focus-visible)") || el.closest("[role=dialog], [role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ag-menu, .origin")) continue;
+      inside.add(`a box that goes on and does not show it: ${(el.getAttribute("class") || el.tagName).split(" ")[0]} in ${(el.parentElement.getAttribute("class") || el.parentElement.tagName).split(" ")[0]}`);
+    }
+    issues.push(...inside);
+    // An empty field says what fits in it, and a box one writes in is as tall as
+    // what was written: in a window made narrower its last line was hidden.
+    const pen = document.createElement("canvas").getContext("2d");
+    for (const el of document.querySelectorAll("input[placeholder], textarea")) {
+      if (!el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) || !el.clientWidth) continue;
+      const cs = getComputedStyle(el);
+      if (el.value) {
+        if (el.tagName === "TEXTAREA" && el.scrollHeight > el.clientHeight + 2 && !(el.offsetHeight >= parseFloat(cs.maxHeight) - 1)) issues.push(`a box that hides what is written in it: ${el.value.slice(-30)}`);
+        continue;
+      }
+      pen.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const rows = el.tagName === "INPUT" ? 1 : Math.max(1, Math.floor((el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) + 1) / parseFloat(cs.lineHeight)));
+      const wide = pen.measureText(el.placeholder).width;
+      if (wide > room * rows + 1) issues.push(`an empty field's words are ${Math.round(wide)}px wide in ${Math.round(room)}: ${el.placeholder.slice(0, 50)}`);
     }
     // A chevron points right at what is closed and down into what is open. In an
     // open group of steps every closed command's pointed down with the group's.
@@ -199,12 +379,66 @@ async function audit(page, label) {
       if (parseFloat(type.fontSize) < 32 && !/mono/i.test(type.fontFamily.split(",")[0]))
         issues.push(`a reading not in mono: ${el.textContent.trim()} in ${(el.parentElement.getAttribute("class") || el.parentElement.tagName).split(" ")[0]}`);
     }
+    // A place in the code that stands by itself is code. The name of a thing is
+    // a name: a file in a tree or a tab, and a row or a dialog by its title.
+    const place = /^(?:~\/|\/[\w.@+-]+\/)[\w.@+/-]+$|^(?:[\w.@+-]+\/)+[\w@+-]+\.[a-z]{1,5}(?::\d+(?:[–-]\d+)?)?$|^[\w.@+-]+\.[a-z]{1,5}:\d+(?:[–-]\d+)?$/;
+    for (const el of document.querySelectorAll("body *")) {
+      if (el.children.length || !place.test(el.textContent.trim()) || !shown(el) || el.closest("h1, h2, h3, .task-title, svg")) continue;
+      if ([...el.parentElement.childNodes].some((n) => n.nodeType === 3 && /\p{L}/u.test(n.nodeValue))) continue;
+      if (!/mono/i.test(getComputedStyle(el).fontFamily.split(",")[0])) issues.push(`a place in the code not in mono: ${el.textContent.trim().slice(0, 50)} in ${(el.parentElement.getAttribute("class") || el.parentElement.tagName).split(" ")[0]}`);
+    }
     // A reading narrows its spaces by a length worked out at its own size. A
     // unit set smaller inside it inherits that length, and its words run together.
     for (const el of document.querySelectorAll("body *")) {
       if (![...el.childNodes].some((n) => n.nodeType === 3 && /\S\s+\S/.test(n.nodeValue)) || !shown(el)) continue;
       const type = getComputedStyle(el);
-      if (parseFloat(type.wordSpacing) < -0.4 * parseFloat(type.fontSize)) issues.push(`words run together at ${type.fontSize}: ${says(el)}`);
+      // In the page's own face a space is a quarter of the size, and all of it
+      // goes: "still says CODES" read "stillsays".
+      const closer = -parseFloat(type.wordSpacing) / parseFloat(type.fontSize);
+      if (closer > (/mono/i.test(type.fontFamily.split(",")[0]) ? 0.4 : 0.05)) issues.push(`words run together at ${type.fontSize}: ${says(el)}`);
+    }
+    // An icon is 16px before a row, 14 on a key or among words and 12 for a mark
+    // that belongs to a word. What it stands before has a name: a thread's place
+    // had none for a moment, and its icon stood alone beside a gap.
+    for (const icon of document.querySelectorAll("svg.lucide")) {
+      if (!shown(icon)) continue;
+      const px = parseFloat(getComputedStyle(icon).width);
+      if (![12, 14, 16].some((n) => Math.abs(px - n) < 0.1)) issues.push(`an icon of ${px}px: ${[...icon.classList].at(-1)} in ${(icon.parentElement.getAttribute("class") || icon.parentElement.tagName).split(" ")[0]}`);
+      const name = icon.nextElementSibling;
+      if (name?.tagName === "SPAN" && !name.childNodes.length && shown(name.parentElement) && !name.getBoundingClientRect().width && name.className)
+        issues.push(`an icon whose name is empty: ${name.className.toString().split(" ")[0]}`);
+    }
+    // A key that offers the rest of something stands where some of it is out of
+    // sight: told by the number of letters, it stood under words that were all there.
+    for (const key of document.querySelectorAll("button"))
+      if (/^(Show all( of it)?|Show more|Read the whole answer)$/.test(key.textContent.trim()) && shown(key)) {
+        const about = [...(key.closest(".rp-told, .rp-ask, .tv-goal, .sub-asked, .tp-letter, .note, li, section") ?? key.parentElement).querySelectorAll("h1, p, div")];
+        if (!about.some((b) => b.scrollHeight > b.clientHeight + 1 && /hidden|clip/.test(getComputedStyle(b).overflowY))) issues.push(`a key that opens nothing more: ${key.textContent.trim()}`);
+      }
+    // A dot stands between two things on one line. Where the second goes on to
+    // the next line, it does not take the dot along.
+    const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const inked = (node, at) => {
+      const one = document.createRange();
+      one.setStart(node, at);
+      one.setEnd(node, at + 1);
+      return one.getClientRects()[0];
+    };
+    for (let node = words.nextNode(); node; node = words.nextNode()) {
+      const el = node.parentElement;
+      if (!node.nodeValue.includes("·") || !shown(el) || el.closest("pre, code, svg, .cm-editor, .note-md, .tp-say-text") || (el.closest(".article") && !el.closest(".doc-health"))) continue;
+      for (let at = node.nodeValue.indexOf("·"); at >= 0; at = node.nodeValue.indexOf("·", at + 1)) {
+        const dot = inked(node, at);
+        let was = node;
+        let end = node.nodeValue.slice(0, at).trimEnd().length;
+        while (was && !(end > 0 && inked(was, end - 1)?.width)) {
+          was = words.previousNode();
+          end = was ? was.nodeValue.trimEnd().length : 0;
+        }
+        words.currentNode = node;
+        const before = was && inked(was, end - 1);
+        if (dot?.width && before && dot.top > before.bottom - 2) issues.push(`a line that begins with its dot: ${node.nodeValue.slice(at, at + 40)}`);
+      }
     }
     // Type has five sizes and three weights, and a corner is 6px for a box, 4
     // for a key and 1 to 3 for a mark. design-check.py holds the sheets to them;
@@ -226,6 +460,101 @@ async function audit(page, label) {
         if (!corner.includes("%") && parseFloat(corner) < 100 && ![0, 1, 2, 3, 4, 6].includes(parseFloat(corner))) type.add(`a corner of ${corner}, one of its own: ${says(el)}`);
     }
     issues.push(...type);
+    // Words can be read: 4.5:1 or more against what they lie on, as the window
+    // draws it. design-check.py holds the pairs of colours it knows of; a row
+    // that takes the plate, a label on a bar of a chart and a diagram's table
+    // make pairs that nobody listed. A line's number, the › between two names and
+    // what is switched off are marks, at 3:1, and so is an icon.
+    const dab = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    const paints = new Map();
+    const paint = (colour) => {
+      if (!paints.has(colour)) {
+        dab.clearRect(0, 0, 1, 1);
+        dab.fillStyle = "rgba(0, 0, 0, 0)";
+        dab.fillStyle = colour;
+        dab.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = dab.getImageData(0, 0, 1, 1).data;
+        paints.set(colour, [r, g, b, a / 255]);
+      }
+      return paints.get(colour);
+    };
+    const faded = (el) => {
+      let by = 1;
+      for (let up = el; up; up = up.parentElement) by *= +getComputedStyle(up).opacity;
+      return by;
+    };
+    const laid = (top, alpha, under) => under.map((c, i) => top[i] * alpha + c * (1 - alpha));
+    const light = (c) => c.map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    // What lies under a point of a part, from the top down; null where something
+    // with a ground of its own lies over it, or its ground is a picture. An open
+    // menu takes the pointer from the whole page, so every part has it meanwhile.
+    const hit = document.head.appendChild(document.createElement("style"));
+    hit.textContent = "* { pointer-events: auto !important }";
+    const beneath = (el, x, y) => {
+      const here = document.elementsFromPoint(x, y);
+      const from = here.indexOf(el);
+      if (from < 0) return null;
+      const layers = [];
+      for (const [i, h] of here.entries()) {
+        const cs = getComputedStyle(h);
+        const shape = h instanceof SVGGeometryElement;
+        if (h === el && el.ownerSVGElement) continue;
+        if (!shape && cs.backgroundImage !== "none") return null;
+        const [r, g, b, a] = paint(shape ? (cs.fill === "none" ? "transparent" : cs.fill) : cs.backgroundColor);
+        const alpha = a * (shape ? +cs.fillOpacity : 1) * faded(h);
+        if (alpha < 0.01) continue;
+        if (i < from) return null;
+        layers.push([[r, g, b], alpha]);
+        if (alpha > 0.99) break;
+      }
+      return layers.reverse().reduce((under, [top, alpha]) => laid(top, alpha, under), [0, 0, 0]);
+    };
+    const clear = (el, colour, x, y, own = 1) => {
+      const ground = beneath(el, x, y);
+      if (!ground) return Infinity;
+      const [r, g, b, a] = paint(colour);
+      const [one, two] = [light(laid([r, g, b], a * own * faded(el), ground)), light(ground)].sort((m, n) => n - m);
+      return (one + 0.05) / (two + 0.05);
+    };
+    const offKey = "button:disabled, :disabled, [aria-disabled=true], [data-disabled], [data-disabled=true]";
+    // Not what is on its way in or out.
+    const moves = (el) => { for (let up = el; up; up = up.parentElement) if (up.getAnimations().some((a) => a.playState === "running" && a.effect.getComputedTiming().iterations !== Infinity)) return true; return false; };
+    const dim = new Set();
+    const inks = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (inks.nextNode()) {
+      const [node, el] = [inks.currentNode, inks.currentNode.parentElement];
+      const text = node.data.trim();
+      if (!text || el.closest("script, style, noscript, .sr-only") || !shown(el)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const r = [...range.getClientRects()].find((b) => b.width > 2 && b.height > 5 && b.top > 0 && b.bottom < innerHeight && b.left >= 0 && b.right <= innerWidth);
+      if (!r) continue;
+      const cs = getComputedStyle(el);
+      // Words with a line of the page's colour around them lie on that.
+      if (el.ownerSVGElement && cs.paintOrder.startsWith("stroke") && cs.stroke !== "none") continue;
+      const mark = /^[›·,:;/|…–—-]$/.test(text) || el.closest(".cm-gutters, .code-n, .diff-n, .dp-no, .ade-code-no") || el.closest(offKey);
+      const ratio = clear(el, el.ownerSVGElement ? cs.fill : cs.color, r.left + Math.min(r.width / 2, 6), (r.top + r.bottom) / 2);
+      if (ratio < (mark ? 3 : 4.5) - 0.005 && !moves(el)) dim.add(`words at ${ratio.toFixed(2)}:1: ${text.slice(0, 30)} in ${(el.getAttribute("class") || el.parentElement.getAttribute("class") || el.tagName).split(" ")[0]}`);
+    }
+    // What is written in a field, or what an empty one says, is no text of the page's.
+    for (const el of document.querySelectorAll("input, textarea")) {
+      const text = el.value || el.placeholder;
+      const r = el.getBoundingClientRect();
+      if (!text || !shown(el) || !r.width || r.top < 0 || r.bottom > innerHeight || /^(checkbox|radio|range|file|color)$/.test(el.type)) continue;
+      const cs = getComputedStyle(el);
+      const line = el.tagName === "INPUT" ? r.height / 2 : el.clientTop + parseFloat(cs.paddingTop) + parseFloat(cs.fontSize) * 0.7;
+      const ratio = clear(el, el.value ? cs.color : getComputedStyle(el, "::placeholder").color, r.left + el.clientLeft + parseFloat(cs.paddingLeft) + 4, r.top + line);
+      if (ratio < (el.closest(offKey) ? 3 : 4.5) - 0.005 && !moves(el)) dim.add(`words at ${ratio.toFixed(2)}:1: ${text.slice(0, 30)} in a field`);
+    }
+    for (const icon of document.querySelectorAll("svg.lucide")) {
+      const r = icon.getBoundingClientRect();
+      if (!shown(icon) || !r.width || r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth || icon.closest(offKey)) continue;
+      const { color, opacity } = getComputedStyle(icon);
+      const ratio = clear(icon.parentElement, color, (r.left + r.right) / 2, (r.top + r.bottom) / 2, +opacity);
+      if (ratio < 2.995 && !moves(icon)) dim.add(`an icon at ${ratio.toFixed(2)}:1: ${[...icon.classList].at(-1)} in ${(icon.parentElement.getAttribute("class") || icon.parentElement.tagName).split(" ")[0]}`);
+    }
+    hit.remove();
+    issues.push(...dim);
     // One edge (desktop/DESIGN.md): the lines of a page begin 48px into its
     // column, with a word, a field or an icon, and the 24px before them hold a
     // mark and no words. So the first line of a page begins on the edge, and so
@@ -287,9 +616,10 @@ async function audit(page, label) {
       const beside = (a, b) => Math.abs(a.top + a.bottom - b.top - b.bottom) < Math.max(a.bottom - a.top, b.bottom - b.top);
       const near = new Set();
       for (const w of words) {
-        if (w.x < 20 || w.x > 60 || on(w.x)) continue;
-        // A number set to the right of its column ends on a line, as a figure does.
-        if (/right|end/.test(getComputedStyle(w.el).textAlign) || words.some((b) => b.x < w.x - 1 && beside(w, b)) || boxed(w.el)) continue;
+        if (w.x > 60 || on(w.x)) continue;
+        // A number set to the right of its column ends on a line, as a figure does,
+        // and the name of a chart's column stands in the middle of it.
+        if (/right|end|center/.test(getComputedStyle(w.el).textAlign) || words.some((b) => b.x < w.x - 1 && beside(w, b)) || boxed(w.el)) continue;
         near.add(`words at ${Math.round(w.x)}px, not on the page's edge at 48: ${where(w)}`);
       }
       issues.push(...near);
@@ -297,9 +627,28 @@ async function audit(page, label) {
       const top = words.reduce((a, b) => (b.top < a.top ? b : a), words[0]);
       if (!top) continue;
       let scrolled = false;
-      for (let up = top.el; up && up !== main; up = up.parentElement) scrolled ||= up.scrollTop > 0;
+      for (const { el } of words) for (let up = el; up && up !== main && !scrolled; up = up.parentElement) scrolled = up.scrollTop > 0;
       const first = words.filter((w) => beside(w, top)).reduce((a, b) => (b.x < a.x ? b : a));
       if (!scrolled && !on(first.x) && !boxed(first.el)) issues.push(`a page whose first line begins at ${Math.round(first.x)}px, not 48: ${where(first)}`);
+    }
+    // What a row holds ends where the row does: its words and its icons, as far
+    // as they show. An age stood 28px past the rows it was in.
+    for (const row of document.querySelectorAll("button, a, summary, [role=button], [role=option], [class*=row]")) {
+      const cs = getComputedStyle(row);
+      if (cs.overflowX !== "visible" || cs.display.startsWith("inline") || row.scrollWidth <= row.clientWidth + 1 || !shown(row) || row.closest("svg, pre, .cm-editor")) continue;
+      const end = row.getBoundingClientRect().right;
+      const parts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, (n) => (n.nodeType === 3 ? (n.data.trim() ? 1 : 3) : n.localName === "svg" ? 1 : n.closest("svg") ? 2 : 3));
+      while (parts.nextNode()) {
+        const part = parts.currentNode, holder = part.nodeType === 3 ? part.parentElement : part;
+        if (!shown(holder)) continue;
+        const range = document.createRange();
+        range.selectNode(part);
+        let right = range.getBoundingClientRect().right;
+        for (let up = holder; up !== row; up = up.parentElement) if (getComputedStyle(up).overflowX !== "visible") right = Math.min(right, up.getBoundingClientRect().right);
+        if (right <= end + 1) continue;
+        issues.push(`a row whose parts end ${Math.round(right - end)}px past it: ${says(row)}`);
+        break;
+      }
     }
     // A drawing cuts what passes its edge: a label of a chart ends inside it.
     for (const el of document.querySelectorAll("svg text")) {
@@ -351,7 +700,7 @@ async function unanswered(page, label) {
           if (rule.cssRules?.length) walk(rule.cssRules, own || parent);
           // Tailwind nests the pointer: the declarations stand in a rule of their own.
           if (own?.includes(":hover") && (seen || rule.cssRules?.length))
-            for (const one of each(own)) if (one.includes(":hover")) all.push(one.replace(/:hover/g, "[data-under]").replace(/::?(before|after)\b/g, ""));
+            for (const one of each(own)) if (one.includes(":hover")) all.push(one.replace(/:hover/g, "[data-check-pointer]").replace(/::?(before|after)\b/g, ""));
         }
       };
       for (const sheet of document.styleSheets) walk(sheet.cssRules, "");
@@ -370,9 +719,9 @@ async function unanswered(page, label) {
       const parts = [...under, ...el.querySelectorAll("*")];
       const met = () => pointed.map((s) => parts.map((p) => p.matches(s)).join());
       const before = met();
-      for (const at of under) at.setAttribute("data-under", "");
+      for (const at of under) at.setAttribute("data-check-pointer", "");
       const after = met();
-      for (const at of under) at.removeAttribute("data-under");
+      for (const at of under) at.removeAttribute("data-check-pointer");
       const says = (el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40);
       found.push([kind, before.some((m, i) => m !== after[i]) ? "" : says || kind]);
     }
@@ -395,6 +744,9 @@ async function rings(page, label) {
   await page.keyboard.press("Pause");
   const report = await page.evaluate(() => {
     const issues = new Set();
+    // A ring that comes with a movement has no width yet when it is read.
+    const still = document.head.appendChild(document.createElement("style"));
+    still.textContent = "*, *::before, *::after { transition: none !important }";
     const named = (el) => `${el.getAttribute("aria-label") || el.textContent.trim().replace(/\s+/g, " ") || el.className}`.slice(0, 40);
     // A field shows where it is typed in, and the edge of a pane its own line.
     const typed = "input, textarea, select, [contenteditable], [role=separator], .sidebar-resizer";
@@ -403,7 +755,10 @@ async function rings(page, label) {
     for (const el of over.querySelectorAll("button, a[href], summary, [role=tab], [tabindex]:not([tabindex='-1'])")) {
       const at = el.getBoundingClientRect();
       if (el.disabled || el.matches(typed) || !at.width || at.top < 0 || at.bottom > innerHeight || !el.checkVisibility?.({ visibilityProperty: true })) continue;
-      el.focus({ preventScroll: true });
+      // As if Tab had come here. On a Mac a click on a button gives the focus to
+      // the part around it, and WebKit 26.0 then goes on taking a focus set by
+      // script for the pointer's, whatever is typed in between.
+      el.focus({ preventScroll: true, focusVisible: true });
       if (document.activeElement !== el) continue;
       const cs = getComputedStyle(el);
       const [wide, out] = [parseFloat(cs.outlineWidth), parseFloat(cs.outlineOffset)];
@@ -447,6 +802,7 @@ async function rings(page, label) {
         if (ps.position === "fixed") break;
       }
     }
+    still.remove();
     return [...issues];
   });
   // The focus alone chooses a tab. Those chosen before are chosen again, once
@@ -457,6 +813,27 @@ async function rings(page, label) {
     if (window.__from === document.body) document.activeElement?.blur?.();
   });
   return report.map((r) => `${label}: ${r}`);
+}
+
+/** The same step in another window size, and back: what scrolls stands where it
+ *  stood. The pages were looked at in the smallest window one by one, where a
+ *  dialog hid its own key and a page beside a conversation had 85px for words. */
+async function again(page, label, size, was, picture) {
+  const kept = await page.evaluateHandle(() =>
+    [...document.querySelectorAll("body *")]
+      .filter((e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)
+      // One that stood at its end goes back to its end: a thread at work has
+      // grown meanwhile, and the place from before is no longer there.
+      .map((e) => [e, e.scrollTop > 0 && e.scrollHeight - e.scrollTop - e.clientHeight < 24 ? Infinity : e.scrollTop, e.scrollLeft]),
+  );
+  await page.setViewportSize(size);
+  await page.waitForTimeout(260);
+  tell(...(await audit(page, label)));
+  await page.screenshot({ path: picture });
+  await page.setViewportSize(was);
+  await page.waitForTimeout(160);
+  await kept.evaluate((all) => all.forEach(([el, top, left]) => ((el.scrollTop = top === Infinity ? el.scrollHeight : top), (el.scrollLeft = left))));
+  await kept.dispose();
 }
 
 // Each is said as it is found: a step that gets stuck ends the run, and what the
@@ -470,10 +847,8 @@ for (const name of engines) {
   const engine = { chromium, webkit }[name];
   const browser = await engine.launch();
   for (const scheme of schemes) {
-    // VIEWPORT=1000x650 checks a smaller window.
-    const [vw, vh] = (process.env.VIEWPORT || "1320x860").split("x").map(Number);
     // SCALE=2 for screenshots a person will look at.
-    const context = await browser.newContext({ viewport: { width: vw, height: vh }, colorScheme: scheme, deviceScaleFactor: Number(process.env.SCALE || 1) });
+    const context = await browser.newContext({ viewport, colorScheme: scheme, deviceScaleFactor: Number(process.env.SCALE || 1) });
     await context.addInitScript(`window.__MOCK_REPOS__ = ${JSON.stringify(repos)}; window.__MOCK_PICK__ = "/Users/me/code/new-repo";`);
     // MOCK_EXTRA: a script that sets more mock data (checkouts, changes, hosts).
     if (process.env.MOCK_EXTRA) await context.addInitScript(readFileSync(process.env.MOCK_EXTRA, "utf8"));
@@ -585,6 +960,8 @@ for (const name of engines) {
       tell(...(await audit(page, label)));
       tell(...(await unanswered(page, label)));
       await page.screenshot({ path: `${out}/${name}-${scheme}-${step.name}.png` });
+      // What the pointer opened goes when the page moves under it.
+      if (also && !step.hover && !step.drag && !step.hold) await again(page, `${label} at ${process.env.ALSO}`, also, viewport, `${out}/${name}-${scheme}-${step.name}-${also.width}.png`);
       if (step.rings) tell(...(await rings(page, label)));
     }
     tell(...errors.map((e) => `${name} ${scheme}: page error ${e}`));

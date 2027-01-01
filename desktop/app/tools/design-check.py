@@ -128,6 +128,11 @@ FLOORS = [
     ("--ink", "--plate", 10.0),
     ("--primary-foreground", "--primary", 7.0),
     ("--nib-ink", "--nib", 7.0),
+    ("--select", "--sheet", 1.6),
+    ("--select", "--code-bg", 1.6),
+    ("--ink", "--select", 8.0),
+    ("--ink-2", "--select", 5.5),
+    ("--muted-ink", "--select", 3.5),
     ("--add-fg", "--add-bg", 4.5),
     ("--del-fg", "--del-bg", 4.5),
     ("--hl-text", "--code-bg", 7.0),
@@ -372,6 +377,28 @@ def own_rings() -> list:
     return found
 
 
+def own_selections() -> list:
+    """Each part that colours the words selected in it by itself.
+
+    A field took the colour of its words from the stock part and their ground
+    from ``paper.css``: a folder selected to type another was dark on dark,
+    at 1.18:1. Selected words are ``--select`` everywhere.
+    """
+
+    found = []
+    for path in sorted([*SRC.rglob("*.tsx"), *SRC.rglob("*.css")]):
+        lines = path.read_text("utf-8").split("\n")
+        for number, line in enumerate(lines, 1):
+            own = re.search(r"\bselection:[\w-]+", line)
+            rule = "::selection" in line and "--select" not in "".join(
+                lines[number - 1 : number + 3]
+            )
+            if own or rule:
+                place = f"{path.relative_to(SRC.parent)}:{number}"
+                found.append(f"{place}: {own[0] if own else line.strip()[:80]}")
+    return found
+
+
 def faint_colours() -> list:
     """The pairs of colours that are closer than their floor."""
 
@@ -468,6 +495,10 @@ def main() -> int:
         failed = True
         print("a ring of its own; where the keyboard is, paper.css says")
         print("\n".join(f"  {place}" for place in rings))
+    if selected := own_selections():
+        failed = True
+        print("selected words in a colour of their own; they take --select")
+        print("\n".join(f"  {place}" for place in selected))
     if wrong := wrong_steps():
         failed = True
         print("surfaces: the sidebar a step above the page, code a step below")
