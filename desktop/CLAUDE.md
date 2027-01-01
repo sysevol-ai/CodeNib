@@ -11,10 +11,12 @@ and where the app stands beside it is in
 The Desktop workflow runs these on macOS only, for any change under
 `desktop/`, `codenib/` or `web/`. Its macOS jobs are often cancelled after
 15 minutes with "The job was not acquired by Runner of type hosted": then the
-checks did not run, so run them yourself. A person runs a cancelled job
-again from the run's page. A cloud session cannot: `rerun-failed-jobs`
-answers 403 to its token, so say that the job did not run and ask, or wait
-for the run that the branch's next change starts.
+checks did not run, so run them yourself. Then run the cancelled job again,
+once: `gh api -X POST repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs`,
+or the button on the run's page. A cloud session's token was answered 403 for
+one run and accepted for another two hours later (#1328). Where it is refused,
+say that the job did not run and ask, or wait for the run that the branch's
+next change starts.
 
 - `npm run build` in `desktop/app` (`tsc -b`, then the Vite build)
 - `python3 desktop/app/tools/design-check.py`
