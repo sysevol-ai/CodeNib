@@ -43,6 +43,9 @@ function Bar({ took, seen, x }: { took: number; seen?: Seen; x: (ms: number) => 
   );
 }
 
+/** Words of an agent or of a service, as a sentence that another may follow. */
+const sentence = (words = "") => (/[\p{L}\p{N})`%]$/u.test(words) ? `${words}.` : words);
+
 /** What was found of a version, in words. */
 function said(trials: Trials, chip: Chip, id: string): string[] {
   const was = trials.before?.[chip.id]?.split;
@@ -65,13 +68,14 @@ function said(trials: Trials, chip: Chip, id: string): string[] {
   const v = trials.versions.find((one) => one.id === id);
   const r = v?.on[chip.id];
   if (!v || !r) return [];
-  const why = /[\p{L}\p{N})`%]$/u.test(v.why) ? `${v.why}.` : v.why;
+  const why = sentence(v.why);
+  const note = sentence(r.note);
   // In a service's search: who made it, from which, and what the service calls it.
   const made = [v.by && `by ${v.by}`, v.parent && `from ${versionNamed(trials, v.parent)}`].filter(Boolean).join(" ");
   const there = trials.source ? [made && `Made ${made}.`, `${trials.source.service} calls it \`${v.id}\`${r.evidence ? `, measured as \`${r.evidence}\`` : ""}.`] : [];
-  if (r.state === "wrong") return [why, `Its answer is wrong. ${r.note ?? ""}`, ...there];
-  if (r.state === "failed") return [why, `It was not timed${r.stage ? `: it stopped at ${r.stage}` : ""}. ${r.note ?? ""}`, ...there];
-  if (r.state !== "timed" || r.saved === undefined) return [why, r.note ?? "", ...there];
+  if (r.state === "wrong") return [why, `Its answer is wrong. ${note}`, ...there];
+  if (r.state === "failed") return [why, `It was not timed${r.stage ? `: it stopped at ${r.stage}` : ""}. ${note}`, ...there];
+  if (r.state !== "timed" || r.saved === undefined) return [why, note, ...there];
   const [low, high] = r.range ?? [r.saved, r.saved];
   const wide = percent(low) !== percent(high);
   const between = `between ${percent(Math.min(Math.abs(low), Math.abs(high)))} and ${percent(Math.max(Math.abs(low), Math.abs(high)))}`;
@@ -185,6 +189,13 @@ export function Versions({
             keeping === one || again || r?.timing || (one === BEFORE && trials.looking) ? "working" : (MARK[r?.state ?? "none"] ?? (one === now ? "done" : undefined));
           const slower = slowerAt(r);
           const turns = again ? r?.again?.turns : r?.state === "measuring" ? r.turns : undefined;
+          const counted = turns ? `${turns[0]} of ${turns[1]}` : "";
+          const says =
+            r?.state === "wrong" ? "Wrong answer"
+            : r?.state === "failed" ? (r.stage ? `Stopped at ${r.stage}` : "Not timed")
+            : trials.looking && one === BEFORE ? "Measuring it as it is"
+            : r?.state === "measuring" ? (counted ? `${counted} turns` : trials.source ? "Being measured" : "Checking its answer")
+            : (r?.note ?? (trials.source && one === BEFORE ? "Not timed yet" : "Not measured"));
           return (
             <div key={one} className="vs-row" data-state={r?.state ?? "none"} data-verdict={r?.verdict} data-over={r?.over?.verdict} data-lit={over === one} aria-current={id === one} onPointerEnter={() => setOver(one)}>
               <button type="button" className="vs-pick" aria-pressed={id === one} onClick={() => onPick(one)}>
@@ -196,12 +207,12 @@ export function Versions({
                 <span className="vs-lane">
                   {time !== undefined && <Bar took={time} seen={r} x={x} />}
                   {chip.limit && time !== undefined && <i className="vs-least" style={{ left: `${x(chip.limit.ms)}%` }} title={`${chip.limit.why}: ${ms(chip.limit.ms)}`} />}
-                  {time === undefined && <span className="vs-says">{r?.state === "wrong" ? "Wrong answer" : r?.state === "failed" ? (r.stage ? `Stopped at ${r.stage}` : "Not timed") : trials.looking && one === BEFORE ? "Measuring it as it is" : r?.state === "measuring" ? (trials.source ? "Being measured" : "Checking its answer") : (r?.note ?? (trials.source && one === BEFORE ? "Not timed yet" : "Not measured"))}</span>}
+                  {time === undefined && <span className="vs-says" title={says}>{says}</span>}
                 </span>
                 <span className="vs-ms">{time !== undefined && ms(time)}</span>
                 <span className="vs-saved">
-                  {turns
-                    ? `${turns[0]} of ${turns[1]}`
+                  {counted
+                    ? time !== undefined && counted
                     : one !== BEFORE && r?.state === "timed" && r.saved !== undefined
                       ? r.verdict === "same"
                         ? "no gain"

@@ -200,6 +200,12 @@ Each of these was a fault that a person could see.
   `grid-template-columns: minmax(0, 1fr)`. A table that a command had printed
   pushed a whole conversation out under the file beside it, and a long path the
   fields of a dialog out at its side.
+- **A grid's column of no width still takes its gap.** A version's name was cut
+  by a fifth of a pixel beside the empty column of a bar that a narrow
+  conversation does not draw. Take the column out there, and say where each part
+  stands. A part that is given the whole of the columns to its right needs a row
+  as well: with an `auto` start it went to a line of its own, and every rule of
+  the audit passed.
 - **`overflow-wrap: anywhere` is inherited and counts as room**: every table and
   row of parts in the box then takes one letter for width enough, and breaks
   "Before" in two. It is for a path or a name by itself; what may hold a table

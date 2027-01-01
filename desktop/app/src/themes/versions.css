@@ -353,10 +353,12 @@ button.vs-col:hover,
 }
 
 .vs-ms {
+  grid-area: 1 / 5;
   color: var(--ink);
 }
 
 .vs-saved {
+  grid-area: 1 / 6;
   color: var(--muted-ink);
 }
 
@@ -421,7 +423,16 @@ button.vs-col:hover,
   border-left: 1px dashed var(--muted-ink);
 }
 
+/* A version without a reading says why, and has the readings' place for it. A
+   measuring service may say more than the row holds. */
+.vs-lane:has(> .vs-says) {
+  grid-area: 1 / 4 / auto / -1;
+}
+
 .vs-says {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   line-height: 28px;
   white-space: nowrap;
   color: var(--muted-ink);
@@ -559,7 +570,9 @@ button.vs-col:hover,
 }
 
 /* In a narrow column the name of a version is worth more than its bar, whose
-   reading stands beside it and whose line is in the chart above. */
+   reading stands beside it and whose line is in the chart above. The bar has
+   no column of its own there: an empty one still took a gap, and a name was
+   cut for it by a fifth of a pixel. */
 @container vs (max-width: 480px) {
   .vs-read {
     column-gap: 16px;
@@ -577,7 +590,19 @@ button.vs-col:hover,
   }
 
   .vs-pick {
-    grid-template-columns: 16px 16px minmax(0, 1fr) 0 60px 56px;
+    grid-template-columns: 16px 16px minmax(0, 1fr) 60px 56px;
+  }
+
+  .vs-lane {
+    grid-area: 1 / 4 / auto / -1;
+  }
+
+  .vs-ms {
+    grid-column: 4;
+  }
+
+  .vs-saved {
+    grid-column: 5;
   }
 
   .vs-rows:has(.vs-keep) .vs-pick {

@@ -1032,6 +1032,20 @@ def timed(name: str, trials: dict, shown: str) -> None:
 timed("49c-timing", SCALED, "n 200,000")
 timed("49d-floor", {**SCALED, "chips": [{**SCALED["chips"][0], "limit": {"ms": 0.84, "name": "memory", "why": "Moving its data once"}}],
                     "versions": [SCALED["versions"][0], {**SCALED["versions"][1], "on": {"m3": {**SCALED["versions"][1]["on"]["m3"], "timing": ""}}}]}, "At the floor")
+# What a measuring service says of a version may be longer than the row: it ends
+# there, as the count of one that has no time yet does. A name that has the room
+# is whole, in the small window too.
+HELD = {**SCALED, "source": {"service": "gpu-box", "search": "scale", "read": ago(1)}, "state": "running", "now": "", "versions": [
+    *SCALED["versions"],
+    {"id": "3", "title": "Keep the sum in a register", "why": "", "diff": "", "path": "shop/pricing.py", "on": {"m3": {"state": "measuring", "turns": [3, 8]}}},
+    {"id": "4", "title": "Read ahead", "why": "", "diff": "", "path": "shop/pricing.py", "on": {"m3": {"state": "none", "note": "Waits for the one before it, and for two searches of other people that came first"}}}]}
+page("49e-held", {"kind": "task", "task": "T12"}, talk("T12", "Make scale faster", [], status="running", hunks=HUNKS[:1], over={"GET .*/events[?]after=": {**STILL, "next": 3, "events": LOOKED}}, trials=HELD, **{**AT_WORK, "started": ago(1)}),
+     ".vs-says")
+step("49e-held-rows", run=f"{q('.vs-rows')}.scrollIntoView({{ block: 'center' }})", settle=400,
+     expect="((rows) => rows.length === 5 && [...document.querySelectorAll('.vs-says')].map((s) => s.textContent.slice(0, 22)).join() === 'Wrong answer,3 of 8 turns,Waits for the one befo'"
+            " && rows.every((row) => Math.abs(row.getBoundingClientRect().height - 28) <= 1 && ((edge, says) => !says || says.getBoundingClientRect().right <= edge + 1)(row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight), row.querySelector('.vs-says')))"
+            " && ((name) => name.scrollWidth <= name.clientWidth)(rows[1].querySelector('.vs-title')))([...document.querySelectorAll('.vs-pick')])")
+step("49e-held-why", click=".vs-row:nth-child(5) .vs-pick", settle=300, expect=says(".vs-why", "and for two searches of other people that came first. gpu-box calls it 4."))
 page("49b-nothing", {"kind": "task", "task": "T13"}, talk("T13", "Which codes does the till take?", []), ".tv-events[data-live=no]")
 
 # What was asked about a file says where.
