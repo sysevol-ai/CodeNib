@@ -12,6 +12,9 @@
   display: flex;
   align-items: center;
   min-width: 0;
+  /* The first place's key begins 5px before its word. */
+  margin-left: -5px;
+  padding-left: 5px;
   overflow: hidden;
   font-size: 13px;
 }
@@ -168,18 +171,15 @@
   min-height: 0;
 }
 
-.file-wait {
-  padding: 24px;
-  color: var(--muted-ink);
-  font-size: 13px;
-}
-
 .fe-strip {
   flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 8px 4px 16px;
+  box-sizing: border-box;
+  /* As the line that finds, which stands in the same place. */
+  min-height: var(--bar);
+  padding: 5px 8px 5px 16px;
   border-bottom: 1px solid var(--line-soft);
   font-size: 13px;
   color: var(--muted-ink);
@@ -190,8 +190,10 @@
 }
 
 .fe-strip button {
-  padding: 2px 8px;
-  border-radius: 6px;
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
   color: var(--ink);
 }
 
@@ -373,11 +375,16 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 13px;
+  line-height: 20px;
   color: var(--muted-ink);
 }
 
+/* Its words on the page's edge; its mark, where it has one, in the 24px
+   before them. The line of its keys, seen when it is pointed at, is most of
+   the room before the next. */
 .ag-note {
-  margin-bottom: 14px;
+  margin-bottom: 8px;
+  padding-left: 24px;
 }
 
 .ag-diff {
@@ -675,11 +682,6 @@
   color: var(--muted-ink);
 }
 
-.ag-menu-label mark {
-  background: none;
-  color: var(--nib);
-}
-
 .ag-menu-item > svg[data-off] {
   visibility: hidden;
 }
@@ -774,10 +776,8 @@
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 8px;
-  row-gap: 2px;
-  padding: 6px 8px;
-  border-radius: 6px;
+  gap: 0 8px;
+  padding: 4px 8px;
   text-align: left;
   color: var(--ink-2);
 }
@@ -1028,7 +1028,7 @@
 
 .fork-pick:hover {
   color: var(--ink);
-  background: var(--line-soft);
+  background: var(--hover);
 }
 
 .fork-pick[aria-pressed="true"] {

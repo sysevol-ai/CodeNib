@@ -159,7 +159,7 @@
 
 .dp-part-in:hover,
 .dp-part-in.is-on {
-  background: var(--well);
+  background: var(--hover);
 }
 
 .dp-part-name {
@@ -297,7 +297,7 @@
 
 button.dp-cell:hover,
 .dp-cell.is-on {
-  background: var(--well);
+  background: var(--hover);
 }
 
 .dp-cell.is-tight {
@@ -472,7 +472,7 @@ button.dp-cell:hover,
 }
 
 .start-row:hover {
-  background: var(--well);
+  background: var(--hover);
   color: var(--ink);
 }
 
@@ -729,11 +729,6 @@ button.dp-cell:hover,
 
 .sw-version:hover {
   background: var(--hover);
-}
-
-.sw-version:focus-visible {
-  outline: 1px solid var(--nib);
-  outline-offset: -1px;
 }
 
 .sw-versions .sw-version-name {
@@ -1375,12 +1370,6 @@ button.dp-cell:hover,
 .sw-read-words {
   fill: var(--ink);
   font-size: 13px;
-}
-
-.sw-chart:focus-visible {
-  outline: 1px solid var(--nib);
-  outline-offset: 4px;
-  border-radius: 6px;
 }
 
 .sw-chart:focus:not(:focus-visible) {

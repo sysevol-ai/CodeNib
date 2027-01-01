@@ -204,7 +204,10 @@
 .rp-story {
   overflow: auto;
   min-width: 0;
-  padding: 0 24px 28px 20px;
+  /* Its first line begins level with the field; the room above is the
+     keyboard's ring's. */
+  margin-top: -4px;
+  padding: 4px 24px 28px 20px;
   overscroll-behavior: contain;
 }
 
@@ -233,7 +236,6 @@
 }
 
 .rp-story .sb-link {
-  margin-top: 0;
   color: var(--muted-ink);
   font-size: 13px;
   font-weight: 400;
@@ -315,6 +317,7 @@
   gap: 6px;
   min-width: 0;
   height: 100%;
+  padding-right: 6px;
   font-size: 13px;
   text-align: left;
 }
@@ -531,8 +534,8 @@
 }
 
 .rp-line:has(input:focus-visible) .rp-bars {
-  border-radius: 3px;
-  outline: 1px solid var(--line);
+  border-radius: 4px;
+  outline: 1.5px solid var(--ink); /* design: the slider lies unseen over the bars it moves through */
   outline-offset: 4px;
 }
 

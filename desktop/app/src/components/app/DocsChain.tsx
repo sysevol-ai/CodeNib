@@ -51,6 +51,11 @@ export function DesignPlanCallout({ repo, page }: { repo: string; page: Page }) 
       <h2>
         <Hammer />
         {planned.length === 1 ? "One part of this design is" : `${planned.length} parts of this design are`} not built yet
+        {waiting.length > 1 && (
+          <Button size="sm" variant="outline" onClick={() => void build(waiting)}>
+            Build {waiting.length === 2 ? "both" : `all ${waiting.length}`} with {agentName(taskAgent)}
+          </Button>
+        )}
       </h2>
       <ul>
         {planned.map((b) => {
@@ -61,20 +66,19 @@ export function DesignPlanCallout({ repo, page }: { repo: string; page: Page }) 
                 <code>{b.text}</code>
                 {b.doc_line ? <span className="dh-where"> · line {b.doc_line}{b.section ? ` in ${b.section}` : ""}</span> : null}
               </span>
-              <Button size="sm" variant="outline" disabled={sent.has(key)} onClick={() => void build([b])}>
-                {sent.has(key) ? "Sent" : `Build with ${agentName(taskAgent)}`}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={sent.has(key)}
+                title={`${agentName(taskAgent)} builds it in a worktree of its own`}
+                onClick={() => void build([b])}
+              >
+                {sent.has(key) ? "Sent" : waiting.length > 1 ? "Build" : `Build with ${agentName(taskAgent)}`}
               </Button>
             </li>
           );
         })}
       </ul>
-      {waiting.length > 1 && (
-        <div className="design-plan-all">
-          <Button size="sm" onClick={() => void build(waiting)}>
-            Build all {waiting.length} with {agentName(taskAgent)}
-          </Button>
-        </div>
-      )}
     </section>
   );
 }
@@ -111,7 +115,8 @@ export function DocHealthCallout({ repo, page }: { repo: string; page: Page }) {
               <span className="dh-what">
                 <span className="dh-kind">{KIND_WORDS[b.kind] ?? b.kind}</span> <code>{b.text}</code>
                 {b.doc_line ? <span className="dh-where"> · line {b.doc_line}{b.section ? ` in ${b.section}` : ""}</span> : null}
-                <span className="dh-reason">{b.reason}</span>
+                {/* "No such file" has said it, unless it was looked for elsewhere. */}
+                {!(b.kind === "path" && (b.file ?? b.text) === b.text) && <span className="dh-reason">{b.reason}</span>}
               </span>
               <Button size="sm" variant="outline" disabled={sent.has(key)} onClick={() => void fix(b)}>
                 {sent.has(key) ? "Sent" : `Fix with ${agentName(taskAgent)}`}

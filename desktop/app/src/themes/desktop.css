@@ -70,13 +70,13 @@ body,
 
 .sb-note.is-failed .sb-link {
   display: flex;
+  margin-top: 4px;
 }
 
 .sb-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-top: 4px;
   padding: 0;
   border: 0;
   background: none;
@@ -181,8 +181,8 @@ body,
   margin: 0;
   padding-left: 22px;
   font-size: 16px;
-  line-height: 28px;
-  color: var(--ink);
+  line-height: 27px;
+  color: var(--ink-2);
 }
 
 .article li + li {
@@ -245,7 +245,7 @@ body,
   font-weight: 600;
   color: var(--ink-2);
   border-bottom: 1px solid var(--line-strong, var(--line));
-  padding: 6px 12px 6px 0;
+  padding: 6px 24px 6px 0;
 }
 
 /* A cell keeps a readable width; a wide table scrolls sideways instead of
@@ -257,8 +257,12 @@ body,
 
 .md-table td {
   border-bottom: 1px solid var(--line);
-  padding: 8px 12px 8px 0;
+  padding: 8px 24px 8px 0;
   vertical-align: top;
+}
+
+.md-table :is(th, td):last-child {
+  padding-right: 0;
 }
 
 .md-code {
@@ -292,10 +296,6 @@ body,
 
 .note-md pre {
   white-space: pre-wrap;
-}
-
-.note-working {
-  color: var(--muted-ink);
 }
 
 .note-failed {
@@ -403,6 +403,43 @@ body,
   color: var(--muted-ink);
 }
 
+/* A task of a list, on a page or in a thread: its box stands where the bullet
+   would, and says done in ink, not in the system's blue. */
+.task-list-item {
+  list-style: none;
+}
+
+.task-list-item > input[type="checkbox"],
+.task-list-item > p:first-child > input[type="checkbox"]:first-child {
+  appearance: none;
+  position: relative;
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  /* A space follows it, which brings its words to where a list's begin. */
+  margin: 0 4px 0 -22px;
+  vertical-align: -2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+}
+
+.task-list-item input[type="checkbox"]:checked {
+  border-color: var(--ink-2);
+  background: var(--ink-2);
+}
+
+.task-list-item input[type="checkbox"]:checked::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 2px;
+  width: 8px;
+  height: 4px;
+  border: solid var(--sheet);
+  border-width: 0 0 1.5px 1.5px;
+  transform: rotate(-45deg);
+}
+
 .article h3 code,
 .article h4 code {
   font-size: 14px;
@@ -468,6 +505,12 @@ body,
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* A key beside a title does not make its line taller: the title stands level
+   with the key that closes the dialog, as in every other. */
+.acct-top > button {
+  margin-block: -4px;
 }
 
 .acct-row {
@@ -581,6 +624,17 @@ body,
   gap: 8px;
 }
 
+.acct-wait {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.acct-wait > svg {
+  width: 14px;
+  height: 14px;
+}
+
 .acct-code code {
   padding: 4px 10px;
   border-radius: 6px;
@@ -671,7 +725,7 @@ button.sb-service:hover {
 .src-mark.cite:hover,
 .src-mark.cite[data-state="open"] {
   border-color: var(--nib-line);
-  background: var(--nib-soft);
+  background: var(--hover);
   color: var(--nib);
 }
 
@@ -814,19 +868,6 @@ button.sb-service:hover {
   text-align: left;
 }
 
-.inline-grip {
-  display: inline;
-  width: 12px;
-  height: 12px;
-  vertical-align: -1px;
-}
-
-/* A long citation is marked by a bar in the margin, not a block of grey. */
-.src-pop-body.is-long-cite .code-row.is-hl {
-  background: transparent;
-  box-shadow: inset 3px 0 0 var(--nib-line); /* design: marks the cited lines, as an editor does */
-}
-
 .rail-actions {
   margin-bottom: 18px;
 }
@@ -839,9 +880,9 @@ button.sb-service:hover {
   gap: 2px;
   padding: 3px;
   transform: translate(-50%, calc(-100% - 8px));
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
-  background: var(--sheet);
+  background: var(--raised);
   box-shadow: var(--shadow-card);
 }
 
@@ -853,8 +894,9 @@ button.sb-service:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
-  border-radius: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
   font-size: 13px;
   font-weight: 500;
   color: var(--ink-2);
@@ -872,16 +914,20 @@ button.sb-service:hover {
   height: 14px;
 }
 
+/* The words a note is about have a line under them, and those of the note
+   that was pressed a ground as well. */
 ::highlight(note-anchor) {
-  background-color: color-mix(in oklab, var(--mark) 32%, transparent);
+  text-decoration: underline 1px var(--mark-line);
 }
 
 ::highlight(note-anchor-focus) {
-  background-color: color-mix(in oklab, var(--mark) 62%, transparent);
+  background-color: var(--mark-bg);
+  color: var(--ink);
+  text-decoration: underline 2px var(--mark);
 }
 
-.note.is-focus {
-  box-shadow: 0 0 0 1px var(--mark-line);
+.note.is-focus > :first-child .note-who {
+  color: var(--ink);
 }
 
 /* ---------- a proposed paragraph, beside the one it replaces ---------- */
@@ -924,37 +970,16 @@ button.sb-service:hover {
   gap: 8px;
 }
 
-/* A question asked from the file: a flat strip like an editor's inline
-   note, the lines it is about at its top right, an accent at its left while
-   its answer waits for you. */
+/* What was asked from a file: threads of the panel's page, one below the
+   other, each under the line it is about. */
 .note.file-note {
   position: relative;
-  padding: 10px 14px 8px;
-  border: 0;
-  border-radius: 0;
-  background: color-mix(in oklab, var(--ink) 3%, transparent);
-}
-
-.note.file-note.is-needs {
-  border-left-color: var(--nib);
-  box-shadow: none;
-}
-
-.file-note-where {
-  position: absolute;
-  top: 10px;
-  right: 14px;
-  font-size: 13px;
-  color: var(--muted-ink);
-}
-
-.note.file-note .note-actions {
-  margin-left: -8px;
 }
 
 /* ---- History: the sessions and commits behind a file ------------------ */
 
 .hist {
+  container: hist / inline-size;
   margin: 14px 0 16px;
 }
 
@@ -1006,47 +1031,52 @@ button.sb-service:hover {
   letter-spacing: 0;
 }
 
+/* Its words stand where a row's words do, and a mark in the room before. */
 .hist-note {
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin: 4px 0;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 4px 8px 4px 32px;
   font-size: 13px;
+  line-height: 20px;
   color: var(--muted-ink);
 }
 
-.hist-note svg {
+.hist-note > svg {
+  position: absolute;
+  top: 7px;
+  left: 9px;
   width: 14px;
   height: 14px;
-  flex: none;
 }
 
 .hist-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-top: 1px solid var(--line-soft);
 }
 
-.hist-row {
-  border-bottom: 1px solid var(--line-soft);
-}
-
+/* A row as the first page's rows are. */
 .hist-sum {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 6px 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
   text-align: left;
   font-size: 13px;
   color: var(--ink);
   cursor: pointer;
 }
 
-.hist-sum:hover .hist-title {
-  color: var(--nib);
+.hist-sum:hover {
+  background: var(--hover);
 }
 
 .hist-sum .sb-chev {
@@ -1083,26 +1113,44 @@ button.sb-service:hover {
 .hist-flag {
   flex: none;
   font-size: 13px;
-  padding: 0 6px;
-  border-radius: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  line-height: 18px;
   color: var(--changed);
   border: 1px solid color-mix(in srgb, var(--changed) 45%, transparent);
+}
+
+/* In a narrow pane a title comes first. A commit's hash is in what the row
+   opens, as is where a session was; that lines of a commit were rewritten shows
+   in its mark's colour. */
+@container hist (max-width: 520px) {
+  .hist-sum :is(.hist-flag, .hist-sha, .hist-where) {
+    display: none;
+  }
+  .hist-row[data-rewritten] .hist-kind {
+    color: var(--changed);
+  }
 }
 
 .hist-body {
   display: grid;
   gap: 8px;
   justify-items: start;
-  padding: 2px 8px 12px 32px;
+  padding: 2px 8px 14px 32px;
 }
 
+/* Words of a conversation, as the thread and the time machine set them. */
 .hist-turn {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 22px;
   color: var(--ink-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.hist-turn .note-md {
+  white-space: normal;
 }
 
 .hist-turn[data-role="user"] {
@@ -1113,6 +1161,7 @@ button.sb-service:hover {
   display: block;
   font-size: 13px;
   font-weight: 600;
+  line-height: 20px;
   color: var(--muted-ink);
 }
 
@@ -1388,20 +1437,14 @@ button.sb-service:hover {
   color: var(--ink-2);
 }
 
-.block.is-changed {
-  border-left: 3px solid var(--changed); /* design: marks what changed, as a gutter does */
-  padding-left: 12px;
-  margin-left: -15px;
-  background: color-mix(in srgb, var(--changed) 6%, transparent);
-  border-radius: 0 3px 3px 0;
-}
-
+/* A paragraph about code that this checkout changed says so over it, in the
+   colour of words whose code moved on. */
 .changed-mark {
   display: block;
-  margin-bottom: 2px;
+  margin-bottom: 4px;
   font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
+  line-height: 20px;
+  font-weight: 500;
   color: var(--changed);
   overflow-wrap: anywhere;
 }
@@ -1521,6 +1564,11 @@ button.sb-service:hover {
   padding: 0;
 }
 
+/* Its rows stand 4px in, as the rows of every floating box do. */
+.picker-menu [cmdk-list] {
+  padding: 4px;
+}
+
 .picker-check[data-on="no"] {
   visibility: hidden;
 }
@@ -1586,12 +1634,7 @@ button.sb-service:hover {
 
 .sources li.is-changed .sources-name {
   color: var(--changed);
-  font-weight: 600;
-}
-
-.sources li.is-changed {
-  box-shadow: inset 3px 0 0 var(--changed); /* design: marks what changed, as a gutter does */
-  padding-left: 8px;
+  font-weight: 500;
 }
 
 /* ---- A task's pane: what the agent did, in its worktree ---------------- */
@@ -1745,13 +1788,20 @@ button.sb-service:hover {
 }
 
 .tp-checks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 0 12px;
   margin: 12px 0 0;
   font-size: 13px;
   line-height: 20px;
+}
+
+.tp-checks-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.tp-checks-head > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .tp-checks.is-off {
@@ -1784,9 +1834,14 @@ button.sb-service:hover {
 
 .tp-checks-head svg {
   flex: none;
-  margin-top: 3px;
+  margin: 3px 0;
   width: 14px;
   height: 14px;
+}
+
+/* A mark has a box of 16px, as every mark before a line of words has. */
+.tp-checks-head > svg:first-child {
+  margin-inline: 1px;
 }
 
 .tp-checks.is-ok .tp-checks-head > svg:first-child {
@@ -1799,17 +1854,6 @@ button.sb-service:hover {
 
 .tp-checks-head .tp-group-chev {
   margin-left: auto;
-}
-
-.tp-checks-out {
-  flex: 1 0 100%;
-  max-height: 240px;
-  margin: 6px 0 0;
-  padding: 0;
-  overflow: auto;
-  font-size: 13px;
-  line-height: 18px;
-  white-space: pre-wrap;
 }
 
 .tp-compose {
@@ -1874,39 +1918,55 @@ button.sb-service:hover {
 
 .doc-health h2 {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 12px;
   margin: 0 0 6px;
+  padding: 4px 0;
   font-size: 13px;
+  line-height: 20px;
   font-weight: 600;
+  letter-spacing: normal;
   color: var(--ink);
 }
 
-.doc-health h2 svg {
+.doc-health h2 > svg {
   width: 14px;
   height: 14px;
   color: var(--warn);
+}
+
+/* What is done to all of them, at the right end over the keys of each. */
+.doc-health h2 > [data-slot="button"] {
+  margin: -2px 0 -2px auto;
 }
 
 .doc-health ul {
   list-style: none !important;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 6px;
 }
 
+/* A row of 28px with its words on the line of its key. */
 .doc-health li {
   display: flex;
-  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 8px;
+  gap: 12px;
+  margin: 0;
+  padding: 4px 0;
   font-size: 13px;
   line-height: 20px;
 }
 
+.doc-health li + li {
+  margin: 0;
+}
+
+.doc-health li > [data-slot="button"] {
+  margin: -2px 0;
+}
+
 .dh-what {
-  flex: 1 1 200px;
+  flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -1926,14 +1986,8 @@ button.sb-service:hover {
 }
 
 /* A design's unbuilt parts: work to do, not breakage. */
-.doc-health.design-plan h2 svg {
+.doc-health.design-plan h2 > svg {
   color: var(--muted-ink);
-}
-
-.design-plan-all {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 8px;
 }
 
 .related-docs {
@@ -1984,7 +2038,6 @@ button.sb-service:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
-  padding: 0 2px;
 }
 
 .rail-link {
@@ -2089,39 +2142,65 @@ button.sb-service:hover {
   mask-image: linear-gradient(to bottom, #000 60%, transparent);
 }
 
+/* A line of a note that opens its thread, as a fold of a thread opens. */
 .note-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-top: 4px;
-  padding: 0;
-  border: 0;
-  background: none;
   color: var(--muted-ink);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
 }
 
-.note-more:hover {
+.note-more svg {
+  width: 12px;
+  height: 12px;
+}
+
+.note-more:not(:disabled):hover {
   color: var(--ink);
-  text-decoration: underline;
 }
 
-/* ---------- a thread beside the page ---------- */
+/* ---------- a note's first line ---------- */
+/* Who and when. Under the pointer the age gives way to the key that opens the
+   thread, as in a row of the sidebar. */
+.note .note-who {
+  position: relative;
+  white-space: nowrap;
+}
+
+.note-said {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note-age {
+  flex: none;
+  margin-left: -2px;
+}
+
 .note-open {
   position: absolute;
-  top: 2px;
+  top: -2px;
   right: 0;
   display: none;
-  padding: 3px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
   color: var(--muted-ink);
-  cursor: pointer;
 }
 
-.note:hover .note-open,
-.note.is-focus .note-open {
-  display: inline-flex;
+.note:is(:hover, :focus-within, .is-focus) .note-who:has(> .note-open) {
+  padding-right: 28px;
+}
+
+.note:is(:hover, :focus-within, .is-focus) .note-who:has(> .note-open) .note-age {
+  display: none;
+}
+
+.note:is(:hover, :focus-within, .is-focus) .note-open {
+  display: grid;
 }
 
 .note-open:hover {
@@ -2132,93 +2211,6 @@ button.sb-service:hover {
 .note-open svg {
   width: 14px;
   height: 14px;
-}
-
-.thread-panel {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  width: min(600px, 46vw);
-  border-left: 1px solid var(--line);
-  background: var(--sheet);
-  box-shadow: -12px 0 32px rgb(0 0 0 / 18%);
-}
-
-.thread-panel-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 14px 10px 22px;
-  border-bottom: 1px solid var(--line);
-}
-
-.thread-panel-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted-ink);
-  font-size: 13px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.thread-panel-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 18px 22px 28px;
-  font-size: 14px;
-  line-height: 1.65;
-}
-
-.thread-panel-body > div + div {
-  margin-top: 18px;
-}
-
-.thread-panel-body .note-ask {
-  font-size: 14px;
-}
-
-.thread-panel-body .note-md p {
-  margin: 0 0 10px;
-}
-
-.thread-steps {
-  margin: 14px 0 6px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--well);
-}
-
-.thread-steps-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 12px;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.thread-steps-toggle {
-  margin-left: auto;
-  color: var(--muted-ink);
-  font-size: 13px;
-}
-
-.thread-steps .tp-events {
-  max-height: 320px;
-  margin: 0;
-  padding: 0 12px 10px;
-  overflow-y: auto;
 }
 
 /* Lists in an answer keep their markers (the reset strips them). */
@@ -2238,11 +2230,6 @@ button.sb-service:hover {
 
 .note-md li + li {
   margin-top: 2px;
-}
-
-.thread-steps-quiet {
-  color: var(--danger);
-  font-size: 13px;
 }
 
 /* Sources: the name keeps its width; a long path gives way, cut at its start
@@ -2359,7 +2346,8 @@ button.sb-service:hover {
   height: 14px;
   transition: transform 120ms ease;
 }
-.tp-group[data-open="yes"] .tp-group-chev {
+/* It turns with the key it stands in, and not with a group around that key. */
+[aria-expanded="true"] > .tp-group-chev {
   transform: rotate(90deg);
 }
 .tp-group-steps {
@@ -2499,10 +2487,7 @@ button.sb-service:hover {
 }
 .tp-tool-more:hover {
   color: var(--ink);
-  background: var(--line-soft);
-}
-.tp-tool[data-open="yes"] .tp-tool-more .tp-group-chev {
-  transform: rotate(90deg);
+  background: var(--hover);
 }
 .tp-tool-body {
   margin: 4px 0 8px 24px;
@@ -2979,14 +2964,14 @@ code.md-file:hover {
 /* The main action and a switch that is on: a soft fill, not a white block. */
 :is(.file-ask, .blame-bar, .fe-actions) [data-slot="button"][data-variant="default"] {
   border-color: transparent;
-  background: color-mix(in oklab, var(--ink) 10%, transparent);
+  background: var(--hover);
   color: var(--ink);
   box-shadow: none;
   transform: none;
 }
 
 :is(.file-ask, .blame-bar, .fe-actions) [data-slot="button"][data-variant="default"]:hover {
-  background: color-mix(in oklab, var(--ink) 16%, transparent);
+  background: var(--plate);
   box-shadow: none;
   transform: none;
 }
@@ -3298,7 +3283,7 @@ code.md-file:hover {
 
 .tv-tab-x:hover {
   opacity: 1;
-  background: var(--muted);
+  background: var(--hover);
 }
 
 .tv-tab-x svg {
@@ -3356,8 +3341,7 @@ code.md-file:hover {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding: 2px 6px;
-  border-radius: 6px;
+  padding: 4px 6px;
   font: inherit;
   color: inherit;
   text-align: left;
@@ -3365,13 +3349,18 @@ code.md-file:hover {
   cursor: pointer;
 }
 
+/* A row's plate runs across the pane, as the plates of the tree below it do.
+   It began at the row's own words in a list that scrolls. */
 .tv-file:hover {
   background: var(--hover);
+  box-shadow: 0 0 0 100vmax var(--hover);
+  clip-path: inset(0 -100vmax);
 }
 
-.tv-file.is-on {
-  background: var(--nib-soft);
-  box-shadow: 0 0 0 1px var(--nib-line);
+.tv-file:is(.is-on, .is-on:hover) {
+  background: var(--plate);
+  box-shadow: 0 0 0 100vmax var(--plate);
+  clip-path: inset(0 -100vmax);
 }
 
 .tv-log {
@@ -3431,7 +3420,6 @@ code.md-file:hover {
   list-style: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
 }
 
 .tv-files li {
@@ -3562,8 +3550,8 @@ code.md-file:hover {
 }
 
 .task-chev {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   color: var(--muted-ink);
   transition: transform 120ms ease;
 }
@@ -3583,12 +3571,6 @@ code.md-file:hover {
   padding: 0 14px 14px 40px;
 }
 
-/* In the Inbox a task's log reads at full length, like a transcript: no
-   box of its own to scroll inside a scrolling list. */
-.tp-events.inbox-steps {
-  max-height: none;
-  overflow: visible;
-}
 
 .task-steps-acts {
   display: flex;
@@ -3604,12 +3586,6 @@ code.md-file:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.note-working .note-watch {
-  margin-left: auto;
-  font-size: 13px;
-}
-
 
 /* ---------- sidebar tasks ---------- */
 .sb-task {
@@ -3725,9 +3701,10 @@ code.md-file:hover {
 .shortcuts-list {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 6px 16px;
+  gap: 8px 16px;
   margin: 0;
   font-size: 13px;
+  line-height: 20px;
 }
 
 .shortcuts-list dt {
@@ -4117,7 +4094,7 @@ code.md-file:hover {
   max-height: 360px;
   overflow: auto;
   font-size: 13px;
-  line-height: 19px;
+  line-height: 20px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -4137,7 +4114,7 @@ code.md-file:hover {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 6px;
+  padding: 4px 4px 4px 12px;
   border-top: 1px solid var(--line);
   color: var(--muted-ink);
   font-size: 13px;
@@ -4149,8 +4126,9 @@ code.md-file:hover {
 }
 
 .nav-card footer button {
-  padding: 3px 7px;
-  border-radius: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
@@ -4180,8 +4158,9 @@ code.md-file:hover {
   justify-content: space-between;
   gap: 24px;
   min-width: 0;
-  padding: 5px 6px;
+  padding: 4px 6px;
   border-radius: 6px;
+  line-height: 20px;
   text-align: left;
   cursor: pointer;
 }
@@ -4200,7 +4179,9 @@ code.md-file:hover {
   color: var(--muted-ink);
 }
 
-/* The list sits below the code it leads to. */
+/* The list sits below the code it leads to, and is part of the page: its
+   head is a bar, and its numbers and its code stand in the columns of the
+   editor's over them. */
 .uses {
   flex: none;
   box-sizing: border-box;
@@ -4208,18 +4189,20 @@ code.md-file:hover {
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--line);
-  background: var(--popover, var(--paper));
+  background: var(--sheet);
   color: var(--ink);
   font-size: 13px;
+  line-height: 20px;
 }
 
 .uses header {
   flex: none;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
-  padding: 9px 12px 8px 24px;
-  border-bottom: 1px solid var(--line);
+  height: var(--bar);
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--line-soft);
   color: var(--muted-ink);
 }
 
@@ -4229,11 +4212,13 @@ code.md-file:hover {
 }
 
 .uses header button {
+  flex: none;
   margin-left: auto;
-  align-self: center;
-  display: inline-flex;
-  padding: 4px;
-  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
   cursor: pointer;
 }
 
@@ -4251,12 +4236,12 @@ code.md-file:hover {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 12px 14px;
+  padding: 0 8px 12px;
 }
 
 .uses-file h4 {
   margin: 0;
-  padding: 10px 12px 3px;
+  padding: 12px 8px 4px;
   font-size: 13px;
   font-weight: 500;
 }
@@ -4269,10 +4254,10 @@ code.md-file:hover {
 .uses-row {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: 30px;
   width: 100%;
   box-sizing: border-box;
-  padding: 3px 12px;
+  padding: 4px 8px;
   border-radius: 6px;
   text-align: left;
   cursor: pointer;
@@ -4286,16 +4271,18 @@ code.md-file:hover {
 
 .uses-n {
   flex: none;
-  min-width: 36px;
+  min-width: 30px;
   text-align: right;
-  color: var(--muted-ink);
+  font-family: var(--font-mono);
+  color: var(--gutter-ink);
   font-variant-numeric: tabular-nums;
 }
 
 .uses-row mark {
-  border-radius: 2px;
-  background: color-mix(in oklab, var(--nib) 20%, transparent);
+  background: var(--mark-bg);
   color: inherit;
+  text-decoration: underline 1px var(--mark-line);
+  text-underline-offset: 3px;
 }
 
 .uses-tag {
@@ -4332,12 +4319,13 @@ code.md-file:hover {
   font-variant-numeric: tabular-nums;
 }
 
-mark.match {
+/* What was typed, in the names a list found for it: the underline of a found
+   word (--mark-line), without its ground, which every row would have. */
+mark.match,
+.ag-menu-label mark {
   background: none;
-  color: var(--foreground);
-  font-weight: 600;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in oklch, var(--nib) 60%, transparent);
+  color: var(--ink);
+  text-decoration: underline 1px var(--mark-line);
   text-underline-offset: 3px;
 }
 
@@ -4436,44 +4424,23 @@ mark.match {
   }
 }
 
-/* A Markdown file read rendered: a page's prose, without the Wiki's blocks. */
+/* A Markdown file read rendered, as one in a worktree is: the document reads
+   as it does on its page, without the blocks that notes are put on. */
 .md-file {
-  max-width: 820px;
-  margin-top: 12px;
-}
-
-.md-file > * + * {
-  margin-top: 14px;
-}
-
-.md-file > :is(h2, h3, h4) {
-  margin-top: 28px;
-}
-
-.md-file > :is(h2, h3, h4) + * {
-  margin-top: 8px;
-}
-
-.md-file :is(ul, ol) {
-  padding-left: 1.4em;
-}
-
-.md-file ul {
-  list-style: disc;
-}
-
-.md-file ol {
-  list-style: decimal;
-}
-
-.md-file li + li {
+  max-width: 680px;
   margin-top: 4px;
 }
 
-.md-file blockquote {
-  padding-left: 14px;
-  border-left: 2px solid var(--line); /* design: a quotation */
-  color: var(--ink-2);
+.article.md-file > * + * {
+  margin-top: 14px;
+}
+
+.article.md-file > * + h2 {
+  margin-top: 40px;
+}
+
+.article.md-file > * + :is(h3, h4) {
+  margin-top: 22px;
 }
 
 /* Files changed and not committed: a letter, as editors mark them. */
@@ -4683,31 +4650,34 @@ mark.match {
 }
 
 /* ---------- comment mode ---------- */
-/* A comment typed on a line, as an editor's inline note: a flat strip under
-   the line with an accent at its left, no card, no frame around the text. */
+/* A comment typed on a line: under it, where the line's own words begin, in
+   the page's face, as a comment on a change is (.rv-note). It is as wide as
+   the pane at most and stays in sight when the code is scrolled sideways
+   (commentRoom in FileEditor.tsx). No margin: the editor would count the
+   lines under it at another height than they stand. */
 .fe-comment {
+  position: sticky;
+  left: var(--fe-from, 0);
   box-sizing: border-box;
-  width: min(720px, 80vw);
-  margin: 2px 0 6px;
-  padding: 6px 10px 6px 12px;
-  background: color-mix(in oklab, var(--nib) 7%, var(--code-bg));
-  font-family: var(--font-sans);
-}
-
-.fe-comment-head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 2px;
-  color: var(--muted-ink);
+  align-items: flex-start;
+  gap: 8px;
+  width: min(640px, var(--fe-room, 100%));
+  padding: 6px 16px 8px 6px;
+  font-family: var(--font-sans);
   font-size: 13px;
+  line-height: 20px;
 }
 
 .fe-comment-x {
-  width: 18px;
-  height: 18px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-block: -2px;
+  border-radius: 4px;
   color: var(--muted-ink);
-  line-height: 1;
 }
 
 .fe-comment-x:hover {
@@ -4715,18 +4685,22 @@ mark.match {
   color: var(--ink);
 }
 
+.fe-comment-x svg {
+  width: 14px;
+  height: 14px;
+}
+
 .fe-comment textarea {
-  display: block;
-  width: 100%;
-  min-height: 40px;
-  resize: vertical;
-  padding: 2px 0;
+  flex: 1;
+  min-width: 0;
+  min-height: 20px;
+  resize: none;
+  overflow: hidden;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 13px;
-  line-height: 1.45;
 }
 
 .fe-comment textarea:focus,
@@ -4761,10 +4735,9 @@ mark.match {
 }
 
 /* A path too long for the panel goes on to a second line, and sits on the
-   same line as its label (.sb-link centres its parts and drops 4px). */
+   same line as its label. */
 .sb-link.tv-where {
   display: inline;
-  margin: 0;
   line-height: inherit;
   text-align: left;
 }
@@ -4788,11 +4761,9 @@ mark.match {
   cursor: pointer;
 }
 
-.diff-n-pick:hover,
-.diff-n-pick:focus-visible {
-  color: var(--nib);
-  background: color-mix(in oklab, var(--nib) 14%, transparent);
-  outline: none;
+.diff-n-pick:hover {
+  color: var(--ink);
+  background: var(--hover);
 }
 
 .diff-n-pick:empty::before {
@@ -4830,59 +4801,14 @@ mark.match {
 
 /* A command's argument hint, after its name in the / list. */
 /* Commands run with ! in a task's reply box. */
-.tv-runs {
-  display: grid;
-  gap: 6px;
-  margin: 0 0 6px;
-}
-
-.tv-run {
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--well);
-}
-
-.tv-run summary {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  padding: 5px 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.tv-run-cmd {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tv-run-meta {
-  flex: none;
-  color: var(--muted-ink);
-}
-
-.tv-run.is-bad .tv-run-meta {
-  color: var(--warn);
-}
-
-.tv-run-out {
-  max-height: 220px;
-  margin: 0;
-  padding: 6px 8px 8px;
-  overflow: auto;
-  border-top: 1px solid var(--line);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 18px;
-  white-space: pre-wrap;
-}
-
 /* ---------- a picture opened from the tree ---------- */
 .file-picture {
-  margin: 8px 0 0;
+  margin: 0;
+}
+
+/* One that did not open brings the page's edge with it. */
+.view.file-view:has(> .empty-state) {
+  padding: 0;
 }
 
 .file-picture-frame {
@@ -4923,6 +4849,9 @@ mark.match {
 
 .file-picture figcaption {
   margin-top: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
 }
 
 .window-main {
@@ -5025,8 +4954,8 @@ mark.match {
 }
 
 ::highlight(codenib-find) {
-  background-color: color-mix(in oklab, var(--warn) 34%, transparent);
-  color: inherit;
+  background-color: var(--mark-bg);
+  text-decoration: underline 1px var(--mark-line);
 }
 
 ::highlight(codenib-find-now) {
@@ -5120,9 +5049,14 @@ mark.match {
   margin-top: 16px;
 }
 
+/* What is left out steps back, and can still be read: it can be put back. */
 .doc-edit.is-skipped > :not(.hunk),
+.doc-edit.is-skipped > :not(.hunk) :is(h3, strong, code, p) {
+  color: var(--muted-ink);
+}
+
 .doc-edit.is-skipped .rv-hunk {
-  opacity: 0.45;
+  opacity: 0.6;
 }
 
 .doc-why {

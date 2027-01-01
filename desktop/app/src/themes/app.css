@@ -122,6 +122,12 @@
   transition-delay: 150ms;
 }
 
+/* The line itself lights up under the keyboard: no ring around a strip as tall
+   as the window. */
+.sidebar-resizer:focus-visible {
+  outline: none !important;
+}
+
 .sidebar-resizer:focus-visible::after,
 .sidebar-resizer[data-dragging]::after {
   opacity: 1;
@@ -421,8 +427,13 @@
   margin-top: 14px;
 }
 
-.block:has(> h2) {
+/* A heading stands nearer to what it heads than to what is before it. */
+.block + .block:has(> h2) {
   margin-top: 40px;
+}
+
+.block + .block:has(> :is(h3, h4)) {
+  margin-top: 22px;
 }
 
 .block-figure,
@@ -430,19 +441,19 @@
   margin-top: 18px !important;
 }
 
+/* A key like the others, over the place where a page's marks stand. */
 .block-handle {
   position: absolute;
-  left: -32px;
+  left: -28px;
   top: 1px;
-  width: 22px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
-  border-radius: 6px;
+  border-radius: 4px;
   color: var(--muted-ink);
   opacity: 0;
   transition: opacity 120ms ease, background-color 120ms ease;
-  cursor: grab;
 }
 
 .block-title > .block-handle {
@@ -462,8 +473,8 @@
 }
 
 .block-handle svg {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
 }
 
 .block-menu {
@@ -567,11 +578,14 @@ mark.anchor.is-focus {
   flex-direction: column;
 }
 
+/* The lines it scrolls to are measured from it. */
 .src-pop-body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  background: var(--code-bg);
 }
 
 .src-pop-file {
@@ -589,9 +603,11 @@ mark.anchor.is-focus {
 
 .src-pop-icon {
   flex: none;
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
   color: var(--muted-ink);
   cursor: pointer;
 }
@@ -610,13 +626,12 @@ mark.anchor.is-focus {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
-  padding: 5px;
+  height: 28px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--line-soft, var(--line));
   font-size: 13px;
   color: var(--muted-ink);
-  background: var(--well);
   cursor: pointer;
 }
 
@@ -626,37 +641,29 @@ mark.anchor.is-focus {
 }
 
 .src-pop-more:hover {
+  background: var(--hover);
   color: var(--ink);
 }
 
 .src-pop-more svg {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
 }
 
-.src-pop-head,
-.code-head {
+.src-pop-head {
   display: flex;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  padding: 8px 14px;
+  height: var(--bar);
+  padding: 0 6px 0 12px;
   border-bottom: 1px solid var(--line);
   color: var(--muted-ink);
-  background: var(--sheet);
 }
 
-.src-pop-head .mono,
-.code-head .mono {
+.src-pop-head .mono {
   color: var(--ink);
   font-weight: 500;
-}
-
-.src-pop-foot {
-  display: flex;
-  justify-content: flex-end;
-  padding: 6px;
-  border-top: 1px solid var(--line);
 }
 
 .code-card {
@@ -693,9 +700,9 @@ mark.anchor.is-focus {
   content-visibility: auto;
 }
 
+/* The lines that were asked for, among those around them. */
 .code-row.is-hl {
-  background: var(--hover);
-  box-shadow: inset 1px 0 0 var(--ink-2);
+  background: color-mix(in oklab, var(--ink) 7%, transparent);
 }
 
 .code-n {
@@ -830,9 +837,10 @@ mark.anchor.is-focus {
   pointer-events: none;
 }
 
+/* A hairline back to the words, for a note that had to make room. */
 .leaders path {
   fill: none;
-  stroke: var(--nib-line);
+  stroke: var(--line-strong);
   stroke-width: 1;
 }
 
@@ -868,8 +876,9 @@ mark.anchor.is-focus {
 
 .note-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
-  margin: 6px 0 0 -10px;
+  margin: 4px 0 0 -8px;
   opacity: 0;
   transition: opacity 120ms ease;
 }
@@ -897,14 +906,33 @@ mark.anchor.is-focus {
   gap: 6px;
 }
 
-/* Beside a page there is no room for both: the buttons go below. */
+/* Who does it and how, then the keys. Beside a page there may be no room for
+   both on one line: the keys go below, still at the right. */
 .composer > .composer-row {
   flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 4px 12px;
 }
 
-.composer > .composer-row .model-picks {
+.composer-keys {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.composer-keys > kbd + [data-slot="button"] {
+  margin-left: 4px;
+}
+
+/* A choice's icon starts where the page's words do. */
+.composer-by {
+  margin-left: -8px;
+}
+
+.composer-by .model-picks {
   flex-wrap: wrap;
+  gap: 4px;
 }
 
 .composer-hint {
@@ -1010,11 +1038,6 @@ mark.anchor.is-focus {
   border-radius: var(--radius);
   background: var(--sheet);
   overflow: hidden;
-}
-
-.hunk:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 3px;
 }
 
 .hunk-head {
@@ -1277,6 +1300,7 @@ mark.anchor.is-focus {
 
 .field-row {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 

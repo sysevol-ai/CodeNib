@@ -7,6 +7,7 @@ import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { askedFor, mainAsk, rowsOf, titled, type Mark, type Step, type Story, type Talks } from "@/lib/replay";
 import { IconButton } from "./IconButton";
+import { NotOpened } from "./NotOpened";
 import { CommitStory, Counts, FileStory } from "./ReplayStory";
 
 /** Commits played, and how long one takes at each speed. */
@@ -65,6 +66,7 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
   const [story, setStory] = useState<Story | null>(null);
   const [talks, setTalks] = useState<Talks | null>(null);
   const [error, setError] = useState("");
+  const [tries, setTries] = useState(0);
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
@@ -95,7 +97,7 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
     return () => {
       live = false;
     };
-  }, [base, call, repo, file]);
+  }, [base, call, repo, file, tries]);
 
   const field = useMemo(() => (story ? Object.assign(new LineField(story.files, story.steps), story.files.length <= FEW ? { widest: 180 } : {}) : null), [story]);
   const last = (story?.steps.length ?? 1) - 1;
@@ -187,10 +189,14 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
 
   if (error)
     return (
-      <div className="empty-state">
-        <h2>The history did not open</h2>
-        <p>{error}</p>
-      </div>
+      <NotOpened
+        what="The history"
+        why={error}
+        onAgain={() => {
+          setError("");
+          setTries((n) => n + 1);
+        }}
+      />
     );
   if (!story || !field) return <p className="empty-wait rp-wait">Reading the history…</p>;
   const shown = story.steps[step];

@@ -36,6 +36,7 @@ PAPER = dict(
     warn="#f4be4f",  # 11.03
     mark="#f4be4f",
     markline="#ad8532",
+    markbg="#2d2617",  # under a word found or noted: a comment on it is 4.62
     addbg="#132a1c",
     addfg="#75da9c",
     delbg="#371819",
@@ -108,6 +109,7 @@ def block(t: dict) -> str:
         "--warn": t["warn"],
         "--mark": t["mark"],
         "--mark-line": t["markline"],
+        "--mark-bg": t["markbg"],
         "--add-bg": t["addbg"],
         "--add-fg": t["addfg"],
         "--del-bg": t["delbg"],

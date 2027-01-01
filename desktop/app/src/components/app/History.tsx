@@ -10,16 +10,18 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { hostOf, message, pathOf } from "@/lib/backend";
 import type { MemoryAnswer, MemoryCommit, MemoryRecord, MemorySession } from "@/lib/model";
 import { cachedHistory, rememberHistory } from "@/lib/fileCache";
+import { Markdown, Quoted } from "./markdown";
 import { withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 
 const SHOWN = 4;
 
-/** "Dec 1", or "Dec 1, 2025" for another year. */
+/** "Dec 1", and "Dec 1, 2025" once it could be taken for a later one: in
+ *  January last month's day needs no year. */
 function day(iso: string): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "";
-  const year = at.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  const year = Math.abs(Date.now() - at.getTime()) < 300 * 86_400_000 ? undefined : "numeric";
   return at.toLocaleDateString(undefined, { month: "short", day: "numeric", year });
 }
 
@@ -27,15 +29,19 @@ function folderName(path: string | null): string {
   return path ? (path.split("/").filter(Boolean).pop() ?? path) : "";
 }
 
-/** Ask once, then again every few seconds while the index is being built. */
-function useMemory(repo: string, method: "GET" | "POST", rest: string | null, body?: unknown): MemoryAnswer | { status: "error"; error: string } | null {
+type Answer = MemoryAnswer | { status: "error"; error: string } | null;
+
+/** Ask once, then again every few seconds while the index is being built; and
+ *  once more when it is told to. */
+function useMemory(repo: string, method: "GET" | "POST", rest: string | null, body?: unknown): [Answer, () => void] {
   const { data, call } = useStore();
   const path = rest ? repoPath(data[repo], rest) : null;
   const key = JSON.stringify(body ?? null);
   // A GET answered before (this session, or on hover) shows at once and is
   // asked again quietly.
   const kept = method === "GET" ? cachedHistory(repo, path) : undefined;
-  const [answer, setAnswer] = useState<MemoryAnswer | { status: "error"; error: string } | null>(kept ?? null);
+  const [answer, setAnswer] = useState<Answer>(kept ?? null);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     const held = method === "GET" ? cachedHistory(repo, path) : undefined;
     setAnswer(held ?? null);
@@ -56,11 +62,11 @@ function useMemory(repo: string, method: "GET" | "POST", rest: string | null, bo
       live = false;
       if (timer) clearTimeout(timer);
     };
-  }, [repo, method, path, key, call]);
-  return answer;
+  }, [repo, method, path, key, call, tries]);
+  return [answer, () => setTries((n) => n + 1)];
 }
 
-function Waiting({ answer, what }: { answer: ReturnType<typeof useMemory>; what: string }) {
+function Waiting({ answer, what, onAgain }: { answer: Answer; what: string; onAgain: () => void }) {
   if (!answer || answer.status === "building")
     return (
       <p className="hist-note">
@@ -70,7 +76,14 @@ function Waiting({ answer, what }: { answer: ReturnType<typeof useMemory>; what:
     );
   if (answer.status === "off") return <p className="hist-note">Project memory is turned off (CODENIB_MEMORY=0).</p>;
   if (answer.status === "failed" || answer.status === "error")
-    return <p className="hist-note">Could not read the history: {answer.error || "the index could not be built"}.</p>;
+    return (
+      <div className="hist-note">
+        Could not read the history: {(answer.error || "the index could not be built").replace(/\.$/, "")}.
+        <Button variant="outline" size="sm" onClick={onAgain}>
+          Try again
+        </Button>
+      </div>
+    );
   return null;
 }
 
@@ -96,7 +109,7 @@ export function FileHistory({
   /** Show the lines a commit last changed, in the file's code. */
   onCommit?: (sha: string) => void;
 }) {
-  const answer = useMemory(repo, "GET", withPlace(`/memory/file?path=${encodeURIComponent(file)}`, at));
+  const [answer, again] = useMemory(repo, "GET", withPlace(`/memory/file?path=${encodeURIComponent(file)}`, at));
   const [open, setOpen] = useState<MemoryRecord["key"] | null>(null);
   const [all, setAll] = useState(false);
   const [opened, setShown] = useState(() => {
@@ -146,7 +159,7 @@ export function FileHistory({
       </h2>}
       {shown &&
         (!ready ? (
-          <Waiting answer={answer} what="This happens once per project." />
+          <Waiting answer={answer} what="This happens once per project." onAgain={again} />
         ) : (
           <>
             {sessions.length === 0 && commits.length === 0 && (
@@ -186,7 +199,7 @@ function SessionRow({ session, onOpen }: { session: MemorySession; onOpen: () =>
         <span className="hist-title">{session.title || "A session"}</span>
         <span className="hist-meta" title={session.started}>
           {day(session.started)}
-          {elsewhere && ` · in ${elsewhere}`}
+          {elsewhere && <span className="hist-where"> · in {elsewhere}</span>}
         </span>
       </button>
       {expanded && (
@@ -194,7 +207,7 @@ function SessionRow({ session, onOpen }: { session: MemorySession; onOpen: () =>
           {(session.excerpts ?? []).map((e) => (
             <p key={e.turn} className="hist-turn" data-role={e.role}>
               <span className="hist-who">{e.role === "user" ? "You" : session.agent}</span>
-              {e.text}
+              <Quoted text={e.text} />
             </p>
           ))}
           <Button variant="outline" size="sm" onClick={onOpen}>
@@ -210,11 +223,12 @@ function CommitRow({ commit, onLines }: { commit: MemoryCommit; onLines?: () => 
   const [expanded, setExpanded] = useState(false);
   const rewritten = commit.rewritten.length > 0;
   return (
-    <li className="hist-row" data-open={expanded ? "yes" : "no"}>
+    <li className="hist-row" data-open={expanded ? "yes" : "no"} data-rewritten={rewritten || undefined}>
       <button
         type="button"
         className="hist-sum"
         aria-expanded={expanded}
+        title={rewritten ? "Partly rewritten since" : undefined}
         onClick={() => {
           // Opening a commit shows the lines it wrote that are still there.
           if (!expanded) onLines?.();
@@ -226,7 +240,10 @@ function CommitRow({ commit, onLines }: { commit: MemoryCommit; onLines?: () => 
         <span className="hist-title">{commit.subject}</span>
         {rewritten && <span className="hist-flag">partly rewritten since</span>}
         <span className="hist-meta" title={commit.date}>
-          <span className="mono">{commit.sha.slice(0, 7)}</span> · {day(commit.date)}
+          <span className="hist-sha">
+            <span className="mono">{commit.sha.slice(0, 7)}</span> ·{" "}
+          </span>
+          {day(commit.date)}
         </span>
       </button>
       {expanded && (
@@ -264,7 +281,7 @@ function CommitRow({ commit, onLines }: { commit: MemoryCommit; onLines?: () => 
 export function CheckoutSessions({ repo, checkout, files }: { repo: string; checkout: string; files: string[] }) {
   // The Wiki's service knows the worktrees of its own machine only.
   const sameMachine = hostOf(checkout) === hostOf(repo);
-  const answer = useMemory(repo, "POST", sameMachine ? "/memory/checkout" : null, { path: pathOf(checkout), files });
+  const [answer] = useMemory(repo, "POST", sameMachine ? "/memory/checkout" : null, { path: pathOf(checkout), files });
   const [open, setOpen] = useState<string | null>(null);
   if (!answer || answer.status !== "ready" || !answer.known) return null;
   const sessions = answer.sessions ?? [];
@@ -331,10 +348,16 @@ export function RecordDialog({ repo, recordKey, onClose }: { repo: string; recor
         <div className="hist-conv">
           {record?.kind === "session" &&
             record.conversation.map((t, i) => (
-              <p key={i} className="hist-turn" data-role={t.role}>
+              <div key={i} className="hist-turn" data-role={t.role}>
                 <span className="hist-who">{t.role === "user" ? "You" : record.agent}</span>
-                {t.text}
-              </p>
+                {t.role === "user" ? (
+                  <Quoted text={t.text} />
+                ) : (
+                  <div className="note-md">
+                    <Markdown text={t.text} />
+                  </div>
+                )}
+              </div>
             ))}
           {record?.kind === "commit" && (
             <>

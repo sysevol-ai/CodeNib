@@ -289,6 +289,13 @@ function ThreadLink({ project, id }: { project: string; id: string }) {
   );
 }
 
+/** Words quoted from a session, kept as they were written: a quote may end in
+ *  the middle of anything, so only what stands between backticks is drawn as
+ *  the code it is. */
+export function Quoted({ text }: { text: string }) {
+  return <>{text.split(/`([^`\n]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</>;
+}
+
 /** Words as Markdown: read again only when they, or what they are shown with,
  *  change. */
 export const Markdown = memo(function Markdown({
@@ -298,6 +305,7 @@ export const Markdown = memo(function Markdown({
   evidence,
   at = "",
   findFile,
+  whole = false,
 }: {
   text: string;
   /** Open another page of the same Wiki. */
@@ -309,6 +317,9 @@ export const Markdown = memo(function Markdown({
   at?: string;
   /** With this, files the words name look like the links they are. */
   findFile?: FindFile;
+  /** A document of its own: its first heading is its title. Within a page or
+   *  an answer, which has one already, that is a heading like the others. */
+  whole?: boolean;
 }) {
   const place = useContext(TalkPlace);
   // One map for the life of the page shown: a new one would make react-markdown
@@ -317,7 +328,7 @@ export const Markdown = memo(function Markdown({
   const now = useRef({ findFile, onPage, place });
   now.current = { findFile, onPage, place };
   const components: Components = useMemo(() => ({
-    h1: ({ children }) => <h2>{children}</h2>,
+    h1: ({ children }) => (whole ? <h1>{children}</h1> : <h2>{children}</h2>),
     a: ({ href, children }) => {
       const { findFile, onPage, place } = now.current;
       const target = href ?? "";
@@ -435,7 +446,7 @@ export const Markdown = memo(function Markdown({
         <table>{children}</table>
       </div>
     ),
-  }), [repo, evidence, at]);
+  }), [repo, evidence, at, whole]);
   return (
     <ReactMarkdown remarkPlugins={MARKDOWN} components={components}>
       {compactCitations(text)}

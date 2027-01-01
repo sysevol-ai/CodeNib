@@ -19,6 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { FileEditor, type EditorHandle, type LineComment } from "./FileEditor";
 import { FileHistory } from "./History";
 import { IconButton } from "./IconButton";
+import { NotOpened } from "./NotOpened";
 import { WroteMark } from "./WroteMark";
 import { Markdown } from "./markdown";
 import { useAnnotate } from "./WikiView";
@@ -127,6 +128,7 @@ function PictureFile({ repo, file, at }: { repo: string; file: string; at: strin
   const [shown, setShown] = useState<{ url: string; bytes: number } | null>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [error, setError] = useState("");
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!api) return;
     const key = `${repo}\0${at}\0${file}`;
@@ -149,8 +151,8 @@ function PictureFile({ repo, file, at }: { repo: string; file: string; at: strin
     };
     // The file names the picture; the API path only changes with the service.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, file, at, !!api]);
-  if (error) return <p className="file-error">{error}</p>;
+  }, [repo, file, at, !!api, tries]);
+  if (error) return <NotOpened what="This picture" why={error} onAgain={() => setTries((n) => n + 1)} />;
   const kb = shown ? (shown.bytes < 1024 ? `${shown.bytes} B` : `${Math.round(shown.bytes / 1024)} KB`) : "";
   return (
     <figure className="file-picture">
@@ -165,7 +167,7 @@ function PictureFile({ repo, file, at }: { repo: string; file: string; at: strin
           <span className="file-picture-wait" aria-label="Reading the picture" />
         )}
       </div>
-      <figcaption className="file-note-where mono">{size ? `${size.w} × ${size.h} · ${kb}` : kb}</figcaption>
+      <figcaption className="mono">{size ? `${size.w} × ${size.h} · ${kb}` : kb}</figcaption>
     </figure>
   );
 }
@@ -176,6 +178,7 @@ function MarkdownFile({ repo, file, at, checkout }: { repo: string; file: string
   const path = repoPath(d, withPlace(`/files/markdown?path=${encodeURIComponent(file)}`, at));
   const [text, setText] = useState<string | null>(() => cachedDocument(repo, path) ?? null);
   const [error, setError] = useState("");
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!path) return;
     let live = true;
@@ -190,12 +193,12 @@ function MarkdownFile({ repo, file, at, checkout }: { repo: string; file: string
     };
     // Read again when the file or the Wiki's view of the tree changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, file, at, !!path, d?.info?.id]);
-  if (error) return <p className="file-error">{error}</p>;
-  if (text === null) return <p className="file-note-where">Reading {file.split("/").pop()}…</p>;
+  }, [repo, file, at, !!path, d?.info?.id, tries]);
+  if (error) return <NotOpened what="This document" why={error} onAgain={() => setTries((n) => n + 1)} />;
+  if (text === null) return <p className="empty-wait">Reading {file.split("/").pop()}…</p>;
   return (
     <article className="article md-file">
-      <Markdown text={text} repo={repo} at={at} onPage={(page) => go({ kind: "page", repo, page, checkout })} />
+      <Markdown whole text={text} repo={repo} at={at} onPage={(page) => go({ kind: "page", repo, page, checkout })} />
     </article>
   );
 }
@@ -249,7 +252,11 @@ function useText(repo: string, file: string, at: string, want: boolean) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repo, path, tree, working, asked, upTo, status]);
   const saved = useCallback((now: string) => (path && rememberText(repo, path, now), setText(now)), [repo, path]);
-  return { text, part, error, saved, showMore: () => setUpTo((n) => n + 5 * PAGE) };
+  const again = () => {
+    setError("");
+    setAsked((n) => n + 1);
+  };
+  return { text, part, error, again, saved, showMore: () => setUpTo((n) => n + 5 * PAGE) };
 }
 
 /** What the file defines, for the path bar: the class and function the
@@ -467,7 +474,7 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
   const where = placeOf(repo, checkout);
   const [asSource, setAsSource] = useState(() => showsSource(where, file));
   const rendered = markdown && !asSource && line == null;
-  const { text, part, error, saved, showMore } = useText(repo, file, at, !picture);
+  const { text, part, error, again, saved, showMore } = useText(repo, file, at, !picture);
   const disk = text ?? part?.text ?? null;
   const readOnly = shown.disk === null || text === null;
   const editor = useRef<EditorHandle>(null);
@@ -672,7 +679,8 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
           />
         </>
       ) : (
-        <p className="file-wait">{error || ""}</p>
+        // Blank while it is read, which takes a moment: words would flash.
+        error && <NotOpened what="This file" why={error} onAgain={again} />
       )}
     </div>
   );

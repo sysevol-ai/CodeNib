@@ -1,4 +1,4 @@
-import { GripVertical, Maximize2, MessageCircleQuestion, PencilLine, RotateCw, StickyNote, Sparkles, X } from "lucide-react";
+import { ChevronRight, GripVertical, MessageCircleQuestion, MessageSquare, PencilLine, RotateCw, StickyNote, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { hostOf, isAgent, message, type WriterId } from "@/lib/backend";
-import { askAgent, showOnScreen } from "@/lib/agent";
+import { askAgent, showAgent, showOnScreen, talkTo } from "@/lib/agent";
 import { agentProblem } from "@/lib/agentProblem";
 import { useAgentsAt } from "@/lib/machines";
 import { agentName, ago, taskNeed, type Anchor, type Annotation, type Page, type Task } from "@/lib/model";
@@ -22,11 +22,11 @@ import { Markdown, splitBlocks, type MdBlock } from "./markdown";
 import { SourceMark } from "./SourceMark";
 import { useChangedRanges } from "./Checkouts";
 import { DesignPlanCallout, DocHealthCallout, PromoteButton, RelatedDocs } from "./DocsChain";
+import { NotOpened } from "./NotOpened";
 import { StatusMark } from "./StatusMark";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { ModelPick } from "./ModelPick";
 import { AgentPick } from "./WhereBar";
-import { StepList, useTaskEvents } from "./TaskPane";
 
 export type Kind = "ask" | "change" | "note" | "revise";
 
@@ -127,6 +127,7 @@ export function Composer({
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const copy = KIND[kind];
+  const host = hostOf(repo);
   // A menu that just closed may still hold focus for a moment.
   useEffect(() => {
     const timer = window.setTimeout(() => box.current?.focus(), 40);
@@ -158,19 +159,25 @@ export function Composer({
         }}
       />
       <div className="composer-row">
-        <span className="composer-hint">
-          {kind === "note" ? "Saved in the project's .codenib/notes/." : `Runs on ${hostOf(repo) ?? "this Mac"} with`}{" "}
-          {kind !== "note" && <AgentPick repo={repo} agent={agent} onPick={setAgent} />}
-          {kind !== "note" && <ModelPick repo={repo} agent={agent} change={kind !== "revise"} />}
+        {kind === "note" ? (
+          <span className="composer-hint">Saved in the project's .codenib/notes/</span>
+        ) : (
+          <span className="composer-hint composer-by">
+            <AgentPick repo={repo} agent={agent} onPick={setAgent} />
+            <ModelPick repo={repo} agent={agent} change={kind !== "revise"} />
+            {host && <span>on {host}</span>}
+          </span>
+        )}
+        <span className="composer-keys">
           <Kbd>⌘</Kbd>
           <Kbd>Enter</Kbd>
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button size="sm" onClick={() => void send()} disabled={busy || !text.trim()}>
+            {busy ? "Sending…" : copy.send}
+          </Button>
         </span>
-        <Button variant="ghost" size="sm" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button size="sm" onClick={() => void send()} disabled={busy || !text.trim()}>
-          {busy ? "Sending…" : copy.send}
-        </Button>
       </div>
     </div>
   );
@@ -276,11 +283,8 @@ export function threadsOf(roots: Annotation[], annotations: Annotation[], tasks:
 }
 
 function whoLine(a: Annotation): string {
-  const when = ago(a.created);
-  const draft = a.status === "draft" ? " · not sent" : "";
-  if (a.kind === "question" || a.kind === "request") return `${a.reply_to ? "You asked again" : "You asked"} · ${when}${draft}`;
-  if (a.kind === "change") return `You asked for a change · ${when}${draft}`;
-  return `You left a note · ${when}`;
+  if (a.kind === "question" || a.kind === "request") return a.reply_to ? "You asked again" : "You asked";
+  return a.kind === "change" ? "You asked for a change" : "You left a note";
 }
 
 /** An answer in the margin: a long one shows its opening lines until asked,
@@ -302,99 +306,30 @@ function LongAnswer({ text, onOpen }: { text: string; onOpen?: () => void }) {
           }}
         >
           Read the whole answer
+          <ChevronRight />
         </button>
       )}
     </>
   );
 }
 
-/** One thread in a wide panel beside the page: the whole conversation at a
- *  reading size, and, while the agent works, each step it takes. */
-function ThreadPanel({
-  repo,
-  thread,
-  onReview,
-  onClose,
-}: {
-  repo: string;
-  thread: Thread;
-  onReview: (task: string) => void;
-  onClose: () => void;
-}) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  const quote = (thread.root.on.quote ?? "").trim();
-  return (
-    <aside className="thread-panel" aria-label="Thread">
-      <header className="thread-panel-head">
-        <span className="thread-panel-title">{quote ? `“${quote.length > 80 ? quote.slice(0, 80) + "…" : quote}”` : "Thread"}</span>
-        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close the thread">
-          <X />
-        </Button>
-      </header>
-      <div className="thread-panel-body">
-        <NoteThread repo={repo} thread={thread} onReview={onReview} wide />
-      </div>
-    </aside>
-  );
-}
-
-/** What the agent is doing for a thread, step by step. */
-function ThreadSteps({ repo, taskId }: { repo: string; taskId: string }) {
-  const { go } = useStore();
-  const { task, events, missing, running, saying, doing } = useTaskEvents(repo, taskId);
-  const [open, setOpen] = useState(running);
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (running) setOpen(true);
-  }, [running]);
-  useEffect(() => {
-    if (!running) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 30000);
-    return () => window.clearInterval(timer);
-  }, [running]);
-  if (!task) return null;
-  // A model call can hang on the network for many minutes: say how long it
-  // has been quiet rather than look busy.
-  const lastAt = events.length ? Date.parse(events[events.length - 1].at) : Date.parse(task.started || task.created);
-  const quiet = running && Number.isFinite(lastAt) ? Math.floor((now - lastAt) / 60000) : 0;
-  return (
-    <div className="thread-steps">
-      <button type="button" className="thread-steps-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        {running ? <StatusMark status="working" /> : null}
-        <span>{running ? task.progress || "Working" : `${events.length} step${events.length === 1 ? "" : "s"}`}</span>
-        {quiet >= 3 && <span className="thread-steps-quiet">no new step for {quiet} min</span>}
-        <span className="thread-steps-toggle">{open ? "Hide steps" : "Show steps"}</span>
-      </button>
-      {open && <StepList events={events} saying={saying} doing={doing} missing={missing} running={running} onPage={(page) => go({ kind: "page", repo, page })} />}
-    </div>
-  );
-}
-
+/** A note and what came of it, in short. Its thread is read and answered in
+ *  the app's own panel, beside the page, as every thread is. */
 export function NoteThread({
   repo,
   thread,
   onReview,
-  onOpen,
-  wide = false,
 }: {
   repo: string;
   thread: Thread;
   onReview: (task: string) => void;
-  onOpen?: () => void;
-  wide?: boolean;
 }) {
-  const { data, call, go, refreshNotes, taskAgent } = useStore();
+  const { data, call, refreshNotes, taskAgent } = useStore();
   const annotate = useAnnotate(repo);
   const doer = agentName(thread.task?.agent ?? taskAgent);
-  const [replying, setReplying] = useState(false);
   const { root, replies, task } = thread;
   const all = [root, ...replies];
+  const open = task && ((write = false) => (talkTo(repo, task.id), write ? askAgent() : showAgent()));
   const need = task ? taskNeed(task, data[repo]?.notes?.annotations ?? []) : root.status === "answered" ? "needs" : null;
   const base = repoPath(data[repo], "");
 
@@ -458,42 +393,51 @@ export function NoteThread({
           <div key={a.id}>
             <div className="note-who">
               {a === root && need && need !== "done" && <StatusMark status={need} />}
-              {whoLine(a)}
+              <span className="note-said">{whoLine(a)}</span>
+              <span className="note-age">
+                · {ago(a.created)}
+                {a.status === "draft" && " · not sent"}
+              </span>
+              {a === root && open && (
+                <button
+                  type="button"
+                  className="note-open"
+                  aria-label="Open the thread"
+                  title="Open the thread"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    open();
+                  }}
+                >
+                  <MessageSquare />
+                </button>
+              )}
             </div>
             <p className={a.kind === "note" ? "note-text" : "note-ask"}>{a.text}</p>
           </div>
         ) : (
           <div key={a.id}>
             <div className="note-who">{a.kind === "summary" ? `${doer} made the change` : `${doer} answered`}</div>
-            <LongAnswer text={a.text} onOpen={wide ? undefined : onOpen} />
+            <LongAnswer text={a.text} onOpen={open} />
           </div>
         ),
       )}
-      {wide && task && <ThreadSteps repo={repo} taskId={task.id} />}
-      {!wide && task && (task.status === "queued" || task.status === "running") && (
-        <div className="note-who note-working">
-          <StatusMark status="working" />
-          {task.progress || (task.status === "queued" ? `Waiting for ${doer}` : `${doer} is working`)}
-          {task.kind === "change" && (
-            <button
-              type="button"
-              className="link-button note-watch"
-              onClick={(e) => {
-                e.stopPropagation();
-                go({ kind: "task", repo, task: task.id });
-              }}
-            >
-              Watch
-            </button>
-          )}
-        </div>
+      {open && (task.status === "queued" || task.status === "running") && (
+        <button
+          type="button"
+          className="note-more"
+          onClick={(e) => {
+            e.stopPropagation();
+            open();
+          }}
+        >
+          {task.status === "queued" ? `Waiting for ${doer}` : `${doer} is working`}
+          <ChevronRight />
+        </button>
       )}
       {task?.status === "failed" && (
         <div className="note-failed">
-          <div className="note-who">
-            <StatusMark status="failed" />
-            {doer} could not finish
-          </div>
+          <div className="note-who">{doer} could not finish</div>
           {task.error && <p className="note-text">{task.error}</p>}
           <Button variant="outline" size="sm" onClick={() => void resend()}>
             <RotateCw />
@@ -515,39 +459,31 @@ export function NoteThread({
           </Button>
         </div>
       )}
-      {replying ? (
-        <Composer
-          kind="ask"
-          onClose={() => setReplying(false)}
-          onSend={(text, agent) => annotate("ask", text, root.on, all[all.length - 1].id, agent)}
-        />
-      ) : (
-        <div className="note-actions">
-          {settled && page && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={recording}
-              onClick={() => void record()}
-              title={
-                onDoc
-                  ? `${doer} writes what this thread settled into the document, and you review the edit`
-                  : "Adds this answer to the page, under its section"
-              }
-            >
-              {onDoc ? "Write it into the doc" : "Add to the page"}
-            </Button>
-          )}
-          {root.kind !== "note" && (
-            <Button variant="ghost" size="sm" onClick={() => setReplying(true)}>
-              Reply
-            </Button>
-          )}
-          <Button variant="ghost" size="sm" onClick={() => void resolve()}>
-            Resolve
+      <div className="note-actions">
+        {settled && page && (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={recording}
+            onClick={() => void record()}
+            title={
+              onDoc
+                ? `${doer} writes what this thread settled into the document, and you review the edit`
+                : "Adds this answer to the page, under its section"
+            }
+          >
+            {onDoc ? "Write it into the doc" : "Add to the page"}
           </Button>
-        </div>
-      )}
+        )}
+        {open && (
+          <Button variant="ghost" size="sm" onClick={() => open(true)}>
+            Reply
+          </Button>
+        )}
+        <Button variant="ghost" size="sm" onClick={() => void resolve()}>
+          Resolve
+        </Button>
+      </div>
     </>
   );
 }
@@ -598,7 +534,9 @@ function quoteRange(root: HTMLElement, on: Anchor): Range | null {
 }
 
 /** Marks every thread's words in the text with the CSS Highlight API, which
- *  colours ranges without changing the page's DOM (React owns it). */
+ *  colours ranges without changing the page's DOM (React owns it). A range is
+ *  lost with the nodes it was made on, so the marks are set again whenever the
+ *  page's words are drawn. */
 function QuoteHighlights({
   root,
   threads,
@@ -608,10 +546,13 @@ function QuoteHighlights({
   threads: Thread[];
   focus: string | null;
 }) {
-  useLayoutEffect(() => {
+  // Not a layout effect: a child's runs before its parent's element is known,
+  // and a page opened with its notes at hand had none of its words marked.
+  useEffect(() => {
     const registry = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights;
     const HighlightCtor = (window as unknown as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
     if (!registry || !HighlightCtor || !root.current) return;
+    let frame = 0;
     const draw = () => {
       if (!root.current) return;
       const all: Range[] = [];
@@ -625,9 +566,14 @@ function QuoteHighlights({
       registry.set("note-anchor-focus", new HighlightCtor(...focused));
     };
     draw();
-    const timer = window.setTimeout(draw, 400);
+    const drawn = new MutationObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(draw);
+    });
+    drawn.observe(root.current, { childList: true, characterData: true, subtree: true });
     return () => {
-      window.clearTimeout(timer);
+      drawn.disconnect();
+      cancelAnimationFrame(frame);
       registry.delete("note-anchor");
       registry.delete("note-anchor-focus");
     };
@@ -773,10 +719,7 @@ function PageRail({ repo, page, blocks }: { repo: string; page: Page; blocks: Md
           </ul>
         </section>
       )}
-      <p className="notes-empty">
-        Select words on the page to comment on them, ask about them or have them improved; or use the{" "}
-        <GripVertical className="inline-grip" /> handle at a paragraph's left. Notes stay beside the words they are about.
-      </p>
+      <p className="notes-empty">Select words to comment on them, ask about them or have them improved.</p>
     </div>
   );
 }
@@ -971,6 +914,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
   const [slow, setSlow] = useState(false);
   const [pageFor, setPageFor] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [tries, setTries] = useState(0);
   const [composing, setComposing] = useState<{ block: number; kind: Kind; quote?: string } | null>(null);
   const [picked, setPicked] = useState<{ block: number; quote: string; x: number; y: number; bottom: number } | null>(
     null,
@@ -978,7 +922,6 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
   const barRef = useRef<HTMLDivElement>(null);
   const [barAt, setBarAt] = useState<{ left: number; top: number; below: boolean } | null>(null);
   const [focusThread, setFocusThread] = useState<string | null>(null);
-  const [openThread, setOpenThread] = useState<string | null>(null);
   const annotate = useAnnotate(repo);
   const pageRef = useRef<HTMLDivElement>(null);
   const noteRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -1048,7 +991,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     // The repository's id arrives once; refetch on page changes, and once
     // the service is up after opening on the saved copy.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, pageId, d?.info?.id, call, d?.snapshot]);
+  }, [repo, pageId, d?.info?.id, call, d?.snapshot, tries]);
 
   // The background writer finished this page: swap the earlier version out.
   const writtenNow = Boolean(page?.stale && d?.progress?.written.includes(pageId));
@@ -1093,11 +1036,12 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     const all = splitBlocks(markdown).filter((b) => !badges.test(b.text) || b.text.includes("](?img="));
     return all[0]?.heading === 1 ? all.slice(1) : all;
   }, [page]);
+  // The page's own file is named by its tab.
+  const sources = (page?.citations ?? []).filter((c) => c.file !== docFile).slice(0, 24);
   const threads = useMemo(
     () => threadsFor(d?.notes?.annotations ?? [], d?.notes?.tasks ?? [], pageId),
     [d?.notes, pageId],
   );
-  const shownThread = openThread ? threads.find((t) => t.root.id === openThread) : undefined;
 
   const place = useCallback(() => {
     const root = pageRef.current;
@@ -1126,18 +1070,17 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
       const top = Math.max(anchorMid - 10, floor);
       tops[t.root.id] = top - notesTop;
       floor = top + note.offsetHeight + 24;
-      const noteLeft = note.getBoundingClientRect().left - box.left;
-      const x0 = colRight + 14;
-      const xm = colRight + 30;
+      // Beside its words a note needs no line to them. One that had to make
+      // room is led back to them, through the middle of the gap.
       const y1 = top + 10;
+      if (Math.abs(y1 - anchorMid) < 2) continue;
+      const noteLeft = note.getBoundingClientRect().left - box.left;
+      const xm = Math.round((colRight + noteLeft) / 2) + 0.5;
       const bend = Math.min(6, Math.abs(y1 - anchorMid) / 2);
       const dir = y1 >= anchorMid ? 1 : -1;
       paths.push({
         id: t.root.id,
-        d:
-          Math.abs(y1 - anchorMid) < 1
-            ? `M ${x0} ${anchorMid} H ${noteLeft - 8}`
-            : `M ${x0} ${anchorMid} H ${xm - bend} Q ${xm} ${anchorMid} ${xm} ${anchorMid + bend * dir} V ${y1 - bend * dir} Q ${xm} ${y1} ${xm + bend} ${y1} H ${noteLeft - 8}`,
+        d: `M ${colRight + 6} ${anchorMid} H ${xm - bend} Q ${xm} ${anchorMid} ${xm} ${anchorMid + bend * dir} V ${y1 - bend * dir} Q ${xm} ${y1} ${xm + bend} ${y1} H ${noteLeft - 6}`,
       });
     }
     setLayout({ tops, paths });
@@ -1179,10 +1122,14 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
 
   if (error) {
     return (
-      <div className="empty-state">
-        <h2>This page did not open</h2>
-        <p>{error}</p>
-      </div>
+      <NotOpened
+        what="This page"
+        why={error}
+        onAgain={() => {
+          setError("");
+          setTries((n) => n + 1);
+        }}
+      />
     );
   }
   const switching = page !== null && pageFor !== pageId;
@@ -1392,11 +1339,11 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
             </Block>
           );
         })}
-        {(page.citations ?? []).length > 0 && (
+        {sources.length > 0 && (
           <section className="sources" aria-label="Sources">
             <h2>Sources</h2>
             <ul>
-              {(page.citations ?? []).slice(0, 24).map((c, i) => (
+              {sources.map((c, i) => (
                 <li
                   key={`${c.file}:${c.start_line}:${i}`}
                   className={cn(
@@ -1409,7 +1356,8 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
                       : undefined
                   }
                 >
-                  <span className="sources-name">{c.node_name || c.file.split("/").pop()}</span>
+                  {/* A name beside its place; a whole file is its place. */}
+                  {c.node_name && c.node_name !== c.file && <span className="sources-name">{c.node_name}</span>}
                   <SourceMark repo={repo} file={c.file} start={c.start_line} end={c.end_line} label={`${c.file}:${c.start_line}`} />
                 </li>
               ))}
@@ -1444,25 +1392,10 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
             onClick={() => setFocusThread(thread.root.id)}
             style={{ top: layout?.tops[thread.root.id] ?? 0, visibility: layout ? "visible" : "hidden" }}
           >
-            <button
-              type="button"
-              className="note-open"
-              aria-label="Open the thread beside the page"
-              title="Open the thread beside the page"
-              onClick={(e) => {
-                e.stopPropagation();
-                setOpenThread(thread.root.id);
-              }}
-            >
-              <Maximize2 />
-            </button>
-            <NoteThread repo={repo} thread={thread} onReview={onReview} onOpen={() => setOpenThread(thread.root.id)} />
+            <NoteThread repo={repo} thread={thread} onReview={onReview} />
           </aside>
         ))}
       </div>
-      {shownThread && (
-        <ThreadPanel repo={repo} thread={shownThread} onReview={onReview} onClose={() => setOpenThread(null)} />
-      )}
     </div>
   );
 }

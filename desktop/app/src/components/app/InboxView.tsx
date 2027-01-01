@@ -368,7 +368,8 @@ export function InboxView() {
           </div>
         )}
 
-        <TabsContent value="list" className="inbox-list">
+        {/* Its rows take the keyboard: the list as a whole is no stop of its own. */}
+        <TabsContent value="list" className="inbox-list" tabIndex={-1}>
           {threadsWaiting > 0 && (
             <section className="inbox-group" aria-label="GitHub threads">
               <h2 className="inbox-group-head">
@@ -604,7 +605,7 @@ function TaskSteps({ row, onOpen, onPlace }: { row: Row; onOpen: () => void; onP
   return (
     <div className="task-steps">
       <StepList
-        className="inbox-steps"
+        className="ag-steps inbox-steps"
         events={events} saying={saying} doing={doing}
         missing={missing}
         running={running}

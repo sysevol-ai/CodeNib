@@ -121,7 +121,7 @@
   position: relative;
   min-width: 0;
   text-align: center;
-  color: var(--faint);
+  color: var(--muted-ink);
 }
 
 .vs-col + .vs-col {
@@ -513,7 +513,7 @@
 
 .vs-n {
   text-align: right;
-  color: var(--faint);
+  color: var(--muted-ink);
 }
 
 .vs-code {
@@ -755,8 +755,8 @@
 .tp-measure {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 26px;
+  gap: 8px;
+  min-height: 24px;
   max-width: 100%;
   margin: 6px 0;
   color: var(--nib);
@@ -769,6 +769,7 @@
   flex: none;
   width: 14px;
   height: 14px;
+  margin: 0 1px;
 }
 
 .tp-measure > span {

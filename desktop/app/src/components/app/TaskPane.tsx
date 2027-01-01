@@ -527,16 +527,23 @@ function StepLooked({ events }: { events: TaskEvent[] }) {
 
 function StepRow({ e, onPage }: { e: TaskEvent; onPage: (page: string) => void }) {
   const docs = (e.pages ?? []).filter((p) => isDocPage(p.id));
+  // A search comes as a read: "grep needle", or its own words from an agent
+  // that tells a title. What was looked for is said, and not the tool's name.
+  const text = e.kind === "read" ? (e.text ?? "") : "";
+  const sought = /^(?:grep|glob) ([\s\S]+)/.exec(text)?.[1];
+  const verb = sought ? "Searched for" : text === "list" ? "Listed" : text && !e.path ? "" : (VERBS[e.kind] ?? e.kind);
   return (
     <li className="tp-event" data-kind={e.kind}>
       <span className="tp-icon" aria-hidden="true">
         {ICONS[e.kind] ?? <MessageSquare />}
       </span>
       <span className="tp-what">
-        <span className="tp-verb">{VERBS[e.kind] ?? e.kind}</span>{" "}
+        {verb && <span className="tp-verb">{verb} </span>}
+        {sought && <span className="mono">{sought}</span>}
+        {sought && e.path && <span className="tp-verb"> in </span>}
         {e.path && <span className="mono">{e.path}</span>}
         {e.command && <Command text={e.command} />}
-        {e.text && !e.path && !e.command && <span className="tp-text">{e.text}</span>}
+        {e.text && !e.path && !e.command && !sought && <span className="tp-text">{e.text}</span>}
         {docs.length > 0 && (
           <span className="tp-pages">
             {docs.slice(0, 3).map((p) => (
@@ -625,6 +632,36 @@ function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live:
           ) : (
             <ToolOutput output={result?.output ?? ""} />
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A command the person ran from the reply box. It is drawn as the agent's
+ *  own are, with a $ in the margin for who ran it; the last one is open. */
+function OwnRun({ run, last }: { run: Run; last: boolean }) {
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? last;
+  const toggle = () => setChosen(!open);
+  return (
+    <div className="tp-tool tv-run" data-kind="run" data-open={open ? "yes" : "no"}>
+      <div className="tp-tool-head">
+        <span className="tp-icon mono" aria-hidden="true">
+          $
+        </span>
+        <button type="button" className="tp-tool-command" onClick={toggle} aria-expanded={open}>
+          <Command text={run.command} />
+        </button>
+        {run.seconds >= 1 && <span className="tp-tool-took">{secondsSay(Math.round(run.seconds))}</span>}
+        {(run.timed_out || !!run.exit) && <span className="tp-tool-exit">{run.timed_out ? "stopped after 2 min" : `exit ${run.exit}`}</span>}
+        <button type="button" className="tp-tool-more" onClick={toggle} aria-expanded={open} aria-label="What it printed">
+          <ChevronRight className="tp-group-chev" aria-hidden="true" />
+        </button>
+      </div>
+      {open && (
+        <div className="tp-tool-body">
+          <ToolOutput output={(run.truncated ? "…\n" : "") + run.output} />
         </div>
       )}
     </div>
@@ -919,9 +956,9 @@ const StepSay = memo(function StepSay({
         <p className="tp-say-text">{text}</p>
       )}
       {onGoOn && (
-        <button type="button" className="cb-chip tp-go-on" onClick={onGoOn}>
+        <Button size="sm" variant="outline" className="tp-go-on" onClick={onGoOn}>
           Go on from here
-        </button>
+        </Button>
       )}
       {forkAt && (
         <button type="button" className="tp-fork" title="Start a new task from here; this one stays as it is" aria-label="Fork from here" onClick={() => onFork(forkAt)}>
@@ -994,6 +1031,7 @@ export function StepList({
   turns,
   onForkAt,
   tail,
+  acted,
   taskId = "",
   agent,
   onAnswer,
@@ -1032,6 +1070,9 @@ export function StepList({
   onForkAt?: (message: string) => void;
   /** What comes after the last step, such as the line to write on. */
   tail?: React.ReactNode;
+  /** The last that the person did there themselves, such as a command: the
+   *  list goes to its end for it, as for words they send. */
+  acted?: unknown;
   /** The task shown, for a page opened at one of its steps. */
   taskId?: string;
   agent?: string;
@@ -1284,6 +1325,12 @@ export function StepList({
     }
     if (stick.current) toEnd();
   }, [events, toEnd]);
+  useEffect(() => {
+    if (!acted) return;
+    stick.current = true;
+    moved.current = -Infinity;
+    toEnd();
+  }, [acted, toEnd]);
   const follow = useCallback(() => {
     if (stick.current) toEnd();
   }, [toEnd]);
@@ -1759,31 +1806,37 @@ export function Checks({ checks, onAgain, repo }: { checks: NonNullable<Task["ch
     );
   return (
     <div className={cn("tp-checks", ok ? "is-ok" : off ? "is-off" : "is-bad")}>
-      <button type="button" className="tp-checks-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        {ok ? <CircleCheck /> : off ? <CircleDashed /> : <AlertTriangle />}
-        <span>
-          {checks.command ? <span className="mono">{checks.command}</span> : "Tests"}: {checks.summary || checks.status}
-        </span>
-        {checks.output && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
-      </button>
-      {!ok && onAgain && (
-        <button
-          type="button"
-          className="tp-checks-again"
-          onClick={() => {
-            setAgain(true);
-            void onAgain().finally(() => setAgain(false));
-          }}
-        >
-          Run again
+      <div className="tp-checks-line">
+        <button type="button" className="tp-checks-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          {ok ? <CircleCheck /> : off ? <CircleDashed /> : <AlertTriangle />}
+          <span>
+            {checks.command ? <span className="mono">{checks.command}</span> : "Tests"}: {checks.summary || checks.status}
+          </span>
+          {checks.output && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
         </button>
+        {!ok && onAgain && (
+          <button
+            type="button"
+            className="tp-checks-again"
+            onClick={() => {
+              setAgain(true);
+              void onAgain().finally(() => setAgain(false));
+            }}
+          >
+            Run again
+          </button>
+        )}
+        {!ok && repo && wantsPython(checks) && (
+          <button type="button" className="tp-checks-again" onClick={() => choosePython(repo)}>
+            Choose Python
+          </button>
+        )}
+      </div>
+      {open && checks.output && (
+        <div className="tp-tool-body">
+          <ToolOutput output={checks.output} />
+        </div>
       )}
-      {!ok && repo && wantsPython(checks) && (
-        <button type="button" className="tp-checks-again" onClick={() => choosePython(repo)}>
-          Choose Python
-        </button>
-      )}
-      {open && checks.output && <pre className="tp-checks-out">{checks.output}</pre>}
     </div>
   );
 }
@@ -2339,7 +2392,7 @@ export function TaskView({
       const ran = await call<Run>(repo, "POST", `${base}/run`, { command });
       setRuns((was) => [...was.slice(-4), ran]);
       setText("");
-      const tail = ran.output.replace(/\s+$/, "").split("\n").slice(-RUN_QUOTE_LINES).join("\n");
+      const tail = ran.output.replace(/^(?:[ \t]*\n)+|\s+$/g, "").split("\n").slice(-RUN_QUOTE_LINES).join("\n");
       const said = `$ ${ran.command}${tail ? `\n${tail}` : ""}${ran.exit ? `\n(exit ${ran.exit})` : ""}`;
       setQuote((was) => (was ? `${was}\n${said}` : said));
     } catch (e) {
@@ -2768,6 +2821,7 @@ export function TaskView({
           <StepList
             className="tv-events ag-steps"
             taskId={taskId}
+            acted={runs[runs.length - 1]}
             inside={inside}
             onInside={inside === undefined ? undefined : (call) => go({ kind: "task", repo, task: taskId, ...(call ? { inside: call } : {}) })}
             events={shownEvents} saying={saying} doing={doing}
@@ -2841,17 +2895,9 @@ export function TaskView({
                   />
                 )}
                 {runs.length > 0 && (
-                  <div className="tv-runs" aria-label="Commands you ran">
+                  <div className="tp-tools tv-runs" role="group" aria-label="Commands you ran">
                     {runs.map((r, i) => (
-                      <details key={i} className={cn("tv-run", r.exit !== 0 && "is-bad")} open={i === runs.length - 1}>
-                        <summary>
-                          <span className="mono tv-run-cmd">$ {r.command}</span>
-                          <span className="tv-run-meta">
-                            {r.timed_out ? "stopped after 2 min" : r.exit === 0 ? "ok" : `exit ${r.exit}`} · {r.seconds}s
-                          </span>
-                        </summary>
-                        <pre className="tv-run-out">{(r.truncated ? "…\n" : "") + (r.output || "(no output)")}</pre>
-                      </details>
+                      <OwnRun key={i} run={r} last={i === runs.length - 1} />
                     ))}
                   </div>
                 )}
@@ -2871,8 +2917,8 @@ export function TaskView({
                       : planWaits(task)
                         ? "Go ahead, or say what to change in the plan"
                         : canRun
-                          ? "Write here to follow up · @ file, / command, ! shell"
-                          : "Write here to follow up · @ file, / command"
+                          ? "Follow up · @ file, / command, ! shell"
+                          : "Follow up · @ file, / command"
                   }
                   canSend={!busy && !(canRun && text.trim() === "!")}
                   sendLabel={command ? "Run" : "Send"}

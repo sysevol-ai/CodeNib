@@ -143,11 +143,14 @@ FLOORS = [
     ("--gutter-ink", "--code-bg", 3.0),
     ("--hl-text", "--add-bg", 7.0),
     ("--hl-text", "--del-bg", 7.0),
-    # A line that was added or removed is still code to read: each colour of
-    # the syntax holds on its tint too. A comment was at 4.13 on an added line.
+    ("--muted-ink", "--mark-bg", 4.5),
+    ("--ink-2", "--mark-bg", 7.0),
+    # A line that was added or removed, or a word that was found or noted, is
+    # still there to read: each colour of the syntax holds on its tint too. A
+    # comment was at 4.13 on an added line and 3.1 on a word that was found.
     *(
         (f"--hl-{part}", ground, 4.5)
-        for ground in ("--add-bg", "--del-bg")
+        for ground in ("--add-bg", "--del-bg", "--mark-bg")
         for part in (
             "kw",
             "fn",
@@ -170,6 +173,15 @@ CHOSEN = re.compile(
 )
 #: The colours of the hairlines and of the edges of boxes.
 EDGES = "line|line-soft|line-strong|frame-color|box-color|border|input"
+#: The sheets that may say how the keyboard's ring is drawn: the one the whole
+#: window takes it from, and those of the board, which is a page of its own.
+RINGS = {"paper.css", "experiment.css", "megakernel.css", "system.css"}
+STOCK_RING = re.compile(
+    r"(?<![\w-])focus(?:-visible)?:(?:ring|border|outline-(?!none|hidden))"
+)
+#: What a part takes under the pointer: the step that is for it, the plate
+#: where it stands on that step already, or the filled key's own.
+POINTED = {"var(--hover)", "var(--plate)", "var(--primary-hover)"}
 
 
 #: The page, with its bars and panes, is one surface: these name it.
@@ -245,15 +257,9 @@ def wrong_steps() -> list:
     return wrong
 
 
-def lined_plates() -> list:
-    """Each chosen part that is filled with the colour of a hairline.
+def fills():
+    """Each rule that fills a part: its place, its selector and the colour."""
 
-    What is chosen takes ``--plate``. A hairline's colour is set for an edge
-    and moves with the strength of the edges: muted words on a chosen row
-    filled with ``--line`` were at 4.21:1.
-    """
-
-    found = []
     for path in sorted(SRC.glob("themes/*.css")):
         # Comments are blanked, not cut, so that a rule keeps its line.
         text = re.sub(
@@ -263,13 +269,77 @@ def lined_plates() -> list:
             flags=re.S,
         )
         for rule in re.finditer(r"([^{}]+)\{([^{}]*)\}", text):
-            fill = re.search(rf"background(?:-color)?:\s*var\(--(?:{EDGES})\)", rule[2])
-            if not fill or not CHOSEN.search(rule[1]):
+            fill = re.search(r"background(?:-color)?:\s*([^;]+)", rule[2])
+            if not fill:
                 continue
             lead = len(rule[1]) - len(rule[1].lstrip())
             number = text.count("\n", 0, rule.start(1) + lead) + 1
             place = f"{path.relative_to(SRC.parent)}:{number}"
-            found.append(f"{place}: {' '.join(rule[1].split())[:80]}")
+            yield place, " ".join(rule[1].split()), " ".join(fill[1].split())
+
+
+def lined_plates() -> list:
+    """Each chosen part that is filled with the colour of a hairline.
+
+    What is chosen takes ``--plate``. A hairline's colour is set for an edge
+    and moves with the strength of the edges: muted words on a chosen row
+    filled with ``--line`` were at 4.21:1.
+    """
+
+    return [
+        f"{place}: {selector[:80]}"
+        for place, selector, colour in fills()
+        if CHOSEN.search(selector) and re.fullmatch(rf"var\(--(?:{EDGES})\)", colour)
+    ]
+
+
+def pointed_fills() -> list:
+    """Each part that takes a colour of its own under the pointer.
+
+    A key of the sidebar took ``--well``, the sidebar's own colour, and showed
+    nothing under the pointer; the first page's rows, the cross of a tab and a
+    line's number each had another one.
+    """
+
+    return [
+        f"{place}: {selector[:80]}, {colour}"
+        for place, selector, colour in fills()
+        if ":hover" in selector
+        and "::-webkit-scrollbar" not in selector
+        and colour not in POINTED | {"none", "transparent"}
+    ]
+
+
+def own_rings() -> list:
+    """Each part that shows where the keyboard is in a way of its own.
+
+    The ring is one rule of ``paper.css``. The stock parts brought a halo of
+    3px as well: a key had two rings, and the halo stayed on "Cancel" when
+    the pointer had opened the dialog.
+    """
+
+    found = []
+    for path in sorted(SRC.rglob("*.tsx")):
+        for number, line in enumerate(path.read_text("utf-8").split("\n"), 1):
+            if ring := STOCK_RING.search(line):
+                found.append(f"{path.relative_to(SRC.parent)}:{number}: {ring[0]}")
+    for path in sorted(SRC.glob("themes/*.css")):
+        if path.name in RINGS:
+            continue
+        text = re.sub(
+            r"/\*.*?\*/",
+            lambda comment: ("design:" if "design:" in comment[0] else "")
+            + "\n" * comment[0].count("\n"),
+            path.read_text("utf-8"),
+            flags=re.S,
+        )
+        for rule in re.finditer(r"([^{}]+)\{([^{}]*)\}", text):
+            if ":focus" not in rule[1] or "design:" in rule[2]:
+                continue
+            if re.search(r"outline:\s*(?!\s|none|0\b)", rule[2]):
+                number = text.count("\n", 0, rule.end(1)) + 1
+                place = f"{path.relative_to(SRC.parent)}:{number}"
+                found.append(f"{place}: {' '.join(rule[1].split())[:80]}")
     return found
 
 
@@ -357,6 +427,14 @@ def main() -> int:
         failed = True
         print("a chosen part filled with a hairline's colour; it takes --plate")
         print("\n".join(f"  {place}" for place in lined))
+    if pointed := pointed_fills():
+        failed = True
+        print("a colour of its own under the pointer; it takes --hover")
+        print("\n".join(f"  {place}" for place in pointed))
+    if rings := own_rings():
+        failed = True
+        print("a ring of its own; where the keyboard is, paper.css says")
+        print("\n".join(f"  {place}" for place in rings))
     if wrong := wrong_steps():
         failed = True
         print("surfaces: the sidebar a step above the page, code a step below")

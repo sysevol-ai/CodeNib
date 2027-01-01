@@ -14,7 +14,8 @@ const plain = (v: unknown) => v === null || ["string", "number", "boolean"].incl
 const cell = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v));
 
 export function shapeOf(output: string): Shaped {
-  const text = output.replace(/\s+$/, "");
+  // Empty lines at either end say nothing.
+  const text = output.replace(/^(?:[ \t]*\n)+|\s+$/g, "");
   const lines = text ? text.split("\n") : [];
   const first = text.trimStart()[0];
   if (first !== "[" && first !== "{") return { kind: "text", lines };

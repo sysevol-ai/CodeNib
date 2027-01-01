@@ -296,7 +296,7 @@ export function AgentPanel({ repo, wide = false }: {
               : task && planWaits(task)
                 ? "Go ahead, or say what to change in the plan"
                 : task
-                  ? "Write here to follow up"
+                  ? "Follow up"
                   : "Ask, or say what to change"
         }
         running={running}
@@ -416,12 +416,7 @@ export function AgentPanel({ repo, wide = false }: {
                     Line {thread.root.on.start_line}
                   </button>
                 )}
-                <NoteThread
-                  repo={repo}
-                  thread={thread}
-                  onReview={(id) => go({ kind: "review", repo, task: id })}
-                  onOpen={thread.task ? () => talkTo(repo, thread.task!.id) : undefined}
-                />
+                <NoteThread repo={repo} thread={thread} onReview={(id) => go({ kind: "review", repo, task: id })} />
               </section>
             ))}
           <div className="tv-tail">{last}</div>

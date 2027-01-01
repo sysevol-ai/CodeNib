@@ -29,6 +29,7 @@ import { CodeLine } from "./CodeLines";
 import { useDataPaths } from "./FarReads";
 import { useLineNotes } from "./LineNotes";
 import { Markdown } from "./markdown";
+import { NotOpened } from "./NotOpened";
 import { PullRequest } from "./PullRequest";
 import { StatusMark } from "./StatusMark";
 import { Impact } from "./Impact";
@@ -336,10 +337,14 @@ export function ReviewView({
 
   if (error) {
     return (
-      <div className="empty-state">
-        <h2>This change did not open</h2>
-        <p>{error}</p>
-      </div>
+      <NotOpened
+        what="This change"
+        why={error}
+        onAgain={() => {
+          setError("");
+          void load();
+        }}
+      />
     );
   }
 

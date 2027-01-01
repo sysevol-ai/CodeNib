@@ -6,6 +6,7 @@ import { titled, type Asked, type Step } from "@/lib/replay";
 import { useStore } from "@/lib/store";
 import { RecordDialog } from "./History";
 import { IconButton } from "./IconButton";
+import { Quoted } from "./markdown";
 import { Near } from "./Near";
 import { HunkDiff } from "./ReviewView";
 
@@ -88,12 +89,12 @@ function Exchange({ repo, asked, brief }: { repo: string; asked: Asked; brief?: 
       </p>
       {!brief && (
         <p className="rp-said" data-whole={whole || undefined}>
-          {ask.text}
+          <Quoted text={ask.text} />
         </p>
       )}
       {ask.answer && (
         <p className="rp-answer" data-whole={whole || undefined}>
-          {ask.answer}
+          <Quoted text={ask.answer} />
         </p>
       )}
       {long && (
