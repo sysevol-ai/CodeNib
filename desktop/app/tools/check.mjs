@@ -134,6 +134,24 @@ async function audit(page, label) {
           && el.contains(document.elementFromPoint((Math.max(r.left, 8) + Math.min(r.right, 78)) / 2, (Math.max(r.top, 8) + Math.min(r.bottom, 26)) / 2)))
           issues.push(`under the window's buttons: ${el.getAttribute("aria-label") || el.textContent.trim().slice(0, 30) || el.className}`);
       }
+    // What floats over the page keeps clear of the window's edge. The branch
+    // picker lay flush against it: its corner was cut off by the window's own.
+    for (const el of document.querySelectorAll("[data-radix-popper-content-wrapper] > *, .ag-menu, .nav-card, .select-bar, .fe-ask")) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })) continue;
+      const gap = Math.min(r.left, r.top, innerWidth - r.right, innerHeight - r.bottom);
+      if (gap < 7.5) issues.push(`a floating box ${Math.round(gap)}px from the window's edge, not 8: ${el.className.toString().split(" ")[0] || el.dataset.slot}`);
+    }
+    // A chevron points right at what is closed and down into what is open. In an
+    // open group of steps every closed command's pointed down with the group's.
+    for (const key of document.querySelectorAll("[aria-expanded]:not([aria-haspopup])")) {
+      const chevron = key.querySelector(":scope > svg.lucide-chevron-right");
+      if (!chevron?.getClientRects().length) continue;
+      const turn = getComputedStyle(chevron);
+      const down = Math.abs(new DOMMatrix(turn.transform === "none" ? "" : turn.transform).b) > 0.5 || turn.rotate.startsWith("90");
+      if (down !== (key.getAttribute("aria-expanded") === "true"))
+        issues.push(`a chevron that points ${down ? "down at what is closed" : "right at what is open"}: ${(key.getAttribute("aria-label") || key.textContent.trim()).slice(0, 30)}`);
+    }
     // The look's roles hold on whatever a step shows (desktop/DESIGN.md). A
     // dialog, a picker and the editor's find panel were at other sizes for as
     // long as only pages were measured.
@@ -152,9 +170,10 @@ async function audit(page, label) {
     // What was measured and stands by itself is in mono. A number among the
     // words of a sentence stays in the page's type, and the board's two
     // display readouts, of 32px and more, keep the light face they were drawn in.
+    // What a document's author wrote in a table is words, not a reading.
     const reading = /^[−+–-]?\d[\d.,]*\s?(ms|µs|ns|s|min|h|d|%|×|KB|kB|MB|GB|MiB|GiB|MB\/s|GB\/s|TB\/s)$/;
     for (const el of document.querySelectorAll("body *")) {
-      if (el.children.length || !reading.test(el.textContent.trim()) || !shown(el)) continue;
+      if (el.children.length || !reading.test(el.textContent.trim()) || !shown(el) || el.closest(".article")) continue;
       if ([...el.parentElement.childNodes].some((n) => n.nodeType === 3 && /\p{L}/u.test(n.nodeValue))) continue;
       const type = getComputedStyle(el);
       if (parseFloat(type.fontSize) < 32 && !/mono/i.test(type.fontFamily.split(",")[0]))
@@ -194,9 +213,9 @@ async function audit(page, label) {
     // 64 and at 72 for as long as this was measured by hand, a place at a time.
     const column = ".window-main, .agent-panel";
     const elsewhere = [
-      ".toolbar, .file-tabs, .find-bar, .tv-tabs, .web-bar, .ag-head", // a bar: its icon is at 16 and its words after that
-      "pre, table, .cm-editor, .code-rows, .diff, svg", // code after its line numbers, and what is drawn
-      "[role=dialog], [role=menu], [role=listbox], [role=tooltip], .ag-menu, .rp-tip, .fe-ask", // what floats over the page
+      ".toolbar, .file-tabs, .find-bar, .fe-strip, .tv-tabs, .web-bar, .ag-head", // a bar: its icon is at 16 and its words after that
+      "pre, table, .cm-editor, .code-rows, .uses, .diff, svg", // code after its line numbers, and what is drawn
+      "[role=dialog], [role=menu], [role=listbox], [role=tooltip], .ag-menu, .rp-tip, .fe-ask, .select-bar", // what floats over the page
       "[data-slot=button], .seg, .ag-chip", // a key or a chip: its plate stands on the edge, not its words
       ".welcome", // centred: no page has begun
       ".sr-only",
@@ -205,14 +224,17 @@ async function audit(page, label) {
       const from = main.getBoundingClientRect().left;
       const words = [];
       const on = (x) => x > 47 && x < 50;
-      // A box that is drawn on the edge keeps what it holds at an inset of its own.
+      // A box that is drawn on the edge keeps what it holds at an inset of its
+      // own. The icon of a field lies on the field, beside it in the page.
+      const drawn = (at) => {
+        const cs = getComputedStyle(at);
+        const box = (parseFloat(cs.borderLeftWidth) > 0 && cs.borderLeftColor !== "rgba(0, 0, 0, 0)") || cs.backgroundColor !== "rgba(0, 0, 0, 0)";
+        return box && on(at.getBoundingClientRect().left - from);
+      };
       const boxed = (el) => {
-        for (let up = el; up && up !== main; up = up.parentElement) {
-          const cs = getComputedStyle(up);
-          const drawn = (parseFloat(cs.borderLeftWidth) > 0 && cs.borderLeftColor !== "rgba(0, 0, 0, 0)") || cs.backgroundColor !== "rgba(0, 0, 0, 0)";
-          if (drawn && on(up.getBoundingClientRect().left - from)) return true;
-        }
-        return false;
+        for (let up = el; up && up !== main; up = up.parentElement) if (drawn(up)) return true;
+        const field = el.parentElement?.querySelector(":scope > input");
+        return !!field && drawn(field);
       };
       const walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
       while (walk.nextNode()) {
@@ -279,6 +301,80 @@ async function audit(page, label) {
   return report.map((r) => `${label}: ${r}`);
 }
 
+/** Where the keyboard is, a ring says so (desktop/DESIGN.md): every part that
+ *  takes the focus has one, whole, and clear of its words. Only a person who
+ *  goes through a page with Tab sees that a row's ring is cut by what scrolls
+ *  it, so a step with `rings` gives each part of its page the focus in turn. */
+async function rings(page, label) {
+  await page.evaluate(() => {
+    window.__from = document.activeElement;
+    window.__chosen = [...document.querySelectorAll("[role=tab][aria-selected=true]")];
+  });
+  // The ring is for who uses the keys: a key that does nothing, then the focus.
+  await page.keyboard.press("Pause");
+  const report = await page.evaluate(() => {
+    const issues = new Set();
+    const named = (el) => `${el.getAttribute("aria-label") || el.textContent.trim().replace(/\s+/g, " ") || el.className}`.slice(0, 40);
+    // A field shows where it is typed in, and the edge of a pane its own line.
+    const typed = "input, textarea, select, [contenteditable], [role=separator], .sidebar-resizer";
+    // With a dialog open the keys go round in it, not through the page below.
+    const over = [...document.querySelectorAll("[role=dialog]")].at(-1) ?? document;
+    for (const el of over.querySelectorAll("button, a[href], summary, [role=tab], [tabindex]:not([tabindex='-1'])")) {
+      const at = el.getBoundingClientRect();
+      if (el.disabled || el.matches(typed) || !at.width || at.top < 0 || at.bottom > innerHeight || !el.checkVisibility?.({ visibilityProperty: true })) continue;
+      el.focus({ preventScroll: true });
+      if (document.activeElement !== el) continue;
+      const cs = getComputedStyle(el);
+      const [wide, out] = [parseFloat(cs.outlineWidth), parseFloat(cs.outlineOffset)];
+      if (cs.outlineStyle === "none" || !wide) {
+        issues.add(`no ring where the keyboard is: ${named(el)}`);
+        continue;
+      }
+      // Inside its part a ring runs beside the words, not over them.
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      while (out < 0 && walk.nextNode()) {
+        if (!walk.currentNode.data.trim() || !walk.currentNode.parentElement.checkVisibility?.()) continue;
+        range.selectNodeContents(walk.currentNode);
+        for (const r of range.getClientRects())
+          if (r.width > 1 && r.right > at.left && r.left < at.right && (r.left - at.left < 1.5 - out || (at.right - r.right < 1.5 - out && at.right - r.right > -0.5))) issues.add(`a ring over its words: ${named(el)}`);
+      }
+      // What scrolls or cuts what it holds cuts the ring as well. A part placed
+      // by itself is cut only by what holds its place, and above that.
+      const grow = wide + out;
+      let free = /absolute|fixed/.test(cs.position);
+      for (let up = el.parentElement; up && up !== document.documentElement; up = up.parentElement) {
+        const ps = getComputedStyle(up);
+        if (free && ps.position === "static" && ps.transform === "none") continue;
+        const r = up.getBoundingClientRect();
+        const box = { left: r.left + up.clientLeft, top: r.top + up.clientTop, right: r.left + up.clientLeft + up.clientWidth, bottom: r.top + up.clientTop + up.clientHeight };
+        const cut = [];
+        // Scrolled half out of sight, it is not cut by its place.
+        if (ps.overflowX !== "visible" && at.left >= box.left - 0.5 && at.right <= box.right + 0.5) {
+          if (at.left - grow < box.left - 0.5) cut.push("left");
+          if (at.right + grow > box.right + 0.5) cut.push("right");
+        }
+        if (ps.overflowY !== "visible" && at.top >= box.top - 0.5 && at.bottom <= box.bottom + 0.5) {
+          if (at.top - grow < box.top - 0.5 && !up.scrollTop) cut.push("top");
+          if (at.bottom + grow > box.bottom + 0.5 && up.scrollTop + up.clientHeight >= up.scrollHeight - 1) cut.push("bottom");
+        }
+        if (cut.length) issues.add(`a ring cut at its ${cut.join(" and ")} by ${(up.getAttribute("class") || up.tagName).split(" ")[0]}: ${named(el)}`);
+        free = ps.position === "absolute";
+        if (ps.position === "fixed") break;
+      }
+    }
+    return [...issues];
+  });
+  // The focus alone chooses a tab. Those chosen before are chosen again, once
+  // the page has taken in the last one.
+  await page.evaluate(() => {
+    for (const tab of window.__chosen) tab.focus({ preventScroll: true });
+    window.__from?.focus?.({ preventScroll: true });
+    if (window.__from === document.body) document.activeElement?.blur?.();
+  });
+  return report.map((r) => `${label}: ${r}`);
+}
+
 const problems = [];
 for (const name of engines) {
   const engine = { chromium, webkit }[name];
@@ -301,6 +397,16 @@ for (const name of engines) {
     for (const step of steps || []) {
       const label = `${name} ${scheme} ${step.name}`;
       if (step.local) await page.evaluate((v) => localStorage.setItem("codenib.last-view", JSON.stringify(v)), step.local);
+      // beside: whether the agent's panel stands open beside the page. Left out,
+      // it is as the step before left it.
+      if (step.beside !== undefined) await page.evaluate((v) => localStorage.setItem("codenib.agent-open", JSON.stringify(v)), step.beside);
+      // answers: what a page is told in the service's place (bridge-mock.js). A
+      // page seen before is drawn from its copy, so the copies go as well.
+      if (step.answers)
+        await page.evaluate((v) => {
+          Object.keys(localStorage).filter((k) => k.startsWith("codenib.page")).forEach((k) => localStorage.removeItem(k));
+          localStorage.setItem("codenib.mock-answers", JSON.stringify(v));
+        }, step.answers);
       if (step.reload) await page.reload();
       if (step.hover) await page.locator(step.hover).first().hover();
       if (step.click) await page.locator(step.click).first().click();
@@ -373,6 +479,7 @@ for (const name of engines) {
       if (step.allowErrors) errors.length = 0;
       problems.push(...(await audit(page, label)));
       await page.screenshot({ path: `${out}/${name}-${scheme}-${step.name}.png` });
+      if (step.rings) problems.push(...(await rings(page, label)));
     }
     problems.push(...errors.map((e) => `${name} ${scheme}: page error ${e}`));
     await context.close();

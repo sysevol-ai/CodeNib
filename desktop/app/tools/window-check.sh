@@ -1928,6 +1928,15 @@ REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"id\"
 (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS_FILE="$WORK/steps.json" \
   node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT") || exit 1 # Bash 3.2 goes on past a failed ( )
 
+# The parts that no step above leads to, in a window of its own and then in a
+# small one: a page with its notes, a comment on a line, a file's past, a thread
+# with everything one can hold, and what opens over the page.
+for size in 1320x860 1000x650; do
+  python3 "$HERE/window-parts.py" "$REPO" "${size%x*}" > "$WORK/parts.json"
+  (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" VIEWPORT="$size" STEPS_FILE="$WORK/parts.json" \
+    node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT") || exit 1
+done
+
 # The kernel, in a window of its own and then in a small one: which memory its
 # lines go to, at the end of the conversation and beside the change.
 python3 - "$NORM" "$WORK" <<'PY'

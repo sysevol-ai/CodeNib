@@ -28,8 +28,10 @@ max-complexity = 12
 # The deterministic SVG renderer contains literal XML attribute quoting and
 # intentionally long markup lines; these two Bugbear style checks do not map
 # cleanly to generated XML templates. The site's figure and replay renderers
-# write HTML/SVG attributes the same way.
+# write HTML/SVG attributes the same way. window-parts.py is a table of the
+# window check's steps: an expectation in JavaScript is one line of it.
 per-file-ignores =
+    desktop/app/tools/window-parts.py:B950
     codenib/wiki/media_generation.py:B907,B950
     scripts/blog_figure_theme.py:B907
     test/test_blog_figure_theme.py:B907
