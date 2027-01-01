@@ -51,27 +51,64 @@ if (board && matchMedia("(min-width: 861px)").matches) {
     style.textContent =
       ".dp > .ade { left: 0; }" +
       ".ade-overview { overscroll-behavior: contain; }" +
-      "html:not(.is-using) .ade-overview { overflow-y: hidden; }";
+      "html:not(.is-using) .ade-overview { overflow-y: hidden; }" +
+      ".site-told { position: fixed; left: 50%; bottom: 24px; z-index: 50; max-width: 420px; margin: 0; padding: 10px 14px; border: 1px solid rgba(232, 234, 237, 0.16); border-radius: 8px; background: #1a1d20; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); color: #e8eaed; font-size: 14px; line-height: 1.5; opacity: 0; transform: translate(-50%, 6px); transition: opacity 0.18s, transform 0.18s; pointer-events: none; }" +
+      ".site-told.is-on { opacity: 1; transform: translate(-50%, 0); }";
     doc.head.append(style);
-    const use = () => doc.documentElement.classList.add("is-using");
+    const using = (on) => {
+      doc.documentElement.classList.toggle("is-using", on);
+      board.classList.toggle("is-using", on);
+    };
+    const use = () => using(true);
+    const done = () => using(false);
+    // Whether a scroller under the pointer can still move the wheel's way.
+    const room = (el, dy) => {
+      for (; el && el !== doc.documentElement; el = el.parentElement) {
+        const y = doc.defaultView.getComputedStyle(el).overflowY;
+        if (!/auto|scroll/.test(y) || el.scrollHeight <= el.clientHeight + 1) continue;
+        // A few pixels short of an end counts as the end: Safari can stop there.
+        if (dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 8 : el.scrollTop > 8) return true;
+      }
+      return false;
+    };
     // Not every browser hands the wheel from a frame to the page, so the
-    // board passes it on itself until it is in use.
+    // board passes it on itself: until it is in use, and once it is, past
+    // either end of what it can scroll.
     doc.addEventListener(
       "wheel",
       (e) => {
-        if (doc.documentElement.classList.contains("is-using") || e.ctrlKey) return;
+        if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+        if (doc.documentElement.classList.contains("is-using") && room(e.target, e.deltaY)) return;
         e.preventDefault();
         const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
-        scrollBy({ left: e.deltaX * unit, top: e.deltaY * unit, behavior: "instant" });
+        scrollBy({ top: e.deltaY * unit, behavior: "instant" });
       },
       { passive: false },
     );
     doc.addEventListener("pointerdown", use);
     doc.addEventListener("focusin", use);
-    doc.addEventListener("keydown", use);
-    const done = () => doc.documentElement.classList.remove("is-using");
-    frame.addEventListener("mouseleave", () => doc.hasFocus() || done());
+    doc.addEventListener("keydown", (e) => (e.key === "Escape" ? done() : use()));
+    // Leaving the board, or a click on the page, gives the wheel back.
+    frame.addEventListener("mouseleave", done);
     addEventListener("pointerdown", done);
+    // In the app a draft goes to the agent as its next brief. Here nobody
+    // answers, so the board says so where it was asked.
+    const told = doc.createElement("p");
+    told.className = "site-told";
+    told.setAttribute("role", "status");
+    doc.body.append(told);
+    let fade = 0;
+    Object.defineProperty(frame.contentWindow, "__draft", {
+      configurable: true,
+      get: () => told.dataset.draft || "",
+      set: (t) => {
+        told.dataset.draft = t;
+        told.textContent = "In the app, this goes to Claude Code or Codex as its next brief. This page replays recorded runs, so nobody answers here.";
+        told.classList.add("is-on");
+        clearTimeout(fade);
+        fade = setTimeout(() => told.classList.remove("is-on"), 5000);
+      },
+    });
     frame.removeAttribute("tabindex");
     board.classList.add("is-live");
   };
@@ -85,6 +122,10 @@ if (board && matchMedia("(min-width: 861px)").matches) {
     { rootMargin: "800px 0px" },
   );
   near.observe(board);
+} else if (board) {
+  // On a narrow screen the board is a picture, and its page is too wide to
+  // use there: the picture links nowhere, as its caption says.
+  board.querySelector(".sysade-still")?.removeAttribute("href");
 }
 const why = document.querySelector(".why");
 if (why) mountWhy(why);
@@ -118,9 +159,14 @@ if (map) {
     });
   };
   const repos = () => [...map.querySelectorAll(".nf-tab[role=tab]")];
+  // The map's area labels sit first in the page's order but are drawn below
+  // the tabs, so Tab jumped down into the map and back up: they stay links
+  // for the pointer and a screen reader, off the Tab order, which reaches the
+  // same pages through the tabs and All Wikis.
   const tidy = () => {
     const r = repos();
     if (r.length) rove(r, r.find((el) => el.getAttribute("aria-selected") === "true") ?? r[0]);
+    for (const a of map.querySelectorAll("a.nf-area:not([tabindex])")) a.setAttribute("tabindex", "-1");
   };
   new MutationObserver(tidy).observe(map, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
   map.addEventListener("keydown", (e) => {

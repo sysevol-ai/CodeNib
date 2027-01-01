@@ -179,6 +179,23 @@ export const Code = memo(function Code({
             ask(-1);
             write("");
           };
+          // Either number opens the note on this row; only one of them is a
+          // stop for the keyboard and a screen reader, named for the line.
+          const asks = "Ask the agent about line " + line + " of " + file;
+          const number = (n: number | undefined, named: boolean) =>
+            n == null || !onDraft ? (
+              <span role="cell">{n ?? ""}</span>
+            ) : (
+              <button
+                role="cell"
+                className="ade-code-no"
+                {...(named ? { "aria-label": asks } : { tabIndex: -1, "aria-hidden": true })}
+                title={asks}
+                onClick={() => ask(asking === k ? -1 : k)}
+              >
+                {n}
+              </button>
+            );
           const keys = (ev: KeyboardEvent) => {
             if (ev.key === "Escape") ask(-1);
             if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) {
@@ -195,20 +212,8 @@ export const Code = memo(function Code({
               data-lit={r.kind === "add" && !!lit && tag(r.text).some((name) => LEVEL[name] === lit)}
               role="row"
             >
-              {onDraft ? (
-                <button role="cell" className="ade-code-no" title={"Ask the agent about line " + line} onClick={() => ask(asking === k ? -1 : k)}>
-                  {r.a ?? ""}
-                </button>
-              ) : (
-                <span role="cell">{r.a ?? ""}</span>
-              )}
-              {onDraft ? (
-                <button role="cell" className="ade-code-no" title={"Ask the agent about line " + line} onClick={() => ask(asking === k ? -1 : k)}>
-                  {r.b ?? ""}
-                </button>
-              ) : (
-                <span role="cell">{r.b ?? ""}</span>
-              )}
+              {number(r.a, r.b == null)}
+              {number(r.b, r.b != null)}
               <span role="cell">{r.kind === "add" ? "+" : r.kind === "del" ? "−" : ""}</span>
               <Coloured as="code" className="hljs" html={(r.b ? coloured[1][r.b - 1] : coloured[0][r.a! - 1]) || " "} />
               <span role="cell" className="ade-code-tags" data-ref={e.source + " · matched by name: __shared__ arrays and pointer parameters"}>

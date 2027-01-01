@@ -30,7 +30,7 @@ const SCENES = {
   },
   review: {
     title: "Read each change before you keep it.",
-    text: "Read the change file by file, apply one part and discard another, then merge it or open a pull request. The agent made it in a git worktree of its own, starting from your uncommitted edits, so nothing reaches your branch until you merge.",
+    text: "Read it file by file: apply one part, discard another, then merge or open a pull request. The agent worked in its own git worktree, from your uncommitted edits, so nothing reaches your branch until you merge.",
     try: '<b>Try it:</b> <span class="if-keys">press <kbd>a</kbd> to apply, <kbd>x</kbd> to discard, <kbd>v</kbd> to fold the next file as seen.</span><span class="if-touch">apply or discard a part, or tick Seen.</span>',
     hint: "Try it: press a, x or v in the window",
     task: "talk",
@@ -75,12 +75,22 @@ export function mountTour(tour) {
   let rush = 0; // the run that is to finish at once
   let doneAt = null; // scene time when this scene's replay ended
   let advanced = 0; // the run whose next scene is already on its way
+  // While a mouse rests on the window, a scene that has finished waits: the
+  // hold before the next scene does not count, and its line does not grow.
+  let resting = false;
+  let restMs = 0;
   const waiters = [];
   const moving = () => !frozen && !away;
   const tick = (t) => {
     const dt = last ? Math.min(100, t - last) : 0;
     last = t;
-    if (moving()) now += dt;
+    if (moving()) {
+      now += dt;
+      if (resting && doneAt !== null) {
+        restMs += dt;
+        for (const w of waiters) if (w.real === "hold") w.at += dt;
+      }
+    }
     let woke = 0;
     for (let i = waiters.length - 1; i >= 0; i--) {
       const w = waiters[i];
@@ -132,7 +142,7 @@ export function mountTour(tour) {
         const from = Math.min(0.94, doneAt / (s.play + s.hold));
         // A still scene waits for its whole play and hold before it moves on.
         const tail = still.matches ? s.play + s.hold : s.hold;
-        f = from + (1 - from) * Math.min(1, (now - doneAt) / tail);
+        f = from + (1 - from) * Math.min(1, (now - doneAt - restMs) / tail);
       }
     }
     const tab = tabs.find((t) => t.dataset.scene === scene);
@@ -142,7 +152,7 @@ export function mountTour(tour) {
   const advance = async (id) => {
     if (advanced === id) return;
     advanced = id;
-    await sleep(id, still.matches ? SCENES[scene].play + SCENES[scene].hold : SCENES[scene].hold, true);
+    await sleep(id, still.matches ? SCENES[scene].play + SCENES[scene].hold : SCENES[scene].hold, "hold");
     if (!live(id)) return;
     if (playing) show(ORDER[(ORDER.indexOf(scene) + 1) % ORDER.length], true);
     else advanced = 0;
@@ -188,6 +198,36 @@ export function mountTour(tour) {
     finish();
   });
   win.addEventListener("focusin", takeOver);
+  win.addEventListener("pointerenter", (e) => (resting = e.pointerType === "mouse"));
+  win.addEventListener("pointerleave", () => (resting = false));
+
+  // The page owns the wheel over the window until the visitor uses it, as
+  // over the System ADE: then a scroller in the window takes it, and past
+  // its end the page goes on. Leaving the window, or Esc, gives it back.
+  let using = false;
+  const room = (el, dy) => {
+    for (; el && el !== win.parentElement; el = el.parentElement) {
+      const y = getComputedStyle(el).overflowY;
+      if (!/auto|scroll/.test(y) || el.scrollHeight <= el.clientHeight + 1) continue;
+      if (dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 8 : el.scrollTop > 8) return true;
+    }
+    return false;
+  };
+  win.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (using && room(e.target, e.deltaY)) return;
+      e.preventDefault();
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+      scrollBy({ top: e.deltaY * unit, behavior: "instant" });
+    },
+    { passive: false },
+  );
+  win.addEventListener("pointerdown", () => (using = true));
+  win.addEventListener("focusin", () => (using = true));
+  win.addEventListener("pointerleave", () => (using = false));
+  win.addEventListener("keydown", (e) => e.key === "Escape" && (using = false));
   win.addEventListener("keydown", (e) => {
     if (["Tab", "Shift", "Meta", "Control", "Alt"].includes(e.key)) return;
     takeOver();
@@ -488,16 +528,23 @@ export function mountTour(tour) {
   // The caption keeps one height through the scenes, its longest, so the page
   // below it does not move as they change.
   const sayBox = tour.querySelector(".tour-say");
-  const LONGEST = [
-    'Allowed: the edit is in the conversation, and Claude Code goes on. <button class="next" type="button">Next: review a change</button>',
-    'This is where Claude Code wrote tests/test_cart.py. <button class="next" type="button">Back to the review</button>',
-  ];
+  // Each scene with every line its caption can end on, and no other's.
+  const back_ = (s) => `${FROM_BELOW[s]} <button class="next" type="button">Back to the line</button>`;
+  const LONGEST = {
+    talk: ['This is where Claude Code wrote tests/test_cart.py. <button class="next" type="button">Back to the review</button>', back_("talk")],
+    allow: [
+      'Allowed: Claude Code keeps the edit and goes on. <button class="next" type="button">Next: review a change</button>',
+      'Claude Code is told no and goes on without that edit. <button class="next" type="button">Next: review a change</button>',
+      back_("allow"),
+    ],
+    review: [back_("review")],
+  };
   const fitSay = () => {
     const keep = [say.title.textContent, say.text.textContent, say.try.innerHTML];
     sayBox.style.minHeight = "";
     let most = 0;
-    for (const s of Object.values(SCENES)) {
-      for (const line of [s.try, ...LONGEST]) {
+    for (const [k, s] of Object.entries(SCENES)) {
+      for (const line of [s.try, ...(LONGEST[k] || [])]) {
         say.title.textContent = s.title;
         say.text.textContent = s.text;
         say.try.innerHTML = line;
@@ -513,8 +560,12 @@ export function mountTour(tour) {
     fitTimer = setTimeout(fitSay, 120);
   });
   document.fonts?.ready.then(fitSay);
-  // A strip scrolled past its start fades on that side too.
+  // A strip scrolled past its start fades on that side too; one that fits
+  // does not fade at all.
   strip.addEventListener("scroll", () => strip.classList.toggle("is-scrolled", strip.scrollLeft > 2), { passive: true });
+  const over = () => strip.classList.toggle("is-over", strip.scrollWidth > strip.clientWidth + 1);
+  new ResizeObserver(over).observe(strip);
+  document.fonts?.ready.then(over);
   // Start over replays the scene for the visitor, paused or not.
   tour.querySelector("[data-again]").addEventListener("click", () => {
     unfold();
@@ -528,6 +579,11 @@ export function mountTour(tour) {
   });
 
   let toastTimer = 0;
+  // What the visitor last pressed, so a toast can stand near it.
+  let pressed = [null, 0];
+  const press = (e) => (pressed = [e.target, performance.now()]);
+  win.addEventListener("pointerdown", press, true);
+  win.addEventListener("keydown", press, true);
   // quiet: heard by a screen reader, while the scene shows the words itself.
   const tell = (title, detail = "", path = false, quiet = false) => {
     toast.innerHTML = "";
@@ -540,19 +596,22 @@ export function mountTour(tour) {
     }
     // Low on the left, unless that covers what the visitor reads or uses: then
     // high or low on the right, whichever covers least. A control covered
-    // counts far more than a line of text.
+    // counts far more than a line of text or code. A press in the title bar
+    // is answered under the key that raised it, high on the right.
     const keep = (sel, weight) =>
       [...win.querySelectorAll(sel)].map((el) => [el.getBoundingClientRect(), weight]).filter(([r]) => r.height);
     const clear = [
-      ...keep(".aw-stage .rv-head, .aw-stage .aw-box, .aw-stage .tv-you", 1),
+      ...keep(".aw-stage .rv-head, .aw-stage .aw-box, .aw-stage .tv-you, .aw-stage .diff, .aw-stage .sh-cmd", 1),
       ...keep(".aw-stage .rv-seen, .aw-stage button, .aw-stage input", 50),
     ];
+    const [by, at] = pressed;
+    const high = by && performance.now() - at < 1500 && by.closest?.(".aw-bar");
     const covered = () => {
       const t = toast.getBoundingClientRect();
       return clear.reduce((sum, [r, w]) => sum + w * Math.max(0, Math.min(t.right, r.right) - Math.max(t.left, r.left)) * Math.max(0, Math.min(t.bottom, r.bottom) - Math.max(t.top, r.top)), 0);
     };
     let best = ["", Infinity];
-    for (const spot of ["", "is-top", "is-right"]) {
+    for (const spot of high ? ["is-top"] : ["", "is-top", "is-right"]) {
       toast.classList.remove("is-top", "is-right");
       if (spot) toast.classList.add(spot);
       const cost = covered();
@@ -615,6 +674,7 @@ export function mountTour(tour) {
     keys = back.keys;
     now = 0;
     doneAt = 0;
+    restMs = 0;
     rush = id;
     win.querySelector(".aw-stage").replaceWith(back.stage);
     if (focus) back.where.focus({ preventScroll: true });
@@ -633,6 +693,7 @@ export function mountTour(tour) {
     const stage = name === "talk" ? talk.cloneNode(true) : tour.querySelector(`#stage-${name}`).content.firstElementChild.cloneNode(true);
     win.querySelector(".aw-stage").replaceWith(stage);
     fitBoxes(stage);
+    roving(win);
     stage.querySelectorAll("button.tv-file").forEach((b) =>
       b.addEventListener("click", () => b.setAttribute("aria-expanded", String(b.getAttribute("aria-expanded") === "false"))),
     );
@@ -643,11 +704,63 @@ export function mountTour(tour) {
     Promise.resolve(done).then(() => {
       if (!live(id)) return;
       doneAt = now;
+      restMs = 0;
       if (then) then(stage);
       if (playing) advance(id);
       paint();
     });
   }
+
+  // Each group of buttons in the window is one stop for Tab, as a toolbar is
+  // in the app: the arrow keys, Home and End move within it. The
+  // conversation and the reply box keep their own stops.
+  const GROUPS = ".aw-side, .aw-bar, .aw-ctx, .aw-status";
+  const members = (g) =>
+    [...g.querySelectorAll("a[href], button, [tabindex]")].filter(
+      (e) => !e.disabled && e.closest(GROUPS) === g && !e.closest("[inert], [hidden]") && e.getClientRects().length,
+    );
+  const rove = (g, to) => members(g).forEach((e) => (e.tabIndex = e === to ? 0 : -1));
+  const roving = (root) => {
+    for (const g of root.querySelectorAll(GROUPS)) {
+      if (g.matches(".aw-bar, .aw-status")) {
+        g.setAttribute("role", "toolbar");
+        if (!g.hasAttribute("aria-label")) g.setAttribute("aria-label", "Task");
+      }
+      const all = members(g);
+      rove(g, all.find((e) => e.tabIndex === 0 && e.matches(":focus")) || all[0]);
+    }
+  };
+  win.addEventListener("focusin", (e) => {
+    const g = e.target.closest(GROUPS);
+    if (g && members(g).includes(e.target)) rove(g, e.target);
+  });
+  win.addEventListener("keydown", (e) => {
+    const g = e.target.closest(GROUPS);
+    if (!g || e.altKey || e.metaKey || e.ctrlKey || e.target.matches("input, textarea")) return;
+    const all = members(g),
+      at = all.indexOf(e.target);
+    if (at < 0) return;
+    const across = g.matches(".aw-bar, .aw-status");
+    const to = { [across ? "ArrowRight" : "ArrowDown"]: at + 1, [across ? "ArrowLeft" : "ArrowUp"]: at - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = all[(to + all.length) % all.length];
+    rove(g, next);
+    next.focus();
+  });
+  roving(win);
+  // A group's one stop must be one that shows: the sidebar and panes come
+  // and go with the width.
+  let roveTimer = 0;
+  addEventListener("resize", () => {
+    clearTimeout(roveTimer);
+    roveTimer = setTimeout(() => {
+      for (const g of win.querySelectorAll(GROUPS)) {
+        const all = members(g);
+        if (!all.some((e) => e.tabIndex === 0)) rove(g, all[0]);
+      }
+    }, 150);
+  });
 
   // Reveal [data-at] steps in order; rows of a diff one after another.
   // On a phone the reply box says the first part of what the app says.
@@ -780,8 +893,12 @@ export function mountTour(tour) {
     // What the change adds up to shows once its edits have.
     stage.classList.add("is-replaying");
     status(stage, "Claude Code is working", true);
+    // On a phone the window is mostly conversation: its first reply is
+    // already there when the replay starts, not seconds of an empty window.
+    const ready = narrow.matches ? 2 : 0;
+    list.slice(0, ready).forEach(reveal);
     await sleep(id, 420);
-    if (!(await stream(stage, id, list, 260))) return;
+    if (!(await stream(stage, id, list.slice(ready), 260))) return;
     stage.classList.remove("is-replaying");
     status(stage, "Waiting for your review", false);
   }
@@ -801,7 +918,7 @@ export function mountTour(tour) {
       follow(stage, shown);
       say.try.innerHTML = kind === "deny"
         ? 'Claude Code is told no and goes on without that edit. <button class="next" type="button" data-go="review">Next: review a change</button>'
-        : 'Allowed: the edit is in the conversation, and Claude Code goes on. <button class="next" type="button" data-go="review">Next: review a change</button>';
+        : 'Allowed: Claude Code keeps the edit and goes on. <button class="next" type="button" data-go="review">Next: review a change</button>';
       say.hint.textContent = kind === "deny" ? "Told no. Next: review a change" : "Allowed. Next: review a change";
       // The recording ends as the agent goes on: the spinner stops soon after.
       sleep(id, 2000, true).then(() => live(id) && stage.querySelector("[data-status] .spin")?.classList.remove("is-turning"));
@@ -1010,7 +1127,7 @@ export function mountWhy(root) {
     line.setAttribute("aria-expanded", String(on));
     if (hint.keys)
       hint.keys.innerHTML = on
-        ? "<kbd>Esc</kbd> or a click on line 5 closes the card, and <kbd>⌘Y</kbd> brings it back."
+        ? "<kbd>Esc</kbd> or a click on line 5 closes the card; <kbd>⌘Y</kbd> in the editor brings it back."
         : "click line 5, or press <kbd>⌘Y</kbd> in the editor, to open the card.";
     if (hint.touch) hint.touch.textContent = on ? "tap line 5 to close the card, and again to bring it back." : "tap line 5 to open the card, and again to close it.";
   };
@@ -1035,9 +1152,13 @@ export function mountWhy(root) {
       b.parentElement.classList.remove("is-asked");
     });
   };
-  const ask = (b) => {
+  // The line last asked about by a click: Safari does not focus a clicked
+  // button, so ⌘Y after a click on a line still knows which line it was.
+  let asked = null;
+  const ask = (b, toggle = true) => {
     const n = b.dataset.lineN;
-    if (!note.hidden && b.getAttribute("aria-expanded") === "true") return shut();
+    asked = b;
+    if (!note.hidden && b.getAttribute("aria-expanded") === "true") return void (toggle && shut());
     open(false);
     shut();
     note.setAttribute("aria-label", `Why line ${n} is there`);
@@ -1055,6 +1176,7 @@ export function mountWhy(root) {
   others.forEach((b) => b.addEventListener("click", () => ask(b)));
   // A click anywhere else puts the card for another line away.
   document.addEventListener("click", (e) => {
+    if (!e.target.closest("[data-line-n]")) asked = null;
     if (!note.hidden && !note.contains(e.target) && !e.target.closest("[data-line-n]")) shut();
   });
   note.addEventListener("click", (e) => {
@@ -1068,6 +1190,7 @@ export function mountWhy(root) {
     open(card.hidden);
   });
   line.addEventListener("click", () => {
+    asked = null;
     shut();
     open(card.hidden);
   });
@@ -1097,23 +1220,28 @@ export function mountWhy(root) {
   });
   document.addEventListener("keydown", (e) => {
     const here = ed.contains(document.activeElement) || ed.matches(":hover");
-    if (!here) return;
+    // Esc puts a card away from anywhere on the page while the editor is on
+    // screen; ⌘Y needs the reader at the editor.
+    const box = ed.getBoundingClientRect();
+    const onScreen = box.bottom > 0 && box.top < innerHeight;
+    if (!here && !(e.key === "Escape" && onScreen)) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
       e.preventDefault();
-      // ⌘Y asks about the line that has focus; with none, about line 5.
-      const at = document.activeElement?.closest?.("[data-line-n]");
-      if (at) ask(at);
+      // ⌘Y asks about the line that has focus, or was last clicked; with
+      // none, about line 5. It opens; it does not close.
+      const at = document.activeElement?.closest?.("[data-line-n]") || asked;
+      if (at) ask(at, false);
       else {
         shut();
-        open(card.hidden);
+        open(true);
       }
     } else if (e.key === "Escape" && !note.hidden) {
       const from = others.find((b) => b.getAttribute("aria-expanded") === "true");
       shut();
-      from?.focus();
+      if (here) from?.focus({ preventScroll: true });
     } else if (e.key === "Escape" && !card.hidden) {
       open(false);
-      line.focus();
+      if (here) line.focus({ preventScroll: true });
     }
   });
   open(!card.hidden);

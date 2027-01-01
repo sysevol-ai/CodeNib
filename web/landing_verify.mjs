@@ -308,7 +308,8 @@ try {
     assert.match(await download.getAttribute("href"), /github\.com\/sysevol-ai\/CodeNib\/releases\?q=/);
     assert.equal(await page.locator('header a[href="/wiki/"]').count(), 1, "the Wiki is in the header");
     assert.ok(await page.locator('main a[href="/wiki/"]').count() >= 1, "and in the page");
-    const broken = await page.evaluate(() => [...document.images].filter(image => !image.complete || !image.naturalWidth).map(image => image.src));
+    // An answer the hero has not shown yet waits to load (data-src), on purpose.
+    const broken = await page.evaluate(() => [...document.images].filter(image => !image.dataset.src && (!image.complete || !image.naturalWidth)).map(image => image.src));
     assert.deepEqual(broken, []);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     const small = await page.evaluate(() => [...document.querySelectorAll("main *, header *, footer *")]
