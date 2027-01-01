@@ -65,7 +65,7 @@ import { forgetPlacing, isGoing, stopPlacing, usePlacing } from "@/lib/placing";
 import { comingAt, comingProject, dropThread, type NewThread, ownThread, showThread, threadTitle, useAllNewThreads } from "@/lib/newThreads";
 import { threadView, useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
-import { changeMarks, cleanTag, readMarks, tagsIn, toggleTag, useMarksVersion } from "@/lib/threadMarks";
+import { archiveThread, changeMarks, cleanTag, readMarks, tagsIn, toggleTag, useMarksVersion } from "@/lib/threadMarks";
 import { onTreeKey } from "@/lib/treeKeys";
 import { NibMark } from "./NibMark";
 import { RenameTask } from "./RenameTask";
@@ -401,9 +401,8 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
   for (const t of firsts) add(t, 0);
   const lines = treeLines(rows.map((r) => r.depth));
   const archive = (t: ListedThread) => {
-    mark(t, "pinned", false);
-    mark(t, "archived", true);
-    toast("Archived; it stays on the board", { action: { label: "Undo", onClick: () => mark(t, "archived", false) } });
+    archiveThread(t.repo.path, t.task);
+    toast("Archived; the board lists it under Archived", { action: { label: "Undo", onClick: () => archiveThread(t.repo.path, t.task, false) } });
   };
   // Go ▸ Pin, Rename, Tag and Archive Task act on the task in view,
   // as Delta's thread commands do.

@@ -33,8 +33,9 @@ import { moveThread, newThread } from "./newThreads";
  *  (`branch:name`), whose files are shown; absent for the Wiki source. */
 export type View =
   | { kind: "home" }
-  /** The board: of every project, or of the one named (by `projectKey`). */
-  | { kind: "inbox"; project?: string }
+  /** The board: of every project, or of the one named (by `projectKey`); or
+   *  what was archived from it. */
+  | { kind: "inbox"; project?: string; archived?: boolean }
   /** A repository, before anything in it is chosen: a box to start a task. */
   | { kind: "start"; repo: string }
   | { kind: "page"; repo: string; page: string; checkout?: string }
@@ -139,7 +140,7 @@ export interface RepoData {
 
 const SNAPSHOT = "codenib.snapshot:";
 /** How many threads a repository's snapshot keeps for the next launch: the
- *  board shows those of a project that is not open. */
+ *  board shows those of a project that is not open, archived ones too. */
 const RECENT_KEPT = 200;
 
 /** What a repository's window showed last time, to open on at once. */

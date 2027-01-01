@@ -4941,7 +4941,26 @@ mark.match {
   color: var(--ink);
 }
 
-.inbox-tags .wb-pick svg {
+/* Not a way to look at the board: other threads. It ends the row. */
+.inbox-away {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.inbox-away:hover,
+.inbox-away[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.inbox-tags :is(.wb-pick, .inbox-away) svg {
   flex: none;
   width: 14px;
   height: 14px;

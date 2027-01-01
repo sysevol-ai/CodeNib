@@ -1,4 +1,4 @@
-import { ChevronRight, Columns3, Copy, ExternalLink, FileText, Folder, Folders, List, MessageSquare, Search, Trash2 } from "lucide-react";
+import { Archive, ChevronRight, Columns3, Copy, ExternalLink, FileText, Folder, Folders, List, MessageSquare, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,7 @@ import { checkoutOf } from "@/lib/places";
 import { repoPath, threadView, useStore, type RepoData } from "@/lib/store";
 import { StepList, useTaskEvents } from "./TaskPane";
 import { tally } from "@/lib/takes";
-import { readMarks, useMarksVersion } from "@/lib/threadMarks";
+import { archiveThread, isArchived, readMarks, useMarksVersion } from "@/lib/threadMarks";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Board, type BoardItem } from "./Board";
 import { StatusMark } from "./StatusMark";
@@ -176,8 +176,9 @@ function seenWords({ thread: t }: Seen): string {
   return `${now} · ${ago(t.at)}`;
 }
 
-/** The board of every project, or of the one named. */
-export function InboxView({ project }: { project?: string }) {
+/** The board of every project, or of the one named; with *away*, the threads
+ *  archived from it instead. */
+export function InboxView({ project, away: showsAway }: { project?: string; away?: boolean }) {
   const { repos: everyRepo, projects, data, go, checkouts, call, reload, refreshDocs, taskAgent } = useStore();
   const once = byRecency(projectsOnce(projects, ""), data);
   const several = once.length;
@@ -190,13 +191,17 @@ export function InboxView({ project }: { project?: string }) {
   useMarksVersion();
   const tagsOf = (r: Row) => readMarks(r.repo).tags[r.task.id] ?? [];
   const [tag, setTag] = useState<string | null>(null);
-  const everyRow = repos
+  const allRows = repos
     .flatMap((r) => rowsOf(r.path, r.name, r.host, data[r.path], checkouts[r.path] ?? []))
     .sort((a, b) => (a.task.created < b.task.created ? 1 : -1));
+  // One that taught something the docs lack stays until that is settled.
+  const away = (r: Row) => !r.docs.length && isArchived(r.repo, r.task.id, r.need);
+  const everyRow = allRows.filter((r) => !away(r));
   const allSeen: Seen[] = repos.flatMap((r) =>
     data[r.path]?.notes ? [] : (data[r.path]?.recent ?? []).map((thread) => ({ repo: r.path, repoName: r.name, thread })),
   );
-  const allTags = [...new Set([...everyRow.map((r) => [r.repo, r.task.id]), ...allSeen.map((s) => [s.repo, s.thread.id])].flatMap(([repo, id]) => readMarks(repo).tags[id] ?? []))].sort();
+  const seenAway = (s: Seen) => isArchived(s.repo, s.thread.id, s.thread.need);
+  const allTags = [...new Set([...allRows.map((r) => [r.repo, r.task.id]), ...allSeen.map((s) => [s.repo, s.thread.id])].flatMap(([repo, id]) => readMarks(repo).tags[id] ?? []))].sort();
   // Filtered by a tag the person chose; a tag no longer used shows all.
   const tagged = tag && allTags.includes(tag) ? everyRow.filter((r) => tagsOf(r).includes(tag)) : everyRow;
   // Every word typed must appear somewhere on the row: its title, where it
@@ -216,8 +221,19 @@ export function InboxView({ project }: { project?: string }) {
     const hay = [s.thread.title, s.repoName, ...tags.map((x) => `#${x}`)].join(" ").toLowerCase();
     return (!tag || !allTags.includes(tag) || tags.includes(tag)) && words.every((w) => hay.includes(w));
   };
-  const seen = allSeen.filter(found);
+  const seen = allSeen.filter((s) => !seenAway(s) && found(s));
   const openSeen = (s: Seen) => go(threadView(s.repo, s.thread, s.thread.id));
+  // What was put away, from every project, the latest first.
+  const archived = [
+    ...allRows.filter(away).map((r) => ({ repo: r.repo, repoName: r.repoName, id: r.task.id, title: r.title, need: r.need, what: r.what, at: r.task.finished || r.task.created, open: () => open(r), show: found({ repo: r.repo, repoName: r.repoName, thread: { id: r.task.id, title: r.title } as RecentThread }) })),
+    ...allSeen.filter(seenAway).map((s) => ({ repo: s.repo, repoName: s.repoName, id: s.thread.id, title: s.thread.title, need: s.thread.need, what: s.thread.need === "failed" ? "Did not finish" : "Done", at: s.thread.at, open: () => openSeen(s), show: found(s) })),
+  ]
+    .filter((a) => a.show)
+    .sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+  const archive = (repo: string, id: string) => {
+    archiveThread(repo, id);
+    toast("Archived", { action: { label: "Undo", onClick: () => archiveThread(repo, id, false) } });
+  };
   const proposals = repos
     .flatMap((r) => (data[r.path]?.revisions ?? []).map((revision) => ({ repo: r.path, repoName: r.name, revision })))
     .filter((p) => p.revision.status === "needs_review" || p.revision.status === "working" || p.revision.status === "failed")
@@ -312,6 +328,7 @@ export function InboxView({ project }: { project?: string }) {
   const show = (view: string) => {
     localStorage.setItem(SHOWN, view);
     setShown(view);
+    if (showsAway) look(only && projectKey(only.repo), false);
   };
   const decideDraft = async (repo: string, draft: ThreadDraft, action: "discard" | "send") => {
     const path = repoPath(data[repo], `/threads/drafts/${encodeURIComponent(draft.id)}/${action}`);
@@ -440,6 +457,7 @@ export function InboxView({ project }: { project?: string }) {
     seen: true,
     at: Date.parse(s.thread.at) || 0,
     open: () => openSeen(s),
+    archive: s.thread.need === "done" || s.thread.need === "failed" ? () => archive(s.repo, s.thread.id) : undefined,
   }));
 
   const Line = ({ row }: { row: Row }) => {
@@ -475,27 +493,30 @@ export function InboxView({ project }: { project?: string }) {
     );
   };
 
-  const look = (at: string | undefined) => go({ kind: "inbox", ...(at && { project: at }) });
+  const look = (at: string | undefined, archived = showsAway) =>
+    go({ kind: "inbox", ...(at && { project: at }), ...(archived && { archived }) });
   // Only where there is nothing to see.
-  const listed = rows.length + seen.length;
+  const listed = showsAway ? archived.length : rows.length + seen.length;
   const says = listed
     ? ""
     : words.length
       ? `No task matches “${find.trim()}”.`
-      : loading || count("needs")
-        ? ""
-        : "Ask about a paragraph or request a change on any page; your agent's answers and changes land here.";
+      : showsAway
+        ? "Archive a thread that ended from its card, or with a right click in the sidebar. Its conversation and branch are kept."
+        : loading || count("needs")
+          ? ""
+          : "Ask about a paragraph or request a change on any page; your agent's answers and changes land here.";
 
   return (
     <div className="inbox">
-      <Tabs value={shown} onValueChange={show} className="inbox-tabs">
+      <Tabs value={showsAway ? "" : shown} onValueChange={show} className="inbox-tabs">
         <div className="inbox-head">
           <h1 className="inbox-title">
             {shown === "list" ? "List" : "Board"}
-            {count("needs") > 0 && (
+            {(showsAway || count("needs") > 0) && (
               <span className="two-tone">
                 {" "}
-                {count("needs")} {count("needs") === 1 ? "needs" : "need"} your attention
+                {showsAway ? "Archived" : `${count("needs")} ${count("needs") === 1 ? "needs" : "need"} your attention`}
               </span>
             )}
           </h1>
@@ -511,7 +532,7 @@ export function InboxView({ project }: { project?: string }) {
           </TabsList>
         </div>
 
-        {(several > 1 || everyRow.length + allSeen.length > 0 || find) && (
+        {(several > 1 || allRows.length + allSeen.length > 0 || find) && (
           <div className="inbox-tags" role="group" aria-label="Find and filter tasks">
             {several > 1 && (
               <Pick icon={only ? <Folder /> : <Folders />} label={only ? only.repo.name : "All projects"} title="Whose board this is">
@@ -553,6 +574,10 @@ export function InboxView({ project }: { project?: string }) {
                 #{t}
               </button>
             ))}
+            <button type="button" className="inbox-away" aria-pressed={!!showsAway} title={showsAway ? "Back to the board" : "Threads put away"} onClick={() => look(only && projectKey(only.repo), !showsAway)}>
+              <Archive />
+              Archived
+            </button>
           </div>
         )}
         {says && <p className="inbox-sub">{says}</p>}
@@ -764,10 +789,30 @@ export function InboxView({ project }: { project?: string }) {
             items={[...items, ...lastSeen]}
             words={words}
             open={open}
+            archive={(row) => archive(row.repo, row.task.id)}
             repos={repos}
             project={only?.repo.path}
           />
         </TabsContent>
+
+        {showsAway && <div className="inbox-list">
+          {archived.map((a) => (
+            <div key={`${a.repo}:${a.id}`} className="task-row doc-thread">
+              <StatusMark status={a.need} />
+              <button type="button" className="task-main" onClick={a.open}>
+                <span className="task-title">{a.title}</span>
+                <span className="task-where">
+                  {a.repoName} · {a.what}
+                </span>
+              </button>
+              <Button size="sm" variant="ghost" title="Back to the board and the sidebar" onClick={() => archiveThread(a.repo, a.id, false)}>
+                Restore
+              </Button>
+              <span className="task-age">{ago(a.at)}</span>
+              <span aria-hidden="true" />
+            </div>
+          ))}
+        </div>}
       </Tabs>
       {reading && read && (
         <Dialog open onOpenChange={(is) => !is && setReading(null)}>

@@ -1755,7 +1755,7 @@ print(json.dumps([
      "expect": "[...document.querySelectorAll('.tv-actions button')].some((b) => b.textContent.trim() === 'Done')"},
     {"name": "20n2-stays", "run": "window.__MENU__('inbox')", "wait": ".board-col[aria-label='Review'] .board-card:has-text('for a plum')", "settle": 300},
     {"name": "20n3-done", "click": ".board-col[aria-label='Review'] .board-card:has-text('for a plum') .board-start", "wait": ".board-col[aria-label='Done'] .board-card:has-text('for a plum')", "settle": 300,
-     "expect": "!/for a plum/.test(document.querySelector('.board-col[aria-label=Review]').textContent) && !document.querySelector('.board-col[aria-label=Done] .board-start')"},
+     "expect": "!/for a plum/.test(document.querySelector('.board-col[aria-label=Review]').textContent) && !document.querySelector('.board-col[aria-label=Done] .board-start:not(.board-archive)')"},
     # Asked more, it comes back.
     {"name": "20n4-open", "click": ".board-col[aria-label='Done'] .board-card:has-text('for a plum') .board-open", "wait": ".tv-box textarea", "settle": 400,
      "expect": "![...document.querySelectorAll('.tv-actions button')].some((b) => b.textContent.trim() === 'Done')"},
@@ -1766,7 +1766,13 @@ print(json.dumps([
     # opening it, and says whose each card is.
     {"name": "20q-saved", "run": f"localStorage.setItem('codenib.mock-saved', {json.dumps(json.dumps([till]))}); localStorage.setItem('codenib.snapshot:{till['path']}', {json.dumps(json.dumps(had))})"},
     {"name": "20q1-off", "local": {"kind": "inbox"}, "reload": True, "wait": ".board-card >> text=Which tills are open?", "timeout": 30000, "settle": 800,
-     "expect": "!window.__STARTED__ && [...document.querySelectorAll('.board-card')].every((c) => c.querySelector('.board-project')) && /tillCount the coins/.test(document.querySelector('.board-col[aria-label=\"To do\"]').textContent) && !document.querySelector('.board-card:not([draggable=true]) .board-start')"},
+     "expect": "!window.__STARTED__ && [...document.querySelectorAll('.board-card')].every((c) => c.querySelector('.board-project')) && /tillCount the coins/.test(document.querySelector('.board-col[aria-label=\"To do\"]').textContent) && !document.querySelector('.board-card:not([draggable=true]) .board-start:not(.board-archive)')"},
+    {"name": "20q2-archive", "hover": ".board-card:has-text('Name the tills')", "click": "[aria-label='Archive: Name the tills']", "settle": 300,
+     "expect": "!/Name the tills/.test(document.querySelector('.board').textContent) && !/Name the tills/.test(document.querySelector('.app-sidebar').textContent)"},
+    {"name": "20q3-archived", "click": ".inbox-away", "wait": ".task-row >> text=Name the tills", "settle": 300,
+     "expect": "document.querySelector('.inbox-title').textContent === 'Board Archived' && !document.querySelector('[role=tab][data-state=active]') && !document.querySelector('.board-card')"},
+    {"name": "20q4-restore", "click": ".task-row:has-text('Name the tills') >> text=Restore", "settle": 200, "expect": "!document.querySelector('.inbox .task-row')"},
+    {"name": "20q5-board", "click": "[role=tab]:has-text('Board')", "wait": ".board-col[aria-label='Done'] >> text=Name the tills", "settle": 200},
     {"name": "20q6-list", "click": "[role=tab]:has-text('List')", "wait": ".inbox-list .task-row >> text=Name the tills", "settle": 200, "expect": "/^List/.test(document.querySelector('.inbox-title').textContent)"},
     {"name": "20q7-back", "click": "[role=tab]:has-text('Board')", "wait": ".board-new", "settle": 200},
     # A new card is for no project until the person says which.

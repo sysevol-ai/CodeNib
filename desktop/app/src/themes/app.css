@@ -1649,6 +1649,18 @@ mark.anchor.is-focus {
   right: 7px;
 }
 
+.board-archive {
+  opacity: 0;
+}
+
+.board-card:is(:hover, :focus-within) .board-archive {
+  opacity: 1;
+}
+
+.task-row > button.task-main {
+  text-align: left;
+}
+
 .draft-text {
   max-height: 50vh;
   margin: 0;

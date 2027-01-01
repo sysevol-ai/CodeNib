@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
+import type { Need } from "./model";
 
 /** Threads pinned to the top of a repository's list, threads archived out of
- *  it (still on the board), those whose finished subthreads are folded away, and
+ *  it and off the board (*Archived* there lists them), those whose finished subthreads are folded away, and
  *  the tags the person put on threads. Kept on
  *  this Mac, per repository; the sidebar and the board read the same marks. */
 export type ThreadMarks = { pinned: string[]; archived: string[]; folded: string[]; tags: Record<string, string[]> };
@@ -45,6 +46,20 @@ export function changeMarks(repo: string, edit: (m: ThreadMarks) => ThreadMarks)
 /** Re-render when any repository's marks change (the board lists them all). */
 export function useMarksVersion(): number {
   return useSyncExternalStore(subscribe, () => version);
+}
+
+/** Put a thread that ended out of the lists, or back. */
+export function archiveThread(repo: string, thread: string, on = true) {
+  changeMarks(repo, (m) => {
+    const without = (ids: string[]) => ids.filter((x) => x !== thread);
+    return { ...m, pinned: on ? without(m.pinned) : m.pinned, archived: on ? [...without(m.archived), thread] : without(m.archived) };
+  });
+}
+
+/** Whether a thread is out of the lists: never one that works or waits for
+ *  the person, whatever its mark says. */
+export function isArchived(repo: string, thread: string, need: Need): boolean {
+  return (need === "done" || need === "failed") && readMarks(repo).archived.includes(thread);
 }
 
 export function useThreadMarks(repo: string) {

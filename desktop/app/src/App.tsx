@@ -617,9 +617,9 @@ function Shell() {
             )}
             {view.kind === "inbox" && (
               <>
-                <Toolbar parts={["Board"]} />
+                <Toolbar parts={view.archived ? ["Board", "Archived"] : ["Board"]} />
                 <ScrollArea className="main-scroll">
-                  <InboxView project={view.project} />
+                  <InboxView project={view.project} away={view.archived} />
                 </ScrollArea>
               </>
             )}

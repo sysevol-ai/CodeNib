@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, CircleDashed, FileText, FolderGit2, Github, Layers, ListChecks, Play, Plus } from "lucide-react";
+import { AlertTriangle, Archive, Check, CircleDashed, FileText, FolderGit2, Github, Layers, ListChecks, Play, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -53,6 +53,7 @@ export interface BoardItem {
   repoName: string;
   /** A thread of a project that is not open, as last seen. */
   seen?: boolean;
+  archive?: () => void;
   need: Need;
   /** When it came, in milliseconds. */
   at: number;
@@ -90,11 +91,12 @@ const SAYS = { place: "", start: "Start it", ask: "Say what to change", review: 
 
 /** The threads of *repos* by how far they are, after what is still to do. A card is written here, starts when it is dragged to *In progress*,
  *  and moves on by itself from there. */
-export function Board({ rows, items, words, open, repos, project }: {
+export function Board({ rows, items, words, open, archive, repos, project }: {
   rows: BoardRow[];
   items: BoardItem[];
   words: string[];
   open: (row: BoardRow) => void;
+  archive: (row: BoardRow) => void;
   /** Those whose board this is. */
   repos: RepoView[];
   /** The one project it is the board of: new cards are for it. */
@@ -272,6 +274,7 @@ export function Board({ rows, items, words, open, repos, project }: {
                     mark={<StatusMark status={item.need} still={item.seen} />}
                     title={item.title}
                     detail={[item.from !== "versions" && item.kind, item.detail].filter(Boolean).join(" · ")}
+                    end={item.archive && <ArchiveIt title={item.title} onClick={item.archive} />}
                   />
                 );
               }
@@ -293,10 +296,12 @@ export function Board({ rows, items, words, open, repos, project }: {
                   detail={(key !== "done" && row.what) || agentName(row.task.agent)}
                   end={
                     <>
-                      {dropped({ row, from: key }, "done") === "resolve" && (
+                      {dropped({ row, from: key }, "done") === "resolve" ? (
                         <Button size="icon" variant="ghost" className="board-start" aria-label={`Done: ${row.title}`} title="Done with this answer" onClick={() => resolve(row)}>
                           <Check />
                         </Button>
+                      ) : (
+                        (row.need === "done" || row.need === "failed") && <ArchiveIt title={row.title} onClick={() => archive(row)} />
                       )}
                       {row.docs.length > 0 && (
                         <button type="button" className="board-docs" onClick={() => go({ kind: "docupdate", repo: row.repo, id: row.docs[0].id })}>
@@ -415,6 +420,14 @@ function Source({ from, kind }: { from: keyof typeof ICONS; kind: string }) {
     <span className={`board-source is-${from}`} role="img" aria-label={kind} title={kind}>
       <Icon />
     </span>
+  );
+}
+
+function ArchiveIt({ title, onClick }: { title: string; onClick: () => void }) {
+  return (
+    <Button size="icon" variant="ghost" className="board-start board-archive" aria-label={`Archive: ${title.slice(0, 80)}`} title="Archive it" onClick={onClick}>
+      <Archive />
+    </Button>
   );
 }
 
