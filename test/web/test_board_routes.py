@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from codenib.annotations import TaskStore
 from codenib.web import annotations as routes
 from codenib.web import app as web_app
 
@@ -21,7 +22,8 @@ TOKEN = "test-session-token"
 URL = "/api/repos/shop"
 STUCK_SECONDS = 60
 # Writes the files its request names ("Write one.txt"), and takes away those it
-# is told to put back, unless the request says it is stubborn.
+# is told to put back, unless the request says it is stubborn. "opus writes
+# one.txt" is for that model only, and "opus breaks" ends its run with an error.
 CLAUDE = textwrap.dedent(
     """
     import json, re, sys
@@ -37,12 +39,17 @@ CLAUDE = textwrap.dedent(
     def emit(record):
         print(json.dumps(record), flush=True)
     emit({"type": "system", "subtype": "init", "session_id": "s"})
+    model = argv[argv.index("--model") + 1] if "--model" in argv else "none"
+    if model + " breaks" in prompt:
+        emit({"type": "result", "subtype": "error_during_execution",
+              "is_error": True, "result": "usage limit reached"})
+        sys.exit(1)
     if "Put those files back" in prompt:
         if "stubborn" not in log.read_text():
             for name in re.findall(r"^- `(.+)`$", prompt, flags=re.M):
                 Path(name).unlink()
     else:
-        for name in re.findall(r"Write (\\S+\\.txt)", prompt):
+        for name in re.findall(rf"(?:Write|{model} writes) (\\S+\\.txt)", prompt):
             Path(name).parent.mkdir(exist_ok=True)
             Path(name).write_text(name)
     ids = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
@@ -111,9 +118,13 @@ def _done(client: TestClient, card: str) -> dict:
 
     started = client.post(f"{URL}/board/cards/{card}/start")
     assert started.status_code == 200, started.text
+    return _ended(client, started.json()["id"])
+
+
+def _ended(client: TestClient, task_id: str) -> dict:
     deadline = time.time() + STUCK_SECONDS
     while time.time() < deadline:
-        task = client.get(f"{URL}/tasks/{started.json()['id']}").json()
+        task = client.get(f"{URL}/tasks/{task_id}").json()
         if task["status"] not in ("queued", "running"):
             return task
         time.sleep(0.05)
@@ -172,3 +183,69 @@ def test_what_is_still_beyond_them_is_said(client: TestClient, tmp_path: Path) -
     assert task["status"] == "needs_review", "the person decides"
     assert task["limits"] == {"only": ["src"], "outside": ["two.txt"]}
     assert (tmp_path / "prompts.txt").read_text().count("=====") == 2
+
+
+def test_versions_are_made_and_one_is_picked(client: TestClient, repo: Path) -> None:
+    text = "opus writes src/a.txt, haiku writes src/b.txt, sonnet breaks"
+    models = [{"model": "haiku"}, {"model": "sonnet"}]
+    card = _card(client, text, model="opus", takes=models, command="test -f src/a.txt")
+    assert client.get(f"{URL}/annotations").json()["takes"] == 3
+    _done(client, card)
+    made = client.get(f"{URL}/annotations").json()["tasks"]
+    one, two, three = sorted(
+        (_ended(client, t["id"]) for t in made), key=lambda t: t["take"]["n"]
+    )
+
+    assert [t["model"] for t in (one, two, three)] == ["opus", "haiku", "sonnet"]
+    # One that breaks, or does not pass, takes nothing from the others.
+    assert [t["status"] for t in (one, two)] == ["needs_review"] * 2
+    assert (three["status"], three["take"]["of"]) == ("failed", 3)
+    assert [t["checks"]["status"] for t in (one, two)] == ["passed", "failed"]
+
+    merged = client.post(f"{URL}/tasks/{one['id']}/accept", json={"mode": "merge"})
+    assert merged.status_code == 200, merged.text
+    assert (repo / "src" / "a.txt").exists() and not (repo / "src" / "b.txt").exists()
+    assert _ended(client, two["id"])["take"]["picked"] is False
+    back = client.post(f"{URL}/board/takes/{two['id']}/back")
+    assert back.json()["status"] == "needs_review", back.text
+    assert client.post(f"{URL}/board/takes/{two['id']}/back").status_code == 409
+
+
+def test_versions_come_together_and_are_named_together(
+    client: TestClient, repo: Path
+) -> None:
+    card = _card(client, "opus writes src/a.txt", model="opus", takes=[{}, {}])
+    _done(client, card)
+    made = client.get(f"{URL}/annotations").json()["tasks"]
+    ids = {_ended(client, t["id"])["id"] for t in made}
+    store = TaskStore(repo)
+    # So many since that only the last of the three is among the latest.
+    for _ in range(19):
+        late = store.draft([], "change")
+        late.status = "rejected"
+        store.save(late)
+    shown = client.get(f"{URL}/annotations").json()["tasks"]
+    assert ids <= {t["id"] for t in shown} and len(shown) == 22
+
+    one = min(ids)
+    named = client.patch(f"{URL}/tasks/{one}", json={"title": "Write it"})
+    assert named.status_code == 200, named.text
+    shown = client.get(f"{URL}/annotations").json()["tasks"]
+    assert {t["title"] for t in shown if t["id"] in ids} == {"Write it"}
+
+    none = client.post(f"{URL}/board/takes/{one}/none")
+    assert none.status_code == 200, none.text
+    shown = client.get(f"{URL}/annotations").json()["tasks"]
+    assert {t["status"] for t in shown if t["id"] in ids} == {"rejected"}
+
+
+def test_versions_that_would_ask_are_refused(client: TestClient) -> None:
+    for wrong in (
+        {"mode": "acceptEdits", "takes": [{}]},
+        {"takes": [{"mode": "plan"}]},
+        {"takes": [{}, {}, {}]},
+        {"takes": [{"agent": "nobody"}]},
+    ):
+        made = client.post(f"{URL}/board/cards", json={"text": "One", **wrong})
+        assert made.status_code in (400, 422), made.text
+    assert _cards(client) == []

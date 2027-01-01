@@ -29,7 +29,8 @@ from __future__ import annotations
 #: read and changed before it is pushed (tasks/{id}/pull-request). 10: a sweep
 #: that is started and then asked for as it goes (datapaths/sweep), and what
 #: each turn of a version took (``pairs``). 11: the board's cards (board/cards),
-#: kept with the notes, and what a change may touch (``limits``).
+#: kept with the notes, what a change may touch (``limits``), and a card done in
+#: several versions (``takes`` in the notes, board/takes).
 API_LEVEL = 11
 
 __all__ = ["API_LEVEL"]

@@ -1,0 +1,287 @@
+import { AlertTriangle, Check, ChevronRight, CircleDashed, FlaskConical, GitMerge, LoaderCircle, MessageSquare, Undo2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { message, type WriterId } from "@/lib/backend";
+import { beyondLimits, notVerified, whatFailed } from "@/lib/failed";
+import { agentName, hasEnded, mergedNote, taskInput, taskTitle, threadRoot, versionsOf, type Annotation, type Task } from "@/lib/model";
+import { mergeTarget } from "@/lib/places";
+import { repoPath, useStore } from "@/lib/store";
+import { isShown, outcomeOf, sizeOf, tally, testsChanged, tookOf, type Outcome } from "@/lib/takes";
+import { effortLabel } from "@/lib/taskModel";
+import { cn } from "@/lib/utils";
+import { Markdown } from "./markdown";
+import { modelName } from "./ModelPick";
+import { StatusMark } from "./StatusMark";
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** What can be done with the versions of a card. */
+function useTakes(repo: string) {
+  const { data, call, refreshNotes, refreshCheckouts, checkouts } = useStore();
+  const [busy, setBusy] = useState(false);
+  const act = async (work: () => Promise<unknown>, said?: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await work();
+      if (said) toast(said);
+    } catch (e) {
+      toast.error(message(e));
+    }
+    await Promise.all([refreshNotes(repo), refreshCheckouts(repo)]);
+    setBusy(false);
+  };
+  const post = (path: string, body?: object, method = "POST") => {
+    const at = repoPath(data[repo], path);
+    return at ? call(repo, method, at, body) : Promise.reject(new Error("This project is not open"));
+  };
+  const annotations = data[repo]?.notes?.annotations ?? [];
+  const target = (task: Task) => mergeTarget(repo, taskInput(task, annotations)?.on.at, checkouts[repo]);
+  return {
+    busy,
+    annotations,
+    target,
+    merge: (task: Task) =>
+      act(() => post(`/tasks/${task.id}/accept`, { mode: "merge" }), mergedNote(task, target(task))),
+    bringBack: (task: Task) => act(() => post(`/board/takes/${task.id}/back`)),
+    takeNone: (task: Task) => act(() => post(`/board/takes/${task.id}/none`)),
+    /** The answers were read: nothing of them waits any more. */
+    read: (tasks: Task[]) =>
+      act(async () => {
+        for (const task of tasks) {
+          const first = taskInput(task, annotations);
+          if (first) await post(`/annotations/${threadRoot(first, annotations).id}`, { status: "resolved" }, "PATCH");
+        }
+      }),
+  };
+}
+
+/** The versions made of one card, side by side. The person picks: nothing is
+ *  chosen or ranked here, and what did not pass is folded away, with why. */
+export function TakesView({ repo, card, tools }: { repo: string; card: string; tools: HTMLElement | null }) {
+  const { data } = useStore();
+  const { busy, annotations, target, merge, bringBack, takeNone, read } = useTakes(repo);
+  const every = versionsOf(data[repo]?.notes?.tasks ?? [], card);
+  if (!every.length)
+    return (
+      <section className="review review-page">
+        <p className="review-sub">These versions are gone: their threads were deleted.</p>
+      </section>
+    );
+  const all = every.map((task) => ({ task, outcome: outcomeOf(task, annotations) }));
+  const open = all.filter((t) => t.outcome !== "away");
+  // More than one, when a version was brought back and merged as well.
+  const picked = every.filter((t) => t.take?.picked);
+  const works = !every.every(hasEnded);
+  const shown = open.filter((t) => isShown(t.outcome) || t.task.take?.picked);
+  const folded = open.filter((t) => !shown.includes(t));
+  const away = all.filter((t) => t.outcome === "away");
+  const answers = open.filter((t) => t.outcome === "answer");
+  const unread = answers.map((t) => t.task).filter((t) => {
+    const first = taskInput(t, annotations);
+    return first && threadRoot(first, annotations).status !== "resolved";
+  });
+  const limits = every[0].limits;
+  const line = (task: Task, outcome: Outcome) => (
+    <Take
+      key={task.id}
+      repo={repo}
+      task={task}
+      outcome={outcome}
+      annotations={annotations}
+      acts={
+        outcome === "away" ? (
+          // One the person discarded in its review has no branch to come from.
+          task.take?.was && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void bringBack(task)}>
+              <Undo2 />
+              Bring back
+            </Button>
+          )
+        ) : (
+          (outcome === "passed" || outcome === "unsure") &&
+          task.status === "needs_review" && (
+            <Button
+              size="sm"
+              disabled={busy || works}
+              title={works ? "Once all versions are done" : `Merge into ${target(task) ?? "the main checkout"}`}
+              onClick={() => void merge(task)}
+            >
+              <GitMerge />
+              Merge this one
+            </Button>
+          )
+        )
+      }
+    />
+  );
+  return (
+    <section className="review review-page take-page" aria-label="Pick a version">
+      <div className="review-head">
+        <div className="note-who">{picked.length ? `${picked.length > 1 ? "Versions" : "Version"} ${picked.map((t) => t.take?.n).join(" and ")} ${picked.length > 1 ? "were" : "was"} picked` : open.length ? tally(open.map((t) => t.task), annotations) : "None was picked"}</div>
+        <h2 className="review-title">{taskTitle(every[0], annotations)}</h2>
+        <p className="review-sub">
+          {picked.length || !open.length
+            ? "The versions not picked keep their branch and conversation, and can be brought back."
+            : "Each version started from the same files, in a worktree of its own. Merge one, and the others are put away; they can be brought back."}
+        </p>
+        {(limits?.only || limits?.command) && (
+          <p className="review-sub">
+            {limits.command && (
+              <>
+                Has to pass <code>{limits.command}</code>
+              </>
+            )}
+            {limits.command && limits.only && " · "}
+            {limits.only && (
+              <>
+                Only <code>{limits.only.join(", ")}</code>
+              </>
+            )}
+          </p>
+        )}
+      </div>
+      {tools &&
+        !picked.length &&
+        open.length > 0 &&
+        createPortal(
+          <div className="tv-actions">
+            {unread.length > 0 && !works && answers.length === shown.length && (
+              <Button size="sm" disabled={busy} onClick={() => void read(unread)}>
+                Mark as read
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy || works}
+              title={works ? "Once all versions are done" : "Put all of them away; each can be brought back"}
+              onClick={() => void takeNone(every[0])}
+            >
+              Take none
+            </Button>
+          </div>,
+          tools,
+        )}
+      {shown.length > 0 && <div className="take-grid">{shown.map((t) => line(t.task, t.outcome))}</div>}
+      {folded.length > 0 && (
+        // Once nothing passed, why is what there is to read.
+        <Fold key={shown.length ? "some" : "none"} open={!shown.length} says={`${folded.length} did not pass`}>
+          {folded.map((t) => line(t.task, t.outcome))}
+        </Fold>
+      )}
+      {away.length > 0 && (
+        <Fold open={!open.length} says={`${away.length} not picked`}>
+          {away.map((t) => line(t.task, t.outcome))}
+        </Fold>
+      )}
+    </section>
+  );
+}
+
+function Fold({ open, says, children }: { open: boolean; says: string; children: ReactNode }) {
+  return (
+    <details className="inbox-more take-more" open={open}>
+      <summary>
+        <ChevronRight className="task-chev" aria-hidden="true" />
+        {says}
+      </summary>
+      <div className="take-grid">{children}</div>
+    </details>
+  );
+}
+
+/** How a version came out, and why. */
+function said(task: Task, outcome: Outcome): { words: string; detail: string } {
+  const checks = task.checks;
+  const ran = [checks?.command, checks?.summary].filter(Boolean).join(": ");
+  if (outcome === "working") return { words: task.progress || (task.status === "queued" ? "Waiting for its turn" : "Working"), detail: "" };
+  if (outcome === "passed") return { words: task.limits?.command ? "Passed its check" : "The tests passed", detail: ran };
+  if (outcome === "unsure") return { words: "Not verified", detail: notVerified(task) ?? "" };
+  if (outcome === "answer") return { words: "Answered; it changed no files", detail: "" };
+  if (outcome === "error") return { words: "Did not finish", detail: task.error };
+  if (outcome === "away") return { words: task.take?.was ? "Not picked" : "Discarded", detail: "" };
+  const wrong = [beyondLimits(task), whatFailed(task)].filter((w) => !!w);
+  const words = wrong.map((w) => w.words).join(", and ");
+  return { words: words[0].toUpperCase() + words.slice(1), detail: wrong.map((w) => w.detail).filter(Boolean).join(" · ") };
+}
+
+const MARKS = { passed: Check, unsure: CircleDashed, working: LoaderCircle, failed: AlertTriangle, error: AlertTriangle, answer: MessageSquare, away: CircleDashed };
+
+function Take({ repo, task, outcome, annotations, acts }: { repo: string; task: Task; outcome: Outcome; annotations: Annotation[]; acts: ReactNode }) {
+  const { go } = useStore();
+  const { words, detail } = said(task, outcome);
+  const { files, added, deleted } = sizeOf(task);
+  const tests = testsChanged(task);
+  const took = hasEnded(task) ? tookOf(task) : "";
+  const last = annotations.find((a) => a.task === task.id && a.kind === (outcome === "answer" ? "answer" : "summary"));
+  const Mark = MARKS[outcome];
+  const how = [agentName(task.agent), task.model && modelName(task.agent as WriterId, task.model), task.effort && effortLabel(task.effort)];
+  return (
+    <article className="take" aria-label={`Version ${task.take?.n}`} data-outcome={outcome}>
+      <h3 className="take-head">
+        Version {task.take?.n}
+        <span>{how.filter(Boolean).join(" · ")}</span>
+      </h3>
+      <p className={cn("take-said", `is-${outcome}`)}>
+        {outcome === "working" ? <StatusMark status="working" /> : <Mark aria-hidden="true" />}
+        <span>
+          {words}
+          {detail && <span className="take-detail">{detail}</span>}
+        </span>
+      </p>
+      {(files > 0 || took) && (
+        <p className="take-size">
+          {files > 0 && (
+            <>
+              {count(files, "file")} <span className="take-added">+{added}</span>
+              {deleted > 0 && <span className="take-deleted"> −{deleted}</span>}
+            </>
+          )}
+          {files > 0 && took && " · "}
+          {took}
+        </p>
+      )}
+      {tests.length > 0 && (
+        <p className="take-tests" title={tests.join("\n")}>
+          <FlaskConical aria-hidden="true" />
+          Changed {count(tests.length, "test file")}
+        </p>
+      )}
+      {last && outcome !== "working" && (
+        <div className={cn("take-words note-text note-md", outcome !== "answer" && "is-short")}>
+          <Markdown text={last.text} />
+        </div>
+      )}
+      <div className="take-acts">
+        {acts}
+        {files > 0 && outcome !== "away" && (
+          <Button size="sm" variant="outline" onClick={() => go({ kind: "review", repo, task: task.id })}>
+            Review
+          </Button>
+        )}
+        <Button size="sm" variant="outline" onClick={() => go({ kind: "task", repo, task: task.id })}>
+          Thread
+        </Button>
+      </div>
+    </article>
+  );
+}
+
+/** On a version's own thread or review: which one it is, and the way to the
+ *  others. Nothing for a change that is the only one. */
+export function TakeLink({ repo, task }: { repo: string; task: Task | undefined }) {
+  const { go } = useStore();
+  const take = task?.take;
+  if (!take?.card) return null;
+  return (
+    <>
+      <button type="button" className="tv-parent" title="Compare the versions" onClick={() => go({ kind: "versions", repo, card: take.card! })}>
+        Version {take.n} of {take.of}
+      </button>
+      {" · "}
+    </>
+  );
+}

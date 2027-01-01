@@ -607,6 +607,33 @@ Both can stay empty. Any file may change then, and CodeNib runs the project's ow
 tests: `pytest`, `go test`, `cargo test`, or the `test` script of `package.json`.
 A change with no tests to run says *Not verified* on its card and in its review.
 
+### Several versions of one card
+
+For work that is hard to get right the first time, let a card be done two or three
+times and pick the best result. Choose *2 versions* or *3 versions* when you write
+the card, and an agent and a model for each. It costs as much as that many threads.
+
+Every version starts from the files as they are when you start the card, in a
+worktree of its own, and CodeNib does not tell its agent of the others. Files that
+git ignores, such as `.env`, are copied when that version's agent begins. On the board and in
+the sidebar they are one card, which says how many are done and then how many
+passed.
+
+Click the card to compare them: what the check said, how much each one changed,
+how long it took, and whether it changed test files. Versions that broke a limit,
+failed the check or did not finish are folded away, with the reason. One that no
+test was run on is not counted as failed; it says *Not verified*. Fill in *Has to
+pass* to tell good versions from bad ones.
+
+You pick; CodeNib neither ranks nor merges them for you. **Merge this one** merges a
+version and puts the others away: their worktrees go, their branches and
+conversations stay, and **Bring back** opens one again. A worktree that holds
+something its branch cannot keep, such as an ignored file you wrote, stays. **Take none** puts all of
+them away. If none passed, open the thread of one and tell its agent what to change.
+
+Each version has to work without asking you, so a card with several needs *Auto* or
+*Bypass permissions*.
+
 ## Repository docs and the Wiki
 
 A repository's own docs are the Wiki's skeleton. The README and the docs under

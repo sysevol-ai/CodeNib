@@ -1,4 +1,4 @@
-import { AlertTriangle, CircleDashed, FileText, FolderGit2, Github, ListChecks, Play, Plus } from "lucide-react";
+import { AlertTriangle, CircleDashed, FileText, FolderGit2, Github, Layers, ListChecks, Play, Plus } from "lucide-react";
 import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { message, type WriterId } from "@/lib/backend";
 import { beyondLimits, notVerified, whatFailed } from "@/lib/failed";
-import { agentName, isChecking, planWaits, taskInput, threadRoot, type Annotation, type Card, type DocUpdate, type Need, type Task } from "@/lib/model";
+import { agentName, hasEnded, isChecking, planWaits, taskInput, threadRoot, type Annotation, type Card, type DocUpdate, type Maker, type Need, type Task } from "@/lib/model";
+import { worksAlone } from "@/lib/takes";
 import { repoPath, useStore } from "@/lib/store";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { cn } from "@/lib/utils";
@@ -34,6 +35,8 @@ export interface BoardRow {
   what: string;
   /** What it taught, as edits to the docs that wait for review. */
   docs: DocUpdate[];
+  /** All versions of its card, while the person has not picked one. */
+  versions: Task[];
 }
 
 /** What waits on the board and is no thread: edits to the docs from a session
@@ -55,7 +58,8 @@ export interface BoardItem {
 /** Where a thread stands. One that waits for a permission or a go-ahead is
  *  still under way; one that stopped is the person's to look at, and so is one
  *  that is done but taught something the docs lack. */
-function columnOf({ task, need, docs }: BoardRow): Column {
+function columnOf({ task, need, docs, versions }: BoardRow): Column {
+  if (versions.length && !versions.every(hasEnded)) return "doing";
   if (task.status === "queued" || task.status === "running" || planWaits(task)) return "doing";
   return need === "done" && !docs.length ? "done" : "review";
 }
@@ -64,18 +68,19 @@ type Held = { card: Card; repo: string } | { row: BoardRow; from: Column };
 
 /** What letting go in a column does; null where it cannot be let go. Only a
  *  person puts work in Done, and a change gets there by its review. */
-function dropped(held: Held | null, to: Column): "place" | "start" | "ask" | "review" | "resolve" | null {
+function dropped(held: Held | null, to: Column): "place" | "start" | "ask" | "review" | "resolve" | "pick" | null {
   if (!held) return null;
   if ("card" in held) return to === "todo" ? "place" : to === "doing" ? "start" : null;
   const { row, from } = held;
   if (from !== "review") return null;
+  if (row.versions.length) return to === "done" ? "pick" : null;
   if (to === "doing" && row.task.kind === "change") return "ask";
   if (to !== "done") return null;
   if (row.task.status === "needs_review") return "review";
   return row.need === "needs" ? "resolve" : null;
 }
 
-const SAYS = { place: "", start: "Start it", ask: "Say what to change", review: "Merge or open a pull request", resolve: "Mark as read" };
+const SAYS = { place: "", start: "Start it", ask: "Say what to change", review: "Merge or open a pull request", resolve: "Mark as read", pick: "Pick a version" };
 
 /** The threads of every project by how far they are, after what is still to
  *  do. A card is written here, starts when it is dragged to *In progress*,
@@ -142,6 +147,7 @@ export function Board({ rows, items, words, open }: {
       if (does === "start") void start(held.repo, held.card);
     } else if (held) {
       const { repo, task } = held.row;
+      if (does === "pick") open(held.row);
       if (does === "ask") go({ kind: "task", repo, task: task.id });
       if (does === "review") go({ kind: "review", repo, task: task.id });
       if (does === "resolve") resolve(held.row);
@@ -214,14 +220,14 @@ export function Board({ rows, items, words, open }: {
                   onOpen={() => setEditing({ repo, card })}
                   drags={drags({ card, repo }, card.id)}
                   title={card.text}
-                  detail={[several && repoName, agentName(card.agent), card.mode === "plan" && "plans first"].filter(Boolean).join(" · ")}
+                  detail={[several && repoName, makersOf(card), card.mode === "plan" && "plans first"].filter(Boolean).join(" · ")}
                   end={
                     <Button
                       size="icon"
                       variant="ghost"
                       className="board-start"
                       aria-label={`Start: ${card.text.split("\n")[0].slice(0, 80)}`}
-                      title="Start it"
+                      title={card.takes?.length ? `Start it: runs ${card.takes.length + 1} agents` : "Start it"}
                       onClick={(e) => {
                         e.stopPropagation();
                         void start(repo, card);
@@ -231,6 +237,7 @@ export function Board({ rows, items, words, open }: {
                     </Button>
                   }
                 >
+                  {!!card.takes?.length && <span className="board-limit">Runs {card.takes.length + 1} agents, for you to pick one</span>}
                   {card.limits.only && <span className="board-limit">Only {card.limits.only.join(", ")}</span>}
                   {card.limits.command && <span className="board-limit">Has to pass {card.limits.command}</span>}
                 </Item>
@@ -251,8 +258,9 @@ export function Board({ rows, items, words, open }: {
                 );
               }
               const { row } = one;
-              const wrong = key === "review" ? [beyondLimits(row.task), whatFailed(row.task)].filter((w) => !!w) : [];
-              const unsure = row.task.status === "needs_review" ? notVerified(row.task) : null;
+              const lone = !row.versions.length;
+              const wrong = lone && key === "review" ? [beyondLimits(row.task), whatFailed(row.task)].filter((w) => !!w) : [];
+              const unsure = lone && row.task.status === "needs_review" ? notVerified(row.task) : null;
               return (
                 <Item
                   key={`${row.repo}:${row.task.id}`}
@@ -260,7 +268,7 @@ export function Board({ rows, items, words, open }: {
                   className={cn(held && "row" in held && held.row.task.id === row.task.id && "is-held")}
                   onOpen={() => open(row)}
                   drags={key === "review" ? drags({ row, from: key }, row.task.id) : undefined}
-                  kind={isChecking(row.task) && <Kind from="checks">Checking</Kind>}
+                  kind={lone ? isChecking(row.task) && <Kind from="checks">Checking</Kind> : <Kind from="versions">{row.versions.length} versions</Kind>}
                   mark={<StatusMark status={row.need} />}
                   title={row.title}
                   detail={[key !== "done" && row.what, several && row.repoName].filter(Boolean).join(" · ") || agentName(row.task.agent)}
@@ -313,7 +321,7 @@ function cardBelow(e: DragEvent): string {
   return "";
 }
 
-const ICONS = { docs: FileText, github: Github, checks: ListChecks };
+const ICONS = { docs: FileText, github: Github, checks: ListChecks, versions: Layers };
 
 /** What a card is, or what is done to it, where that is not plain from it. */
 function Kind({ from, children }: { from: keyof typeof ICONS; children: ReactNode }) {
@@ -360,7 +368,27 @@ function Item({ id, className, kind, title, detail, mark, end, drags, onOpen, ch
   );
 }
 
+/** Who does a card: "Claude Code and Codex", each named once. */
+function makersOf(card: Card): string {
+  return [...new Set([card, ...(card.takes ?? [])].map((m) => agentName(m.agent)))].join(", ");
+}
+
 const pathsIn = (text: string) => text.split(/[\n,]/).map((p) => p.trim()).filter(Boolean);
+
+const makerOf = ({ agent, model, effort, mode }: Maker): Maker => ({ agent, model, effort, mode });
+
+/** An agent with what the person last chose for it. */
+const usual = (agent: WriterId): Maker => ({ agent, model: taskModel(agent), effort: taskEffort(agent), mode: taskMode(agent) });
+
+function By({ repo, maker, onChange }: { repo: string; maker: Maker; onChange: (change: Partial<Maker>) => void }) {
+  const settings: Settings = { ...maker, agent: maker.agent as WriterId, modes: true, set: onChange };
+  return (
+    <>
+      <AgentPick repo={repo} agent={settings.agent} onPick={(agent) => onChange(usual(agent))} />
+      <SettingPicks repo={repo} settings={settings} />
+    </>
+  );
+}
 
 /** Write a card, or rewrite one. */
 function CardDialog({ repo: first, card, projects, onClose }: { repo: string; card?: Card; projects: { path: string; name: string }[]; onClose: () => void }) {
@@ -369,18 +397,21 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
   const [text, setText] = useState(card?.text ?? "");
   const [only, setOnly] = useState((card?.limits.only ?? []).join(", "));
   const [command, setCommand] = useState(card?.limits.command ?? "");
-  const [by, setBy] = useState(() => {
-    if (card) return { agent: card.agent as WriterId, model: card.model, effort: card.effort, mode: card.mode };
-    return { agent: taskAgent, model: taskModel(taskAgent), effort: taskEffort(taskAgent), mode: taskMode(taskAgent) };
-  });
+  /** Who makes each version, the first being the card's own. */
+  const [makers, setMakers] = useState<Maker[]>(() => (card ? [card, ...(card.takes ?? [])].map(makerOf) : [usual(taskAgent)]));
   const [saving, setSaving] = useState(false);
-  const settings: Settings = { ...by, modes: true, set: (change) => setBy((was) => ({ ...was, ...change })) };
+  const put = (at: number, change: Partial<Maker>) => setMakers((was) => was.map((m, i) => (i === at ? { ...m, ...change } : m)));
+  // A project whose CodeNib is older makes one version.
+  const most = data[repo]?.notes?.takes ?? 1;
+  const used = makers.slice(0, most);
+  const several = used.length > 1;
+  const asks = several && used.some((m) => !worksAlone(m.mode));
   const send = async (method: "POST" | "PUT" | "DELETE") => {
     const path = repoPath(data[repo], `/board/cards${card ? `/${card.id}` : ""}`);
     if (!path || saving) return;
     setSaving(true);
     try {
-      await call(repo, method, path, method === "DELETE" ? undefined : { text, ...by, only: pathsIn(only), command });
+      await call(repo, method, path, method === "DELETE" ? undefined : { text, ...used[0], ...(most > 1 && { takes: used.slice(1) }), only: pathsIn(only), command });
       await refreshNotes(repo);
       onClose();
     } catch (e) {
@@ -388,7 +419,7 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
       setSaving(false);
     }
   };
-  const save = () => void (text.trim() && send(card ? "PUT" : "POST"));
+  const save = () => void (text.trim() && !asks && send(card ? "PUT" : "POST"));
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="add-dialog card-dialog">
@@ -423,13 +454,36 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
                 ))}
               </Pick>
             )}
-            <AgentPick
-              repo={repo}
-              agent={by.agent}
-              onPick={(agent) => setBy({ agent, model: taskModel(agent), effort: taskEffort(agent), mode: taskMode(agent) })}
-            />
-            <SettingPicks repo={repo} settings={settings} />
+            {most > 1 && (
+              <Pick icon={<Layers />} label={several ? `${used.length} versions` : "1 version"} title="How many times it is done, for you to pick one">
+                {Array.from({ length: most }, (_, i) => i + 1).map((n) => (
+                  <Choice
+                    key={n}
+                    on={n === used.length}
+                    label={n === 1 ? "1 version" : `${n} versions`}
+                    detail={n === 1 ? undefined : `runs ${n} agents`}
+                    onPick={() => setMakers((was) => Array.from({ length: n }, (_, i) => was[i] ?? was[0]))}
+                  />
+                ))}
+              </Pick>
+            )}
+            {!several && <By repo={repo} maker={used[0]} onChange={(change) => put(0, change)} />}
           </div>
+          {several && (
+            <ol className="card-makers">
+              {used.map((m, i) => (
+                <li key={i} className="card-by" aria-label={`Version ${i + 1}`}>
+                  <span className="card-n">{i + 1}</span>
+                  <By repo={repo} maker={m} onChange={(change) => put(i, change)} />
+                </li>
+              ))}
+            </ol>
+          )}
+          {asks && (
+            <p className="card-asks" role="status">
+              Several versions need Auto or Bypass permissions: in another mode each of them would stop to ask you.
+            </p>
+          )}
           <label className="card-field">
             <span>May change only</span>
             <Input value={only} placeholder="Any file" onChange={(e) => setOnly(e.target.value)} spellCheck={false} />
@@ -438,7 +492,11 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
           <label className="card-field">
             <span>Has to pass</span>
             <Input value={command} placeholder="The project's tests" onChange={(e) => setCommand(e.target.value)} spellCheck={false} />
-            <small>A command CodeNib runs in the change's worktree when the agent is done</small>
+            <small>
+              {several && !command.trim()
+                ? "Tells good versions from bad ones. Without it, only the project's tests do, if it has any."
+                : "A command CodeNib runs in the change's worktree when the agent is done"}
+            </small>
           </label>
           <DialogFooter className="card-foot">
             {card && (
@@ -449,7 +507,7 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving || !text.trim()}>
+            <Button type="submit" disabled={saving || asks || !text.trim()}>
               {card ? "Save" : "Add"}
             </Button>
           </DialogFooter>

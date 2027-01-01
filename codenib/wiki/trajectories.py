@@ -460,7 +460,9 @@ def _task_thread(repo: Path, task: Any, light: bool) -> Thread:
         started=task.created,
         updated=task.finished or task.started or task.created,
         branch=task.branch,
-        outcome=task.status,
+        # A version of a card put away when another was picked says nothing the
+        # picked one does not: no document is read against it.
+        outcome="not picked" if task.take.get("picked") is False else task.status,
         session=str(getattr(task, "session", "") or ""),
     )
     store = AnnotationStore(repo)

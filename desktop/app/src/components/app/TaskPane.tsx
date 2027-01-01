@@ -96,6 +96,7 @@ import { useLineNotes } from "./LineNotes";
 import { FileRows, PulledFiles, type Changed, type Pulled } from "./ChangedFiles";
 import { HunkDiff, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
+import { TakeLink } from "./TakesView";
 import { PaneEdge } from "./PaneEdge";
 import { RepoContents } from "./ContextPane";
 import type { Trail } from "./RepoFiles";
@@ -2655,10 +2656,13 @@ export function TaskView({
       <header className="tv-head">
         <StatusMark status={need} />
         <span className="tp-sub">
+          <TakeLink repo={repo} task={task} />
           {task.asking?.length && running
             ? `${agentName(task.agent)} asks for your OK`
             : running
             ? workingOn(task, doing)
+            : task.take?.picked === false
+              ? "Not picked"
             : task.error === STOPPED
               ? "Stopped"
               : task.joining === "waiting"
@@ -2865,6 +2869,8 @@ export function TaskView({
                   placeholder={
                     forkAt
                       ? "What should the fork do?"
+                      : task.take?.picked === false
+                      ? "Bring this version back to go on with it"
                       : running
                       ? workingHint(task, agentName(task.agent))
                       : planWaits(task)

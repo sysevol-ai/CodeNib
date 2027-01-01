@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import shlex
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -13,10 +15,36 @@ import pytest
 from codenib.annotations import (
     AnnotationError,
     AnnotationStore,
+    Task,
     TaskStore,
     board,
+    letters,
     limits,
+    takes,
+    titles,
+    versions,
+    workspace,
 )
+from codenib.annotations.agents import CommandAgent
+from codenib.annotations.hunks import all_hunks, parse_patch
+from codenib.annotations.runner import (
+    accept,
+    dispatch,
+    reject,
+    run_task,
+    start_follow_up,
+    task_patch,
+)
+from codenib.wiki import trajectories
+from codenib.work.board import load_board
+from codenib.work.git import apart_from
+
+
+def _git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    )
+    return done.stdout
 
 
 def test_cards_keep_their_order_and_are_no_tasks(git_repo: Path) -> None:
@@ -37,9 +65,10 @@ def test_a_started_card_is_a_thread_once(git_repo: Path) -> None:
     held = limits.clean(["calc.py"], "true")
     card = board.add(git_repo, "Fix add", model="opus", limits=held)
 
-    task = board.start(git_repo, card.id)
+    (task,) = board.start(git_repo, card.id)
 
     assert (task.kind, task.status, task.model) == ("change", "queued", "opus")
+    assert (task.take, task.base) == ({}, "")
     assert TaskStore(git_repo).get(task.id).limits == held
     asked = AnnotationStore(git_repo).get(task.inputs[0])
     # Its agent finds out whether it is a question or a change.
@@ -118,3 +147,327 @@ def test_a_command_that_hangs_is_stopped(
     monkeypatch.setattr(limits, "TIMEOUT_SECONDS", 0.3)
     late = limits.run("sleep 30 & sleep 30", git_repo, git_repo, tmp_path / "run")
     assert late["status"] == "timeout" and late["seconds"] < 10
+
+
+def _run(repo: Path, task: Task, agent: object) -> Task:
+    return run_task(repo, task.id, page_lookup=lambda _: {}, agent=agent)
+
+
+def _three(repo: Path) -> list:
+    card = board.add(repo, "Fix add", takes=[{"agent": "codex"}, {"model": "opus"}])
+    return board.start(repo, card.id)
+
+
+def test_versions_start_from_the_same_files(git_repo: Path, fake_agent) -> None:
+    (git_repo / "mine.txt").write_text("not committed")
+    one, two, three = _three(git_repo)
+    assert [t.take["n"] for t in (one, two, three)] == [1, 2, 3]
+    assert [t.agent for t in (one, two, three)] == ["claude-code", "codex", one.agent]
+    assert board.cards(git_repo) == []
+
+    assert _run(git_repo, one, fake_agent).status == "needs_review"
+    # The person goes on while the others still wait for their turn.
+    (git_repo / "mine.txt").write_text("changed since")
+    (git_repo / "later.txt").write_text("new")
+    done = _run(git_repo, three, fake_agent)
+
+    assert done.base == one.base == two.base
+    assert (Path(done.worktree) / "mine.txt").read_text() == "not committed"
+    assert not (Path(done.worktree) / "later.txt").exists()
+    assert [f["path"] for f in done.diff["files"]] == ["calc.py"]
+
+
+def test_versions_do_not_hear_of_each_other(git_repo: Path, fake_agent) -> None:
+    one, two, _ = _three(git_repo)
+    own = AnnotationStore(git_repo).create(kind="request", text="Another")
+    other = dispatch(git_repo, [own.id], wait=True)
+    for task in (one, two, other):
+        _run(git_repo, task, fake_agent)
+
+    one = TaskStore(git_repo).get(one.id)
+    assert [each.id for each in letters.threads(git_repo, one)] == [other.id]
+    with pytest.raises(AnnotationError):
+        letters.post(git_repo, one.id, two.id, "What did you do?")
+
+
+def test_a_version_is_not_told_the_work_of_another(git_repo: Path, fake_agent) -> None:
+    one, two, three = _three(git_repo)
+    alone = board.start(git_repo, board.add(git_repo, "Fix add").id)[0]
+    done = [_run(git_repo, task, fake_agent) for task in (one, two, alone)]
+    # What its hooks read, in its worktree, while others are at work.
+    seen = [{c.path.name for c in load_board(t.worktree).others()} for t in done]
+    assert seen[0] == seen[1] == {alone.id.lower()}
+    assert seen[2] == {one.id.lower(), two.id.lower()}
+    kept = {path.name for path in apart_from(done[0].worktree)}
+    assert kept == {two.id.lower(), three.id.lower()}
+
+
+def test_versions_have_the_same_things_staged(
+    git_repo: Path, fake_agent, tmp_path: Path
+) -> None:
+    (git_repo / "ready.txt").write_text("staged")
+    _git(git_repo, "add", "ready.txt")
+    one, two, _ = _three(git_repo)
+    _git(git_repo, "reset", "-q")
+    seen = tmp_path / "staged"
+    # What the agent finds, before CodeNib commits what it did.
+    look = f'git diff --cached --name-only >> {shlex.quote(str(seen))}; exec "$@"'
+    agent = CommandAgent(["sh", "-c", look, "sh", *fake_agent.command], name="fake")
+    for task in (one, two):
+        assert _run(git_repo, task, agent).status == "needs_review"
+    assert seen.read_text().split() == ["ready.txt", "ready.txt"]
+
+
+def test_versions_share_one_name(git_repo: Path) -> None:
+    one, two, three = _three(git_repo)
+    asked = []
+
+    def name(agent: str, prompt: str) -> dict:
+        asked.append(prompt)
+        return {"title": "Add adds"}
+
+    # Alike as they are, none needs a name to tell it from the others.
+    assert titles.name(git_repo, one.id, ask=name) == ""
+    board.start(git_repo, board.add(git_repo, "Fix add").id)
+    assert titles.name(git_repo, two.id, ask=name) == ""
+    assert titles.name(git_repo, one.id, ask=name) == "Add adds"
+    assert len(asked) == 1
+    assert {TaskStore(git_repo).get(t.id).title for t in (one, two, three)} == {
+        "Add adds"
+    }
+
+
+def test_picking_a_version_puts_the_others_away(git_repo: Path, fake_agent) -> None:
+    one, two, three = _three(git_repo)
+    tasks = TaskStore(git_repo)
+    _run(git_repo, one, fake_agent)
+    with pytest.raises(AnnotationError, match="2 versions .* still being made"):
+        accept(git_repo, one.id, mode="merge")
+    _run(git_repo, two, fake_agent)
+    tasks.update(three.id, status="failed", error="over its limit")
+    folder = Path(tasks.get(two.id).worktree)
+    (folder / "by-hand.txt").write_text("the person's")
+
+    assert accept(git_repo, one.id, mode="merge").take["picked"] is True
+    assert "a + b" in (git_repo / "calc.py").read_text()
+    left = tasks.get(two.id)
+    assert (left.status, left.take["picked"]) == ("rejected", False)
+    assert not folder.exists()
+    kept = _git(git_repo, "show", "--stat", "--format=", left.branch)
+    assert "by-hand.txt" in kept
+    assert left.worktree == ""
+    assert tasks.get(three.id).take["was"] == "failed"
+    assert AnnotationStore(git_repo).get(two.inputs[0]).status == "rejected"
+
+    back = takes.bring_back(git_repo, two.id)
+    assert (back.status, back.parked) == ("needs_review", "")
+    assert set(back.take) == {"card", "n", "of", "staged"}
+    assert (Path(back.worktree) / "by-hand.txt").read_text() == "the person's"
+    # An edit of theirs, as it was: the change to review does not have it.
+    assert "?? by-hand.txt" in _git(Path(back.worktree), "status", "--short")
+    assert apart_from(back.worktree)
+    with pytest.raises(AnnotationError, match="not put away"):
+        takes.bring_back(git_repo, two.id)
+
+
+def test_a_version_with_a_file_of_its_own_keeps_its_folder(
+    git_repo: Path, fake_agent
+) -> None:
+    (git_repo / ".gitignore").write_text("*.secret\n")
+    one, two, three = _three(git_repo)
+    for task in (one, two, three):
+        _run(git_repo, task, fake_agent)
+    folder = Path(TaskStore(git_repo).get(two.id).worktree)
+    (folder / "mine.secret").write_text("nowhere else")
+    accept(git_repo, one.id, mode="merge")
+    assert (folder / "mine.secret").exists()
+    assert not Path(three.worktree or folder.with_name(three.id.lower())).exists()
+    # There is a worktree, but it goes on only once it is back.
+    with pytest.raises(AnnotationError, match="bring it back first"):
+        start_follow_up(git_repo, two.id, "Go on")
+    with pytest.raises(AnnotationError, match="bring it back first"):
+        versions.keep(git_repo, two.id, "1")
+    assert takes.bring_back(git_repo, two.id).worktree == str(folder)
+    assert (folder / "mine.secret").read_text() == "nowhere else"
+
+
+def test_the_persons_own_branch_is_left_alone(git_repo: Path, fake_agent) -> None:
+    (git_repo / ".gitignore").write_text("*.secret\n")
+    one, two, three = _three(git_repo)
+    for task in (one, two, three):
+        _run(git_repo, task, fake_agent)
+    folder = Path(TaskStore(git_repo).get(two.id).worktree)
+    (folder / "mine.secret").write_text("keeps the folder")
+    (folder / "by-hand.txt").write_text("the person's")
+    accept(git_repo, one.id, mode="merge")
+    _git(folder, "switch", "-q", "-c", "mine")
+    tip = _git(folder, "rev-parse", "HEAD")
+    with pytest.raises(AnnotationError, match="is on another branch"):
+        takes.bring_back(git_repo, two.id)
+    assert _git(folder, "rev-parse", "HEAD") == tip
+    _git(folder, "switch", "-q", TaskStore(git_repo).get(two.id).branch)
+    takes.bring_back(git_repo, two.id)
+    assert "?? by-hand.txt" in _git(folder, "status", "--short")
+
+
+def test_bringing_back_can_be_tried_again(
+    git_repo: Path, fake_agent, monkeypatch
+) -> None:
+    one, two, three = _three(git_repo)
+    for task in (one, two, three):
+        _run(git_repo, task, fake_agent)
+    folder = Path(TaskStore(git_repo).get(two.id).worktree)
+    (folder / "by-hand.txt").write_text("the person's")
+    accept(git_repo, one.id, mode="merge")
+
+    def full(*_args, **_kwargs) -> None:
+        raise OSError("no space left")
+
+    # Its worktree is there by then, and holds the branch.
+    with monkeypatch.context() as broken:
+        broken.setattr(workspace, "carry", full)
+        with pytest.raises(AnnotationError, match="no space"):
+            takes.bring_back(git_repo, two.id)
+    assert str(folder) not in _git(git_repo, "worktree", "list")
+    away = TaskStore(git_repo).get(two.id)
+    assert (away.status, away.worktree, away.parked) == ("rejected", "", "")
+    back = takes.bring_back(git_repo, two.id)
+    assert back.status == "needs_review"
+    assert "?? by-hand.txt" in _git(folder, "status", "--short")
+
+
+def test_no_turn_starts_while_one_is_picked(
+    git_repo: Path, fake_agent, monkeypatch
+) -> None:
+    one, two, three = _three(git_repo)
+    for task in (one, two, three):
+        _run(git_repo, task, fake_agent)
+    said = []
+
+    def ask() -> None:
+        with pytest.raises(AnnotationError, match="in use now") as refused:
+            start_follow_up(git_repo, two.id, "Go on")
+        said.append(refused)
+
+    monkeypatch.setattr(takes, "WAIT_SECONDS", 0.1)
+    with takes.picking(git_repo, one):
+        other = threading.Thread(target=ask)
+        other.start()
+        other.join(10)
+    assert len(said) == 1
+    assert TaskStore(git_repo).get(two.id).status == "needs_review"
+
+    # One that waited looks again, and another card is not held up.
+    alone = _three(git_repo)[0]
+    _run(git_repo, alone, fake_agent)
+    monkeypatch.setattr(takes, "WAIT_SECONDS", 10)
+    late = []
+
+    def wait() -> None:
+        with pytest.raises(AnnotationError, match="bring it back first") as refused:
+            start_follow_up(git_repo, two.id, "Go on")
+        late.append(refused)
+
+    with takes.picking(git_repo, one):
+        other = threading.Thread(target=wait)
+        other.start()
+        aside = threading.Thread(target=start_follow_up, args=(git_repo, alone.id, "?"))
+        aside.start()
+        aside.join(10)
+        assert TaskStore(git_repo).get(alone.id).status == "running"
+        accept(git_repo, one.id, mode="merge")
+    other.join(10)
+    assert len(late) == 1
+    with pytest.raises(AnnotationError, match="version 1 was picked"):
+        takes.pick_none(git_repo, one.id)
+
+
+def test_a_version_taken_in_part_is_the_pick(git_repo: Path, fake_agent) -> None:
+    one, two, three = _three(git_repo)
+    tasks = TaskStore(git_repo)
+    _run(git_repo, one, fake_agent)
+    with pytest.raises(AnnotationError, match="still being made"):
+        takes.pick_none(git_repo, two.id)
+    for task in (two, three):
+        _run(git_repo, task, fake_agent)
+    hunks = [h.id for h in all_hunks(parse_patch(task_patch(git_repo, one.id)))]
+    # As after the first of two hunks was applied.
+    diff = {**tasks.get(one.id).diff, "accepted": ["0"]}
+    tasks.update(one.id, diff=diff)
+    with pytest.raises(AnnotationError, match="version 1 is already applied"):
+        takes.pick_none(git_repo, two.id)
+    with pytest.raises(AnnotationError, match="version 1 is already applied"):
+        accept(git_repo, two.id, mode="merge")
+    assert reject(git_repo, one.id, hunks).take["picked"] is True
+    assert tasks.get(two.id).take["picked"] is False
+
+
+def test_one_discarded_is_not_brought_back(git_repo: Path, fake_agent) -> None:
+    one, two, three = _three(git_repo)
+    for task in (one, two, three):
+        _run(git_repo, task, fake_agent)
+    assert "was" not in reject(git_repo, two.id).take
+    assert TaskStore(git_repo).get(three.id).status == "needs_review"
+    with pytest.raises(AnnotationError, match="not put away"):
+        takes.bring_back(git_repo, two.id)
+
+
+def test_two_versions_are_not_taken_at_once(
+    git_repo: Path, fake_agent, monkeypatch
+) -> None:
+    one, two, three = _three(git_repo)
+    for task in (one, two, three):
+        _run(git_repo, task, fake_agent)
+    pick, second = takes.pick, []
+
+    def slowly(repo: Path, task: Task, state=None) -> Task:
+        def also() -> None:
+            with pytest.raises(AnnotationError, match="not waiting for review"):
+                accept(git_repo, two.id, mode="apply")
+            second.append(True)
+
+        other = threading.Thread(target=also)
+        if task.id == one.id:
+            other.start()
+            other.join(0.5)
+            assert not second
+        try:
+            return pick(repo, task, state)
+        finally:
+            threads.append(other)
+
+    threads: list = []
+    monkeypatch.setattr(takes, "pick", slowly)
+    accept(git_repo, one.id, mode="merge")
+    threads[0].join(10)
+    assert second == [True]
+
+
+def test_none_of_the_versions_is_taken(git_repo: Path, fake_agent) -> None:
+    one, two, three = _three(git_repo)
+    tasks = TaskStore(git_repo)
+    _run(git_repo, one, fake_agent)
+    with pytest.raises(AnnotationError, match="still being made"):
+        takes.pick_none(git_repo, one.id)
+    _run(git_repo, two, fake_agent)
+    tasks.update(three.id, status="failed", error="over its limit")
+    takes.pick_none(git_repo, one.id)
+
+    for each in (one, two, three):
+        away = tasks.get(each.id)
+        assert (away.status, away.take["picked"]) == ("rejected", False)
+        # No document is read against what nobody took.
+        thread = trajectories.load(git_repo, f"codenib:{each.id}")
+        assert thread.outcome == "not picked"
+    assert "a + b" not in (git_repo / "calc.py").read_text()
+    alone = board.start(git_repo, board.add(git_repo, "Fix add").id)[0]
+    with pytest.raises(AnnotationError, match="not one of several"):
+        takes.pick_none(git_repo, alone.id)
+
+
+def test_a_card_done_once_is_picked_from_nothing(git_repo: Path, fake_agent) -> None:
+    alone = board.start(git_repo, board.add(git_repo, "Fix add").id)[0]
+    others = _three(git_repo)
+    _run(git_repo, alone, fake_agent)
+    assert accept(git_repo, alone.id, mode="merge").take == {}
+    assert {TaskStore(git_repo).get(t.id).status for t in others} == {"queued"}

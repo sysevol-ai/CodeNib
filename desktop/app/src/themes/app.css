@@ -1023,6 +1023,131 @@ mark.anchor.is-focus {
   color: var(--ink-2);
 }
 
+/* ---------- the versions of a card, side by side ---------- */
+.take-page {
+  max-width: 1160px;
+}
+
+.take-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.take {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  /* One left alone is no wider than two would be. */
+  max-width: 560px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.take p,
+.take-head {
+  margin: 0;
+}
+
+.take-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.take-head > span {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted-ink);
+}
+
+.take-said,
+.take-tests {
+  display: flex;
+  gap: 8px;
+  color: var(--ink-2);
+}
+
+.take-said > svg,
+.take-said > .status-mark,
+.take-tests > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+}
+
+.take-said > span:last-child {
+  min-width: 0;
+}
+
+.take-said.is-passed > svg {
+  color: var(--ok);
+}
+
+.take-said.is-failed > svg,
+.take-said.is-error > svg {
+  color: var(--warn);
+}
+
+.take-detail {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--muted-ink);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.take-size {
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.take-added {
+  color: var(--ok);
+}
+
+.take-deleted {
+  color: var(--danger);
+}
+
+.take-words {
+  overflow-wrap: anywhere;
+}
+
+.take-words.is-short {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+
+/* The buttons of all versions stand in one line. */
+.take-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.take-more > summary {
+  padding-inline: 0;
+}
+
+.take-more .take-grid {
+  margin-top: 8px;
+}
+
 .hunk {
   border: var(--box) solid var(--line);
   border-radius: var(--radius);
@@ -1484,6 +1609,32 @@ mark.anchor.is-focus {
 .card-field small {
   font-size: inherit;
   color: var(--muted-ink);
+}
+
+/* Who makes each version, one line each. */
+.card-makers {
+  display: grid;
+  gap: 4px;
+  margin: -8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-makers .card-by {
+  align-items: center;
+}
+
+.card-n {
+  width: 20px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--muted-ink);
+}
+
+.card-asks {
+  margin: 0;
+  font-size: 13px;
+  color: var(--warn);
 }
 
 .card-foot .card-delete {

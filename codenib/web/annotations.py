@@ -55,6 +55,7 @@ from ..annotations import (
     comments,
     letters,
     pictures,
+    takes,
     travel,
     versions,
 )
@@ -466,10 +467,15 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
     active = tasks.active()
     if active is not None and active not in shown:
         shown.append(active)
+    # The versions of one card are compared, so they come together.
+    cards = {t.take.get("card") for t in shown if t.take}
+    if cards:
+        known = {t.id for t in shown}
+        shown = [t for t in recent if t.id in known or t.take.get("card") in cards]
     return {
         "annotations": [a.to_json() for a in annotations],
         "tasks": [t.to_json() for t in shown],
-        **({} if space.hosted else {"cards": _cards(repo)}),
+        **({} if space.hosted else {"cards": _cards(repo), "takes": takes.MOST}),
         "agents": _hosted_agents() if space.hosted else detect_agents(),
         "kinds": list(HUMAN_KINDS),
         "mode": "hosted" if space.hosted else "local",
@@ -1164,7 +1170,13 @@ async def rename_task(
     tasks = TaskStore(space.repo, space.state)
     title = " ".join(body.title.split())
     try:
-        return (await asyncio.to_thread(tasks.update, task_id, title=title)).to_json()
+        task = await asyncio.to_thread(tasks.update, task_id, title=title)
+        # The versions of one card go by one name.
+        for other in await asyncio.to_thread(
+            takes.others, space.repo, task, space.state
+        ):
+            await asyncio.to_thread(tasks.update, other.id, title=title)
+        return task.to_json()
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

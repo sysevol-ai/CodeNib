@@ -112,6 +112,12 @@ class Task:
     #: What the person lets it touch and has it pass, and the files it touched
     #: besides: ``{"only", "command", "outside"}`` (see ``limits``).
     limits: Dict[str, Any] = field(default_factory=dict)
+    #: Which of several tries at one card this is: ``{"card", "n", "of"}``, and
+    #: once the person picked one, ``picked`` (see ``takes``); {} for a card
+    #: done once.
+    take: Dict[str, Any] = field(default_factory=dict)
+    #: How many seconds its agent worked and its checks ran, over all turns.
+    worked: float = 0.0
     #: The versions it tried of code that has to be fast, and what was measured
     #: of each: ``{"chips", "versions", "now"}``.
     trials: Dict[str, Any] = field(default_factory=dict)

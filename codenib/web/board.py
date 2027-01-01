@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ..annotations import board, limits
+from ..annotations import board, limits, takes
 from ..annotations.agents import AGENTS, EFFORTS
 from ..annotations.model import AnnotationError
 from . import annotations as wiki
@@ -24,14 +24,21 @@ from . import annotations as wiki
 router = APIRouter()
 
 
-class CardIn(BaseModel):
-    text: str = Field(min_length=1, max_length=20_000)
+class MakerIn(BaseModel):
+    """Who does a card, and how."""
+
     agent: str = "claude-code"
     model: str = Field(
         default="", max_length=64, pattern=r"^([A-Za-z0-9][A-Za-z0-9._:\[\]-]*)?$"
     )
     effort: str = Field(default="", max_length=32)  # one of its ``EFFORTS``
     mode: wiki.Mode = ""
+
+
+class CardIn(MakerIn):
+    text: str = Field(min_length=1, max_length=20_000)
+    #: Who else does it, for the person to pick one of the results.
+    takes: List[MakerIn] = Field(default_factory=list, max_length=takes.MOST - 1)
     #: The files its change may touch; none for any.
     only: List[str] = Field(default_factory=list, max_length=limits.MOST_PATHS)
     #: What its change has to pass; "" for the project's tests.
@@ -52,7 +59,7 @@ async def _local(request: Request, repo_id: str) -> wiki.Space:
     return space
 
 
-def _kept(body: CardIn) -> Dict[str, Any]:
+def _check(body: MakerIn) -> None:
     if body.agent not in AGENTS:
         raise HTTPException(
             status_code=400, detail=f"No adapter for {body.agent!r} yet"
@@ -62,6 +69,17 @@ def _kept(body: CardIn) -> Dict[str, Any]:
             status_code=422, detail=f"{body.agent} takes no effort {body.effort!r}"
         )
     wiki._check_mode(body.agent, body.mode)
+
+
+def _kept(body: CardIn) -> Dict[str, Any]:
+    for each in (body, *body.takes):
+        _check(each)
+        if body.takes and each.mode not in takes.ALONE:
+            raise HTTPException(
+                status_code=422,
+                detail="Several versions need Auto or Bypass permissions: in "
+                "another mode each of them would stop to ask you",
+            )
     try:
         held = limits.clean(body.only, body.command)
     except AnnotationError as exc:
@@ -118,16 +136,42 @@ async def delete_card(repo_id: str, card_id: str, request: Request) -> dict:
 
 @router.post("/api/repos/{repo_id}/board/cards/{card_id}/start")
 async def start_card(repo_id: str, card_id: str, request: Request) -> dict:
-    """Start the card's work: now, or once a running task makes room."""
+    """Start the card's work: now, or once a running task makes room. The
+    first of its tasks, when it is done several times."""
 
     space = await _local(request, repo_id)
 
     def begin() -> dict:
-        task = board.start(space.repo, card_id)
-        wiki._launch(space, task.id, wiki._agent_of(task))
-        return task.to_json()
+        made = board.start(space.repo, card_id)
+        for task in made:
+            wiki._launch(space, task.id, wiki._agent_of(task))
+        return made[0].to_json()
 
     try:
         return await asyncio.to_thread(begin)
     except AnnotationError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/api/repos/{repo_id}/board/takes/{task_id}/back")
+async def bring_back(repo_id: str, task_id: str, request: Request) -> dict:
+    """Open a version again that was put away when another was picked."""
+
+    space = await _local(request, repo_id)
+    try:
+        task = await asyncio.to_thread(takes.bring_back, space.repo, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return task.to_json()
+
+
+@router.post("/api/repos/{repo_id}/board/takes/{task_id}/none")
+async def pick_none(repo_id: str, task_id: str, request: Request) -> dict:
+    """Take none of the versions this one belongs to: put them all away."""
+
+    space = await _local(request, repo_id)
+    try:
+        await asyncio.to_thread(takes.pick_none, space.repo, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"ok": True}

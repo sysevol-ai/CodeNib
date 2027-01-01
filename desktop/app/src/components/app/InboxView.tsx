@@ -8,8 +8,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ago,
   isAnswer,
+  laneNeed,
+  lanesOf,
   planWaits,
-  taskNeed,
   taskPlace,
   taskTitle,
   threadNeeds,
@@ -27,6 +28,7 @@ import { projectsOnce } from "@/lib/machines";
 import { checkoutOf } from "@/lib/places";
 import { repoPath, useStore, type RepoData } from "@/lib/store";
 import { StepList, useTaskEvents } from "./TaskPane";
+import { tally } from "@/lib/takes";
 import { readMarks, useMarksVersion } from "@/lib/threadMarks";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Board, type BoardItem } from "./Board";
@@ -68,6 +70,8 @@ interface Row {
   age: string;
   /** What it taught, as edits to the docs that wait for review. */
   docs: DocUpdate[];
+  /** All versions of its card, while the person has not picked one. */
+  versions: Task[];
 }
 
 function what(task: Task, need: Need, annotations: Annotation[]): string {
@@ -94,8 +98,8 @@ function rowsOf(
   const titles = new Map<string, string>([
     ...(d?.tree?.docs ?? []).map((doc) => [doc.id, doc.path === "README.md" ? "README" : doc.title] as [string, string]),
   ]);
-  return (d?.notes?.tasks ?? []).map((task) => {
-    const need = taskNeed(task, annotations);
+  return lanesOf(d?.notes?.tasks ?? []).map(({ task, versions }) => {
+    const need = laneNeed({ task, versions }, annotations);
     const place = taskPlace(task, annotations);
     const tree = worktrees.find((c) => c.task === task.id.toUpperCase());
     return {
@@ -109,10 +113,11 @@ function rowsOf(
       place,
       placeTitle:
         place.kind === "file" ? place.file : place.kind === "page" ? (titles.get(place.page) ?? place.page) : "",
-      what: what(task, need, annotations),
+      what: versions.length ? tally(versions, annotations) : what(task, need, annotations),
+      versions,
       age: ago(task.finished || task.created),
       docs: (d?.docUpdates?.proposals ?? []).filter(
-        (u) => u.status === "needs_review" && u.thread.source === "codenib" && u.thread.id === task.id,
+        (u) => u.status === "needs_review" && u.thread.source === "codenib" && (u.thread.id === task.id || versions.some((v) => v.id === u.thread.id)),
       ),
     };
   });
@@ -253,7 +258,8 @@ export function InboxView() {
   // A task opens as its own view, as the sidebar opens it (a change that
   // waits for review, its review); where it was asked, the page or the file,
   // is the second button. No page takes on a task's worktree by this.
-  const open = (row: Pick<Row, "repo" | "task">) => {
+  const open = (row: Pick<Row, "repo" | "task" | "versions">) => {
+    if (row.versions.length) return go({ kind: "versions", repo: row.repo, card: row.task.take!.card! });
     if (row.task.status === "needs_review") return go({ kind: "review", repo: row.repo, task: row.task.id });
     return go({ kind: "task", repo: row.repo, task: row.task.id });
   };
@@ -398,8 +404,8 @@ export function InboxView() {
         <button
           type="button"
           className="task-row"
-          aria-expanded={isOpen}
-          onClick={() => setExpanded(isOpen ? null : key)}
+          aria-expanded={row.versions.length ? undefined : isOpen}
+          onClick={() => (row.versions.length ? open(row) : setExpanded(isOpen ? null : key))}
         >
           <StatusMark status={row.need} />
           <span className="task-main">

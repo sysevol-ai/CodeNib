@@ -58,12 +58,12 @@ import {
 } from "@/components/ui/sidebar";
 import { backend, message, type RepoView } from "@/lib/backend";
 import { useAgent } from "@/lib/agent";
-import { ago, holdPlace, placeOf, type HeldPlace, type Need, taskNeed, threadNeeds, type RecentThread, type Subagent, type Task } from "@/lib/model";
+import { ago, holdPlace, needing, placeOf, type HeldPlace, type Need, threadNeeds, type RecentThread, type Subagent, type Task } from "@/lib/model";
 import { listedSubagents, subagentNeed } from "@/lib/subagents";
 import { listedId, placeName, projectsOnce, projectThreads, THIS_MAC, type ListedThread, type Once } from "@/lib/machines";
 import { forgetPlacing, isGoing, stopPlacing, usePlacing } from "@/lib/placing";
 import { comingAt, comingProject, dropThread, type NewThread, ownThread, showThread, threadTitle, useAllNewThreads } from "@/lib/newThreads";
-import { useStore } from "@/lib/store";
+import { threadView, useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
 import { changeMarks, cleanTag, readMarks, tagsIn, toggleTag, useMarksVersion } from "@/lib/threadMarks";
 import { onTreeKey } from "@/lib/treeKeys";
@@ -324,7 +324,11 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
       : view.kind !== "start" && agent.open
         ? (agent.talks[at.path] ?? null)
         : null;
-  const current = at && task ? listedId(at.path, task) : null;
+  // Versions of one card share a row, whichever of them is in view.
+  const inRow = listed.find(
+    (t) => t.versions && t.repo === at && (view.kind === "versions" ? t.versions.card === view.card : !!task && t.versions.ids.includes(task)),
+  );
+  const current = inRow?.id ?? (at && task ? listedId(at.path, task) : null);
   // Its row keeps the place it had when it was opened, until another is.
   const [held, setHeld] = useState<HeldPlace | null>(null);
   const place = current && current !== held?.id ? placeOf(listed, current) : null;
@@ -480,7 +484,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
               <ContextMenuTrigger asChild>
                 <SidebarMenuSubButton
                   isActive={current === t.id && !inside}
-                  onClick={() => go({ kind: "task", repo: t.repo.path, task: t.task })}
+                  onClick={() => go(threadView(t.repo.path, t, t.task))}
                   className="sb-task"
                   data-task={t.task}
                   data-current={current === t.id && !inside ? "yes" : undefined}
@@ -503,7 +507,13 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
                     </span>
                   ))}
                   {isPinned && <Pin className="sb-pin" aria-label="Pinned" />}
-                  <span className="sb-task-age">{ago(t.at)}</span>
+                  {t.versions && t.need === "working" ? (
+                    <span className="sb-task-age" data-count="yes" title="Versions that are done">
+                      {t.versions.ended} of {t.versions.ids.length}
+                    </span>
+                  ) : (
+                    <span className="sb-task-age">{ago(t.at)}</span>
+                  )}
                   <Where place={place} />
                 </SidebarMenuSubButton>
               </ContextMenuTrigger>
@@ -633,10 +643,7 @@ function ProjectTree({ project: { repo, on, all } }: { project: Once }) {
   useEffect(() => {
     if (arrives) setExpanded(true);
   }, [arrives]);
-  const needs = all.reduce((n, r) => {
-    const notes = data[r.path]?.notes;
-    return n + (notes?.tasks.filter((t) => taskNeed(t, notes.annotations) === "needs").length ?? 0);
-  }, 0);
+  const needs = all.reduce((n, r) => n + needing(data[r.path]?.notes), 0);
   // It keeps one name, also where a machine writes that in another way.
   const { name } = all.find((r) => !r.alias) ?? all[0];
   // Its name goes to the project, where a task starts, and opens its list;
@@ -739,7 +746,6 @@ export function AppSidebar() {
     useStore();
   const needs = repos.reduce((sum, repo) => {
     const d = data[repo.path];
-    const annotations = d?.notes?.annotations ?? [];
     const proposals =
       (d?.revisions ?? []).filter((r) => r.status === "needs_review").length +
       (d?.docUpdates?.proposals ?? []).filter((p) => p.status === "needs_review" && p.thread.source !== "docs")
@@ -748,7 +754,7 @@ export function AppSidebar() {
       sum +
       proposals +
       threadNeeds(d?.threads) +
-      (d?.notes?.tasks ?? []).filter((t) => taskNeed(t, annotations) === "needs").length
+      needing(d?.notes)
     );
   }, 0);
   const using = "repo" in view ? view.repo : "";

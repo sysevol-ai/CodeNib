@@ -38,6 +38,8 @@ export type View =
   | { kind: "start"; repo: string }
   | { kind: "page"; repo: string; page: string; checkout?: string }
   | { kind: "review"; repo: string; task: string }
+  /** The versions made of one card, side by side, for the person to pick one. */
+  | { kind: "versions"; repo: string; card: string }
   /** A task as its own screen: its steps, what it changed, how to end it; or
    *  the steps of one of its subagents, by the call that started it. */
   | { kind: "task"; repo: string; task: string; inside?: string }
@@ -51,6 +53,11 @@ export type View =
   /** The repository's files, as a mode of the page the person came from. */
   | { kind: "files"; repo: string; page: string; file?: string; checkout?: string; line?: number }
   /** The repository's architecture (the page is where the person came from). */
+
+/** Where a thread of a list opens: several versions of a card are compared. */
+export function threadView(repo: string, thread: Pick<RecentThread, "versions">, task: string): View {
+  return thread.versions ? { kind: "versions", repo, card: thread.versions.card } : { kind: "task", repo, task };
+}
 
 /** How a checkout differs from the Wiki, as far as it is known. */
 export type OverlayState =

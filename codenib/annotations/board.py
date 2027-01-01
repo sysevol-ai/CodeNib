@@ -18,7 +18,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import limits
+from . import limits, takes, workspace
 from .model import (
     AnnotationError,
     AnnotationStore,
@@ -28,8 +28,8 @@ from .model import (
     repo_lock,
     utc_now,
 )
-from .runner import dispatch
-from .tasks import Task
+from .runner import _task_base, dispatch
+from .tasks import Task, TaskStore
 
 BOARD_FILE = Path(".codenib") / "board.json"
 MOST_CARDS = 500
@@ -45,11 +45,14 @@ class Card:
     mode: str = ""
     #: What its change may touch and has to pass (see ``limits``).
     limits: Dict[str, Any] = field(default_factory=dict)
+    #: Who else does it, each from the same files, for the person to pick one:
+    #: ``{"agent", "model", "effort", "mode"}``; none for a card done once.
+    takes: List[Dict[str, str]] = field(default_factory=list)
     created: str = ""
 
 
 #: What the person can change of a card.
-_THEIRS = ("text", "agent", "model", "effort", "mode", "limits")
+_THEIRS = ("text", "agent", "model", "effort", "mode", "limits", "takes")
 
 
 def cards(repo: Path) -> List[Card]:
@@ -122,32 +125,48 @@ def remove(repo: Path, card_id: str) -> None:
         _save(repo, found)
 
 
-def start(repo: Path, card_id: str) -> Task:
-    """Make the card a thread of its own, queued for the caller to run.
+def start(repo: Path, card_id: str) -> List[Task]:
+    """Make the card a thread of its own, queued for the caller to run; one for
+    each of its ``takes`` too.
 
     It is a request: its agent finds out whether files have to change. A card
     that led to no change was a question, and ends with its answer."""
 
-    store = AnnotationStore(repo)
+    store, tasks = AnnotationStore(repo), TaskStore(repo)
     with repo_lock(repo):
         found = cards(repo)
         card = found.pop(_at(found, card_id))
-        asked = store.create(kind="request", text=card.text)
+        held = limits.clean(
+            card.limits.get("only") or (), card.limits.get("command") or ""
+        )
+        first = {k: getattr(card, k) for k in ("agent", "model", "effort", "mode")}
+        makers = [first, *card.takes][: takes.MOST]
+        several = len(makers) > 1
+        # Recorded once: the last may start long after the first.
+        base = _task_base(repo, card.id) if several else ""
+        staged = workspace.staged_in(repo) if several else ""
+        made: List[Task] = []
+        asked: List[str] = []
         try:
-            task = dispatch(
-                repo,
-                [asked.id],
-                agent=card.agent,
-                wait=True,
-                model=card.model,
-                effort=card.effort,
-                mode=card.mode,
-                limits=limits.clean(
-                    card.limits.get("only") or (), card.limits.get("command") or ""
-                ),
-            )
+            for n, how in enumerate(makers, 1):
+                asked.append(store.create(kind="request", text=card.text).id)
+                take = {"card": card.id, "n": n, "of": len(makers), "staged": staged}
+                made.append(
+                    dispatch(
+                        repo,
+                        asked[-1:],
+                        wait=True,
+                        limits=held,
+                        take=take if several else None,
+                        base=base,
+                        **how,
+                    )
+                )
         except BaseException:
-            store.delete(asked.id)
+            for task in made:
+                tasks.path(task.id).unlink(missing_ok=True)
+            for each in asked:
+                store.delete(each)
             raise
         _save(repo, found)
-    return task
+    return made

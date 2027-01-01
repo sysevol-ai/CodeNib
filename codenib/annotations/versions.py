@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional
 
 from ..tune import build, judge, launch
 from ..tune.loop import Tune, alone, leave
+from . import takes
 from .model import AnnotationError
 from .runner import (
     _awake,
@@ -65,6 +66,11 @@ def keep(repo: Path, task_id: str, version: str, state: Optional[Path] = None) -
     """Make ``version`` what the change holds; "0" is the code before. An agent
     still at work is stopped for a version that was measured."""
 
+    with takes.going_on(repo, task_id, state):
+        return _keep(repo, task_id, version, state)
+
+
+def _keep(repo: Path, task_id: str, version: str, state: Optional[Path]) -> Task:
     tasks = TaskStore(repo, state)
     task = tasks.get(task_id)
     source = task.trials.get("source")

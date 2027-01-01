@@ -1674,6 +1674,68 @@ REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"id\"
 (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS_FILE="$WORK/steps.json" \
   node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT") || exit 1 # Bash 3.2 goes on past a failed ( )
 
+# A card done three times: one version passes, one gets it wrong and one goes
+# outside its limits. They are one card and one row until the person picks.
+python3 - "$REPO" > "$WORK/versions-steps.json" <<'PY'
+import json, sys
+repo = sys.argv[1]
+item = "[role=menuitem] >> text="
+cards = "[...document.querySelectorAll('.board-col[aria-label=%s] .board-card')].filter((c) => /add TWICEOFF/.test(c.textContent))"
+rows = "[...document.querySelectorAll('.app-sidebar .sb-task[data-task]')].filter((r) => /add TWICEOFF/.test(r.textContent))"
+def model(row, name):
+    at = f".card-makers li >> nth={row} >> [aria-label^='Model']"
+    return [{"name": f"20c-{name}", "click": at, "wait": f"{item}{name}", "settle": 200},
+            {"name": f"20c1-{name}", "click": f"{item}{name}", "wait": f".card-makers li >> nth={row} >> text={name}", "settle": 200}]
+print(json.dumps([
+    # From the project's own page, which leaves its threads listed.
+    {"name": "20-project", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 60000, "settle": 500},
+    {"name": "20-board", "run": "window.__MENU__('inbox')", "wait": ".board-new", "settle": 500},
+    {"name": "20a-card", "click": ".board-new", "wait": ".card-dialog textarea", "settle": 300,
+     "expect": "!document.querySelector('.card-makers') && /1 version/.test(document.querySelector('.card-by').textContent)"},
+    {"name": "20a1-words", "click": ".card-dialog textarea", "type": "add TWICEOFF to discount(): sonnet takes five percent, haiku also writes notes.txt"},
+    {"name": "20b-menu", "click": ".card-by >> text=1 version", "wait": item + "3 versions", "settle": 200},
+    {"name": "20b1-three", "click": item + "3 versions", "wait": ".card-makers li >> nth=2", "settle": 300,
+     "expect": "document.querySelectorAll('.card-makers li').length === 3 && /only the project's tests do/.test(document.querySelector('.card-dialog').textContent)"},
+    *model(1, "Sonnet"), *model(2, "Haiku"),
+    # A mode that asks would stop each of them for the same question.
+    {"name": "20d-asks", "click": ".card-makers li >> nth=2 >> [aria-label^='Mode']", "wait": item + "Manual", "settle": 200},
+    {"name": "20d1-asks", "click": item + "Manual", "wait": ".card-asks", "settle": 200,
+     "expect": "document.querySelector('.card-foot [type=submit]').disabled"},
+    {"name": "20d2-auto", "click": ".card-makers li >> nth=2 >> [aria-label^='Mode']", "wait": item + "Auto", "settle": 200},
+    {"name": "20d3-auto", "click": item + "Auto", "settle": 300, "expect": "!document.querySelector('.card-asks')"},
+    {"name": "20e-only", "click": "[placeholder='Any file']", "type": "shop"},
+    {"name": "20e1-pass", "click": "[placeholder=\"The project's tests\"]", "type": "grep -A1 TWICEOFF shop/pricing.py | grep -q '0.9$'", "settle": 200},
+    {"name": "20f-added", "click": ".card-foot [type=submit]", "wait": ".board-col[aria-label='To do'] .board-card", "settle": 400,
+     "expect": f"((c) => /Runs 3 agents/.test(c[0].textContent) && /Start it: runs 3 agents/.test(c[0].querySelector('.board-start').title))({cards % json.dumps('To do')})"},
+    {"name": "20g-works", "click": ".board-start", "wait": ".board-col[aria-label='In progress'] >> text=/of 3 done/", "timeout": 30000, "settle": 100,
+     "expect": f"{cards % json.dumps('In progress')}.length === 1 && {rows}.length === 1"},
+    {"name": "20h-ended", "wait": ".board-col[aria-label='Review'] .board-card:has-text('add TWICEOFF') >> text=1 of 3 passed", "timeout": 60000, "settle": 400,
+     "expect": f"{cards % 'Review'}.length === 1 && {rows}.length === 1"},
+    {"name": "20i-compare", "click": ".board-col[aria-label='Review'] .board-card:has-text('add TWICEOFF')", "wait": ".take", "settle": 400,
+     "expect": "((shown) => shown.length === 1 && /Passed its check/.test(shown[0].textContent) && /Merge this one/.test(shown[0].textContent) && !document.querySelector('.take-more').open)([...document.querySelectorAll('.review-page > .take-grid .take')])"},
+    {"name": "20i1-why", "click": ".take-more summary", "settle": 300,
+     "expect": "((why) => why.length === 2 && /Its check failed/.test(why[0]) && /outside its limits.*notes.txt/.test(why[1]) && why.every((w) => !/Merge this one/.test(w)))([...document.querySelectorAll('.take-more .take')].map((t) => t.textContent))"},
+    {"name": "20j-review", "click": ".take >> nth=0 >> text=Review", "wait": ".review-head >> text=Version 1 of 3", "timeout": 20000, "settle": 400},
+    {"name": "20j1-back", "click": ".review-head >> text=Version 1 of 3", "wait": ".take", "settle": 300},
+    {"name": "20k-pick", "click": ".take >> text=Merge this one", "wait": ".review-head >> text=Version 1 was picked", "timeout": 30000, "settle": 500,
+     "expect": "/2 not picked/.test(document.querySelector('.take-more summary').textContent) && !document.querySelector('.tv-actions')"},
+    {"name": "20l-away", "click": ".take-more summary", "wait": ".take-more .take >> text=Bring back", "settle": 300},
+    # A message to one put away makes no new thread of it.
+    {"name": "20l0-thread", "click": ".take-more .take >> text=Thread", "wait": ".tv-box textarea[placeholder^='Bring this version back']", "settle": 300},
+    {"name": "20l0a-sent", "click": ".tv-box textarea", "type": "Go on", "press": "Enter", "wait": "[data-sonner-toast] >> text=bring it back first", "timeout": 15000, "settle": 300, "allowErrors": True,
+     "expect": "document.querySelector('.tv-box textarea').value === 'Go on'"},
+    {"name": "20l0b-page", "run": "window.__MENU__('go-back')", "wait": ".take-more summary", "settle": 300},
+    {"name": "20l0c-open", "run": "document.querySelector('.take-more').open = true", "settle": 200},
+    {"name": "20l1-back", "click": ".take-more .take >> text=Bring back", "wait": ".take-more summary >> text=1 did not pass", "timeout": 30000, "settle": 500,
+     "expect": "/1 not picked/.test(document.querySelector('.review-page').textContent) && document.querySelectorAll('.take').length === 3"},
+    # It is a row of its own again, wherever the list ends.
+    {"name": "20l2-rows", "run": "[...document.querySelectorAll('.app-sidebar button')].find((b) => /^Show all/.test(b.textContent))?.click()", "settle": 300,
+     "expect": f"{rows}.length === 2"},
+]))
+PY
+(cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS_FILE="$WORK/versions-steps.json" \
+  node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT") || exit 1
+
 # The kernel, in a window of its own and then in a small one: which memory its
 # lines go to, at the end of the conversation and beside the change.
 python3 - "$NORM" "$WORK" <<'PY'
