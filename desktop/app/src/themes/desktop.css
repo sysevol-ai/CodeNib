@@ -40,37 +40,9 @@ body,
   white-space: nowrap;
 }
 
-.sb-note {
-  list-style: none;
-  padding: 4px 8px 6px;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--muted-ink);
-  overflow-wrap: anywhere;
-}
-
-.sb-writing .sb-link {
-  margin: 0 0 0 6px;
-  font-weight: 400;
-  color: var(--ink-2);
-}
-
-.sb-writing .sb-link:hover {
-  color: var(--ink);
-}
-
 .sb-link:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-.sb-note.is-failed {
-  color: var(--danger);
-}
-
-.sb-note.is-failed .sb-link {
-  display: flex;
-  margin-top: 4px;
 }
 
 .sb-link {
@@ -272,7 +244,12 @@ body,
 
 /* A cell that holds a sentence keeps room to read it, and a header of a few
    words the room for two lines; the table scrolls sideways when there is not
-   enough. A word or a number takes what it needs. */
+   enough. A word or a number takes what it needs: a conversation breaks a word
+   anywhere, and its table set 10.00 in two lines. */
+.md-table table {
+  overflow-wrap: break-word;
+}
+
 .md-table [data-holds="sentence"] {
   min-width: 10em;
 }
@@ -378,7 +355,7 @@ body,
 
 .src-pop-wait {
   margin: 0;
-  padding: 12px 14px;
+  padding: 12px;
   font-size: 13px;
   color: var(--muted-ink);
   /* Most files come in well under this: say nothing unless one does not. */
@@ -525,6 +502,27 @@ body,
    Every line has three columns: icon, words, action. Actions end at one edge. */
 .accounts-dialog {
   gap: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The rows scroll under the title: the key that closes the dialog stays. */
+.accounts-dialog > [data-slot="dialog-header"] {
+  flex: none;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.acct-rows {
+  min-height: 0;
+  margin: 0 -24px -24px;
+  padding: 0 24px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.acct-rows > .acct-row:first-child {
+  border-top: 0;
 }
 
 .acct-top {
@@ -545,10 +543,6 @@ body,
   gap: 8px;
   padding: 14px 0;
   border-top: 1px solid var(--line-soft);
-}
-
-[data-slot="dialog-header"] + .acct-row {
-  margin-top: 16px;
 }
 
 .acct-row:last-of-type {
@@ -1239,7 +1233,7 @@ button.sb-service:hover {
 .cb-session {
   display: grid;
   gap: 2px;
-  width: calc(100% + 32px);
+  width: calc(100% + 40px);
   margin-left: -32px;
   padding: 5px 8px;
   text-align: left;
@@ -1251,9 +1245,11 @@ button.sb-service:hover {
   background: var(--hover);
 }
 
+/* Its mark and its age stand by the first line of what was asked, however many
+   lines that takes. */
 .cb-session-title {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
   color: var(--ink);
@@ -1263,7 +1259,11 @@ button.sb-service:hover {
   width: 14px;
   height: 14px;
   flex: none;
-  margin: 0 1px;
+  margin: 3px 1px;
+}
+
+.cb-session-title > .hist-meta {
+  margin-left: auto;
 }
 
 .cb-session-outcome {
@@ -1380,10 +1380,6 @@ button.sb-service:hover {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: var(--warn);
-}
-
-.co-row[data-offline="yes"] {
-  opacity: 0.6;
 }
 
 /* One line under the title bar, as wide as the page and part of it. */
@@ -1511,7 +1507,7 @@ button.sb-service:hover {
   width: 14px;
   height: 14px;
   flex: none;
-  opacity: 0.6;
+  color: var(--muted-ink);
 }
 
 /* The folder field on a host: the folders that complete what was typed. */
@@ -1643,9 +1639,10 @@ button.sb-service:hover {
   color: var(--muted-ink);
 }
 
-/* An icon's own space, so that it ends where the buttons do. */
+/* The room an icon has in its key, so that it ends where the buttons do, under
+   the dialog's own ✕. */
 .host-actions > :last-child[data-size="icon-sm"] {
-  margin-right: -8px;
+  margin-right: -5px;
 }
 
 .host-row .host-command {
@@ -1728,7 +1725,13 @@ button.sb-service:hover {
   max-height: min(60vh, 560px);
   /* At its top or bottom the wheel moves on to the page. */
   overflow: auto;
+  /* TaskPane keeps the place. Once the window had another size, the browser kept
+     one too: what was unfolded at the end pushed the line one clicked away. */
+  overflow-anchor: none;
   display: grid;
+  /* As wide as the page, whatever is in it: a table that a command printed is
+     scrolled in its own box, and did push the whole conversation out. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 4px;
 }
@@ -1803,9 +1806,17 @@ button.sb-service:hover {
 .tp-pages {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-left: 6px;
-  vertical-align: 1px;
+  gap: 4px 12px;
+  margin-left: 12px;
+}
+
+/* On the line of the words they follow, whatever stands before them. */
+.tp-pages .cb-chip {
+  align-items: baseline;
+}
+
+.tp-pages .cb-chip svg {
+  align-self: center;
 }
 
 .tp-empty {
@@ -1912,29 +1923,23 @@ button.tp-checks-head:hover .tp-group-chev {
   flex: 1;
 }
 
-.thread-draft {
-  align-items: flex-start;
-  cursor: default;
-}
-
+/* A draft that waits for the person: its words as GitHub will show them, and
+   its keys under them, as a request has its own. */
 .thread-text {
-  display: block;
-  margin-top: 4px;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--ink-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 120px;
+  max-height: 240px;
   overflow: auto;
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .thread-actions {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
-  max-width: 45%;
+  gap: 6px;
+  margin-top: 8px;
 }
 
 .sb-sub .co-row > .co-name[data-task="yes"] {
@@ -2002,7 +2007,28 @@ button.tp-checks-head:hover .tp-group-chev {
 .dh-what {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+/* Two parts on one line have a dot between them. Where the second begins a line
+   of its own, its dot lies outside on the left and is cut off. */
+.dh-line {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -13px;
+}
+
+.dh-line > * {
+  position: relative;
+  min-width: 0;
+  padding-left: 13px;
+}
+
+.dh-where::before {
+  content: "·";
+  position: absolute;
+  left: 4px;
 }
 
 .dh-kind {
@@ -2165,13 +2191,17 @@ button.tp-checks-head:hover .tp-group-chev {
 
 .host-more {
   align-self: flex-start;
-  margin-top: 4px;
+  margin: 4px 0 0 -8px;
 }
 
 /* A long answer in the margin shows its opening lines until opened. */
 .note-md[data-clamped="yes"] {
   max-height: 9.5em;
   overflow: hidden;
+}
+
+/* What is all there does not fade. */
+.note-md[data-cut="yes"] {
   -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent);
   mask-image: linear-gradient(to bottom, #000 60%, transparent);
 }
@@ -2355,7 +2385,7 @@ button.tp-checks-head:hover .tp-group-chev {
 }
 .tp-group-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   width: 100%;
   min-width: 0;
@@ -2391,6 +2421,9 @@ button.tp-checks-head:hover .tp-group-chev {
   width: 14px;
   height: 14px;
   transition: transform 120ms ease;
+}
+.tp-group-head > .tp-group-chev {
+  margin-top: 3px;
 }
 /* It turns with the key it stands in, and not with a group around that key. */
 [aria-expanded="true"] > .tp-group-chev {
@@ -2521,6 +2554,7 @@ button.tp-checks-head:hover .tp-group-chev {
 .tp-tool-count .is-del {
   color: var(--del-fg);
 }
+.tp-tool-bad,
 .tp-tool-exit {
   flex: none;
   font-size: 13px;
@@ -2719,30 +2753,20 @@ code.md-file:hover {
 }
 .sb-sub .rt-changed {
   flex: none;
-  width: 11px !important;
-  height: 11px !important;
+  width: 12px !important;
+  height: 12px !important;
   color: var(--nib);
 }
 
 /* Folder completion on a host, like an editor's remote Open Folder. */
-.add-path {
-  position: relative;
-}
 .add-suggest {
-  position: absolute;
-  top: 58px;
-  left: 0;
-  right: 0;
-  z-index: 20;
-  max-height: 260px;
+  /* Six rows and a half, so that a seventh is seen to be there. */
+  max-height: 182px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
-  padding: 4px;
+  padding: 0;
   list-style: none;
-  background: var(--popover);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
 }
 .add-suggest > li {
   display: flex;
@@ -2939,10 +2963,6 @@ code.md-file:hover {
   color: var(--muted-ink);
 }
 
-.arch-detail-head .link-button {
-  margin-left: auto;
-}
-
 .arch-detail-code {
   display: flex;
   flex-wrap: wrap;
@@ -2974,19 +2994,6 @@ code.md-file:hover {
   margin: 14px 0 0;
   font-size: 13px;
   color: var(--muted-ink);
-}
-
-.link-button {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: var(--nib);
-  cursor: pointer;
-}
-
-.link-button:hover {
-  text-decoration: underline;
 }
 
 /* ---------- blame: who last changed each line of a file ---------- */
@@ -3175,7 +3182,7 @@ code.md-file:hover {
   flex: none;
   width: 100%;
   min-height: 32px;
-  padding: 0 16px;
+  padding: 0 16px 0 24px;
   border-bottom: 1px solid var(--line-soft);
   font: inherit;
   font-size: 13px;
@@ -3207,11 +3214,12 @@ code.md-file:hover {
   color: var(--muted-ink);
 }
 
+/* A key as the other lines above a file have, though the whole line is one. */
 .tl-open {
   flex: none;
-  color: var(--ink-2);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  margin-left: 8px;
+  color: var(--ink);
+  font-weight: 500;
 }
 
 /* ---- A task as its own screen: steps left, what it changed right ---- */
@@ -3483,8 +3491,6 @@ code.md-file:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  direction: rtl;
-  text-align: left;
 }
 
 .tv-count {
@@ -3574,9 +3580,6 @@ code.md-file:hover {
 }
 
 .inbox .task-where {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3584,16 +3587,10 @@ code.md-file:hover {
   line-height: 20px;
 }
 
-.inbox .task-where .task-what {
-  flex: none;
-  text-align: left;
-}
-
 .inbox .task-where .task-what::after {
-  content: "·";
-  margin-left: 8px;
+  content: " · ";
+  white-space: pre;
   color: var(--muted-ink);
-  font-weight: 400;
 }
 
 .task-chev {
@@ -3758,11 +3755,12 @@ code.md-file:hover {
   color: var(--ink);
 }
 
+/* A row of two lines has its keys by the first. */
 .shortcuts-list dd {
   margin: 0;
   display: inline-flex;
   gap: 4px;
-  justify-self: end;
+  place-self: start end;
 }
 
 .shortcuts-group {
@@ -3914,11 +3912,15 @@ code.md-file:hover {
   padding: 4px 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--sheet);
+  background: var(--raised);
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
   font-size: 13px;
   color: var(--ink);
   white-space: nowrap;
+}
+
+.tv-quote-offer:hover {
+  background: var(--hover);
 }
 
 .tv-quote-offer svg {
@@ -3980,7 +3982,6 @@ code.md-file:hover {
 .palette-step {
   display: grid;
   min-width: 0;
-  gap: 2px;
 }
 
 .palette-snippet {
@@ -4041,9 +4042,24 @@ code.md-file:hover {
 }
 
 /* Lines selected while editing can still go to the agent. */
-.fe-ask {
+.fe-ask-at {
   position: absolute;
   z-index: 6;
+  left: 0;
+  right: 8px;
+  display: flex;
+  pointer-events: none;
+}
+
+/* As wide as what is left of the selection's end, and the first to give way:
+   the keys stay whole where the selection ends at the pane's side. */
+.fe-ask-at > span {
+  flex: 0 1 auto;
+}
+
+.fe-ask {
+  flex: none;
+  pointer-events: auto;
   display: inline-flex;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -4422,6 +4438,33 @@ mark.match,
   }
 }
 
+/* Beside a conversation there is no room for a margin: it left the words 85px.
+   The notes come after the page. */
+@container main (max-width: 680px) {
+  .wiki-page {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 32px;
+    padding-right: 24px;
+  }
+
+  .leaders {
+    display: none;
+  }
+
+  .note {
+    position: static;
+  }
+
+  .note + .note {
+    margin-top: 24px;
+  }
+
+  /* A proposed paragraph stands under the one it replaces. */
+  .revision-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Corners nest: a dialog's radius is its rows' radius plus the inset
    between them (12 = 4 + 8), as macOS sheets do. */
 [data-slot="dialog-content"] {
@@ -4763,6 +4806,10 @@ mark.match,
 
 /* A path too long for the panel goes on to a second line, and sits on the
    same line as its label. */
+.sb-link.tv-where.mono {
+  font-family: var(--font-mono);
+}
+
 .sb-link.tv-where {
   display: inline;
   line-height: inherit;
@@ -4934,10 +4981,6 @@ mark.match,
   font: inherit;
 }
 
-.find-bar input::placeholder {
-  color: var(--muted-ink);
-}
-
 .find-count {
   flex: none;
   padding: 0 8px;
@@ -5051,20 +5094,24 @@ mark.match,
   transform: rotate(90deg);
 }
 
-/* An ended thread not read yet: its button sits before the time, which
-   lines up with every other row's time. */
-.inbox .task-row.doc-thread {
-  grid-template-columns: 16px minmax(0, 1fr) auto 72px 16px;
+/* A row that is not pressed as a whole: what it has to press ends it, or
+   stands under its words. */
+.inbox .task-row:is(.doc-thread, .thread-draft) {
   cursor: default;
 }
 
-/* A document has no time to show: its button ends the row. */
-.inbox .inbox-broken > .task-row.doc-thread {
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+.inbox .task-row.doc-thread {
+  grid-template-columns: 16px minmax(0, 1fr) auto auto;
 }
 
-.inbox .inbox-more > .task-row {
-  border-top: 1px solid var(--line-soft);
+.inbox .task-row:is(.doc-thread, .thread-draft):hover {
+  background: none;
+}
+
+/* A key is 24px high, and the line it stands on 20. */
+.inbox .doc-thread > [data-slot="button"] {
+  grid-column: 4;
+  margin-block: -2px;
 }
 
 /* A document's update is read as a change is reviewed. Why it is proposed is
@@ -5080,10 +5127,6 @@ mark.match,
 .doc-edit.is-skipped > :not(.hunk),
 .doc-edit.is-skipped > :not(.hunk) :is(h3, strong, code, p) {
   color: var(--muted-ink);
-}
-
-.doc-edit.is-skipped .rv-hunk {
-  opacity: 0.6;
 }
 
 .doc-why {
@@ -5136,12 +5179,14 @@ mark.match,
   color: var(--muted-ink);
 }
 
-.doc-told .doc-quote {
+.doc-told .doc-quote,
+.doc-edit-recur > .doc-lesson-quote {
   margin-top: 4px;
 }
 
 .inbox-lessons {
   margin: -4px 0 8px;
+  padding-left: 32px;
   font-size: 13px;
   line-height: 20px;
   color: var(--muted-ink);
@@ -5164,7 +5209,7 @@ mark.match,
 
 .doc-edit-recurs {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   font-size: 13px;
   line-height: 20px;
   color: var(--muted-ink);

@@ -259,6 +259,11 @@ export function DocUpdateView({ repo, id, tools }: { repo: string; id: string; t
         return (
           <section key={i} className={cn("doc-edit", skipped.has(i) && "is-skipped")} aria-label={edit.path}>
             <p className="doc-why">{edit.why}</p>
+            {edit.evidence && (
+              <blockquote className="doc-quote">
+                <Quoted text={edit.evidence} />
+              </blockquote>
+            )}
             {done && <LessonSince outcome={lessons.get(`l:${update.id}:${i}`)} repo={repo} />}
             {(edit.recurs?.length ?? 0) > 0 && (
               <div className="doc-edit-recurs">
@@ -272,11 +277,6 @@ export function DocUpdateView({ repo, id, tools }: { repo: string; id: string; t
                   </span>
                 ))}
               </div>
-            )}
-            {edit.evidence && (
-              <blockquote className="doc-quote">
-                <Quoted text={edit.evidence} />
-              </blockquote>
             )}
             {(edit.unverified?.length ?? 0) > 0 && (
               <p className="doc-look">

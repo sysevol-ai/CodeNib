@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
+import { useCut } from "@/hooks/use-box";
 import { hostOf, isAgent, message, type WriterId } from "@/lib/backend";
 import { askAgent, showAgent, showOnScreen, talkTo } from "@/lib/agent";
 import { agentProblem } from "@/lib/agentProblem";
@@ -291,12 +292,14 @@ function whoLine(a: Annotation): string {
  *  so one thread does not stretch the page far past its text. */
 function LongAnswer({ text, onOpen }: { text: string; onOpen?: () => void }) {
   const long = !!onOpen && (text.length > 480 || text.split("\n").length > 10);
+  const words = useRef<HTMLDivElement>(null);
+  const cut = useCut(words, text);
   return (
     <>
-      <div className="note-text note-md" data-clamped={long ? "yes" : undefined}>
+      <div ref={words} className="note-text note-md" data-clamped={long ? "yes" : undefined} data-cut={cut ? "yes" : undefined}>
         <Markdown text={text} />
       </div>
-      {long && (
+      {cut && (
         <button
           type="button"
           className="note-more"
@@ -902,6 +905,48 @@ function PageWait({ repo, pageId }: { repo: string; pageId: string }) {
   );
 }
 
+/** The keys over words picked on a page: centred on them, but never past the
+ *  pane's sides, and below them when there is no room above. A pane narrower than
+ *  the bar lets it out to the left: on the right the window ends. It goes along
+ *  with the words when the page is scrolled or the window made smaller, and out of
+ *  sight with them. Its place is its own, so that a scroll does not draw the page. */
+function PickedBar({ words, children }: { words: Range; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ left: number; top: number; below: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const follow = () => {
+      const bar = ref.current;
+      if (!bar) return;
+      const on = words.getBoundingClientRect();
+      const pane = (bar.closest(".main-scroll") ?? document.documentElement).getBoundingClientRect();
+      if (on.bottom < pane.top || on.top > pane.bottom) return setAt(null);
+      const half = bar.offsetWidth / 2;
+      const left = Math.min(Math.max(on.left + on.width / 2, pane.left + 8 + half), pane.right - 8 - half);
+      const below = on.top - bar.offsetHeight - 8 < pane.top + 4;
+      setAt({ left, top: below ? Math.min(on.bottom, pane.bottom - bar.offsetHeight - 16) : on.top, below });
+    };
+    follow();
+    window.addEventListener("resize", follow);
+    window.addEventListener("scroll", follow, true);
+    return () => {
+      window.removeEventListener("resize", follow);
+      window.removeEventListener("scroll", follow, true);
+    };
+  }, [words]);
+  return (
+    <div
+      ref={ref}
+      className="select-bar"
+      data-below={at?.below ? "yes" : undefined}
+      style={{ left: at?.left ?? 0, top: at?.top ?? 0, visibility: at ? undefined : "hidden" }}
+      role="toolbar"
+      aria-label="Selected words"
+    >
+      {children}
+    </div>
+  );
+}
+
 export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: string; onReview: (task: string) => void }) {
   const { data, call, go, taskAgent, refreshNotes, view } = useStore();
   const checkout = viewCheckout(view);
@@ -917,11 +962,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
   const [error, setError] = useState("");
   const [tries, setTries] = useState(0);
   const [composing, setComposing] = useState<{ block: number; kind: Kind; quote?: string } | null>(null);
-  const [picked, setPicked] = useState<{ block: number; quote: string; x: number; y: number; bottom: number } | null>(
-    null,
-  );
-  const barRef = useRef<HTMLDivElement>(null);
-  const [barAt, setBarAt] = useState<{ left: number; top: number; below: boolean } | null>(null);
+  const [picked, setPicked] = useState<{ block: number; quote: string; words: Range } | null>(null);
   const [focusThread, setFocusThread] = useState<string | null>(null);
   const annotate = useAnnotate(repo);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -1091,21 +1132,6 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     setLayout({ tops, paths });
   }, [threads]);
 
-  // Keep the toolbar over the page: centred on the words, but never past the
-  // pane's sides, and below the words when there is no room above them.
-  useLayoutEffect(() => {
-    const bar = barRef.current;
-    if (!picked || !bar) {
-      setBarAt(null);
-      return;
-    }
-    const pane = (pageRef.current?.closest(".main-scroll") ?? document.documentElement).getBoundingClientRect();
-    const half = bar.offsetWidth / 2;
-    const left = Math.max(pane.left + 8 + half, Math.min(picked.x, pane.right - 8 - half));
-    const below = picked.y - bar.offsetHeight - 8 < pane.top + 4;
-    setBarAt({ left, top: below ? picked.bottom : picked.y, below });
-  }, [picked]);
-
   useLayoutEffect(() => {
     place();
     const root = pageRef.current;
@@ -1212,14 +1238,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
         setPicked(null);
         return;
       }
-      const rect = range.getBoundingClientRect();
-      setPicked({
-        block: Number(owner.dataset.block),
-        quote: quote.slice(0, 300),
-        x: rect.left + rect.width / 2,
-        y: rect.top,
-        bottom: rect.bottom,
-      });
+      setPicked({ block: Number(owner.dataset.block), quote: quote.slice(0, 300), words: range.cloneRange() });
     }, 0);
   };
 
@@ -1251,14 +1270,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
   return (
     <div className={cn("wiki-page", switching && "is-switching")} ref={pageRef} aria-busy={switching || undefined}>
       {picked && (
-        <div
-          ref={barRef}
-          className="select-bar"
-          data-below={barAt?.below ? "yes" : undefined}
-          style={{ left: barAt?.left ?? picked.x, top: barAt?.top ?? picked.y, visibility: barAt ? undefined : "hidden" }}
-          role="toolbar"
-          aria-label="Selected words"
-        >
+        <PickedBar words={picked.words}>
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => startFromSelection("note")}>
             <StickyNote />
             Comment
@@ -1271,7 +1283,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
             <Sparkles />
             Improve this passage
           </button>
-        </div>
+        </PickedBar>
       )}
       <QuoteHighlights root={pageRef} threads={threads} focus={focusThread} />
       <article className="article" onPointerUp={onPointerUp} onClick={onArticleClick}>

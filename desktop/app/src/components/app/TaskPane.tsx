@@ -53,6 +53,7 @@ import {
   planWaits,
   taskInput,
   taskNeed,
+  linesIn,
   taskPlace,
   taskTitle,
   threadRoot,
@@ -92,7 +93,7 @@ import { Coloured } from "./CodeLines";
 import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
 import { useLineNotes } from "./LineNotes";
-import { FileRows, PulledFiles, type Changed, type Pulled } from "./ChangedFiles";
+import { FileLabel, FileRows, PulledFiles, type Changed, type Pulled } from "./ChangedFiles";
 import { HunkDiff, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
 import { PaneEdge } from "./PaneEdge";
@@ -362,7 +363,7 @@ export function FirstWords({ first }: { first: Annotation | undefined }) {
   if (!first) return null;
   const { about, words } = splitAbout(first.text);
   const { path, start_line: from, end_line: to } = first.on;
-  const where = path ? `${path}${from ? `:${from}${to && to !== from ? `-${to}` : ""}` : ""}` : about;
+  const where = path ? linesIn(path, from, to) : about;
   return (
     <li className="tp-say" data-kind="you" data-turn="0">
       <FoldMark turn={0} />
@@ -541,7 +542,8 @@ function StepRow({ e, onPage }: { e: TaskEvent; onPage: (page: string) => void }
         {docs.length > 0 && (
           <span className="tp-pages">
             {docs.slice(0, 3).map((p) => (
-              <button key={p.id} type="button" className="cb-chip" onClick={() => onPage(p.id)}>
+              <button key={p.id} type="button" className="cb-chip" onClick={() => onPage(p.id)} title="A document about this file">
+                <FileText aria-hidden="true" />
                 {p.title}
               </button>
             ))}
@@ -606,7 +608,7 @@ function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live:
           </span>
         )}
         {took && <span className="tp-tool-took">{took}</span>}
-        {failed && <span className="tp-tool-exit">{edit ? "not made" : `exit ${result.exit}`}</span>}
+        {failed && (edit ? <span className="tp-tool-bad">not made</span> : <span className="tp-tool-exit">{`exit ${result.exit}`}</span>)}
         {more && (
           <button
             type="button"
@@ -648,7 +650,7 @@ function OwnRun({ run, last }: { run: Run; last: boolean }) {
           <Command text={run.command} />
         </button>
         {run.seconds >= 1 && <span className="tp-tool-took">{secondsSay(Math.round(run.seconds))}</span>}
-        {(run.timed_out || !!run.exit) && <span className="tp-tool-exit">{run.timed_out ? "stopped after 2 min" : `exit ${run.exit}`}</span>}
+        {run.timed_out ? <span className="tp-tool-bad">stopped after 2 min</span> : !!run.exit && <span className="tp-tool-exit">{`exit ${run.exit}`}</span>}
         <button type="button" className="tp-tool-more" onClick={toggle} aria-expanded={open} aria-label="What it printed">
           <ChevronRight className="tp-group-chev" aria-hidden="true" />
         </button>
@@ -762,6 +764,13 @@ function subagentSays(e: TaskEvent, steps: TaskEvent[], result: TaskEvent | unde
   };
 }
 
+/** What a row says beside its name. */
+const Beside = ({ code, title, children }: { code?: boolean; title?: string; children: ReactNode }) => (
+  <span className={code ? "tp-handed-did mono" : "tp-handed-did"} title={title}>
+    <span>{children}</span>
+  </span>
+);
+
 /** Work handed to a subagent: one line that opens all it did. */
 function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
   const at = useContext(Subagents);
@@ -770,6 +779,7 @@ function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
   const there = steps.length > 0 || !!result?.output || !!e.text;
   // One that waits for the person's word has not started.
   const waits = says.live && !steps.length && isWorkflow(e) && !!at?.asks.some((ask) => ask.command === e.command);
+  const did = waits ? "Waits for your OK" : says.did;
   return (
     <button
       type="button"
@@ -781,9 +791,9 @@ function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
     >
       {isWorkflow(e) ? <Workflow className="tp-handed-mark" aria-label="Workflow" /> : <Split className="tp-handed-mark" aria-label="Subagent" />}
       <span className="tp-handed-name">{subagentName(e)}</span>
-      {says.now ? <span className="tp-handed-did mono">{says.now}</span> : <span className="tp-handed-did">{waits ? "Waits for your OK" : says.did}</span>}
+      {says.bad && <span className="tp-tool-bad">{says.bad}</span>}
+      {says.now ? <Beside code>{says.now}</Beside> : did && <Beside>{did}</Beside>}
       {says.took && <span className="tp-tool-took">{says.took}</span>}
-      {says.bad && <span className="tp-tool-exit">{says.bad}</span>}
       {there && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
     </button>
   );
@@ -815,11 +825,7 @@ function AppStepRow({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
       <Waypoints className="tp-handed-mark" aria-hidden="true" />
       <span className="tp-app-verb">{step.verb}</span>
       {does}
-      {failed && (
-        <span className="tp-handed-did" title={failed}>
-          {failed}
-        </span>
-      )}
+      {failed && <Beside title={failed}>{failed}</Beside>}
       {onOpen && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
     </button>
   );
@@ -838,9 +844,9 @@ function AppStepRow({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
           ref.id,
           <>
             <span className="tp-handed-name">{taskTitle(task, annotations)}</span>
-            <span className="tp-handed-did">
+            <Beside>
               {agentName((step.tool === "hand_over_thread" && handedTo(step.given.agent)) || task.agent)} in {repo.name.split("/").pop()}
-            </span>
+            </Beside>
             <StatusMark status={taskNeed(task, annotations)} />
           </>,
           () => go({ kind: "task", repo: repo.path, task: task.id }),
@@ -2257,7 +2263,7 @@ export function TaskView({
     place.kind === "page" ? (d?.tree?.docs?.find((p) => p.id === place.page)?.title ?? place.page) : "The project";
   const placeLabel =
     place.kind === "file"
-      ? `${place.file}${place.line ? `:${place.line}` : ""}${place.at ? ` in ${placeName(place.at)}` : ""}`
+      ? linesIn(place.file, place.line, place.end)
       : pageTitle;
   const openPlace = () => {
     if (place.kind === "file")
@@ -2307,7 +2313,8 @@ export function TaskView({
     [...staleDocs, ...reached].map((p) => {
       const names = wrong.get(p.path)?.broken.map((b) => b.text);
       const id = repoDocs.find((doc) => doc.path === p.path)?.id ?? p.id;
-      return [id, { ...p, id, tag: names ? `still says ${names[0]}` : changedPaths.has(p.path) ? "updated" : "may be stale" }];
+      const tag = names ? <>still says <code>{names[0]}</code></> : changedPaths.has(p.path) ? "updated" : "may be stale";
+      return [id, { ...p, id, tag }];
     }),
   );
   for (const e of events)
@@ -2455,7 +2462,7 @@ export function TaskView({
   };
   const stop = () => {
     // What waited was for later; stopping comes first, so it is in the box again.
-    void act(() => call(repo, "POST", `${base}/stop`), "Stopped");
+    void act(() => call(repo, "POST", `${base}/stop`));
     if (waiting) void takeWaiting();
   };
   // A path in the conversation opens beside it, at the line named.
@@ -2492,7 +2499,7 @@ export function TaskView({
                 <dd>
                   {place.kind === "none" ? placeLabel : <button
                     type="button"
-                    className="sb-link tv-where"
+                    className={cn("sb-link tv-where", place.kind === "file" && "mono")}
                     onClick={openPlace}
                     title={place.kind === "file" ? "Show the file beside the answer" : "Open where it was asked"}
                   >
@@ -2508,6 +2515,7 @@ export function TaskView({
                       </Fragment>
                     ))}
                   </button>}
+                  {place.kind === "file" && place.at && ` in ${placeName(place.at)}`}
                 </dd>
                 <dt>Agent</dt>
                 <dd>
@@ -2626,7 +2634,7 @@ export function TaskView({
                       onClick={() => (wrong.has(p.path) ? readFile(p.path, wrong.get(p.path)!.broken[0].line) : go({ kind: "page", repo, page: p.id }))}
                       title={wrong.has(p.path) ? wrong.get(p.path)!.broken.map((b) => `${p.path}:${b.line} ${b.reason ?? `still names ${b.text}`}`).join("\n") : `${p.path}${p.sections?.length ? ` (${p.sections.join(", ")})` : ""} links to ${(p.files ?? []).join(", ")}${p.tag ? ", which this change edits" : ""}`}
                     >
-                      <span className="mono tv-path">{p.path}</span>
+                      <FileLabel path={p.path} />
                       {p.tag && <span className="tv-count">{p.tag}</span>}
                     </button>
                   </li>
@@ -2732,7 +2740,7 @@ export function TaskView({
             It stands beside the state and not in it: a narrow bar cuts the
             state's words, never these. */}
         {!running && task.status === "needs_review" && failed && (
-          <span className="tv-failed" title={failed.detail}>
+          <span className="tv-failed" title={`${failed.command}${failed.ended}`}>
             {failed.words}
           </span>
         )}
@@ -2912,10 +2920,8 @@ export function TaskView({
                       : running
                       ? workingHint(task, agentName(task.agent))
                       : planWaits(task)
-                        ? "Go ahead, or say what to change"
-                        : canRun
-                          ? "Follow up · @ file, / command, ! shell"
-                          : "Follow up · @ file, / command"
+                        ? ["Go ahead, or say what to change", "Go ahead, or change it"]
+                        : [`Follow up · @ file, / command${canRun ? ", ! shell" : ""}`, "Follow up"]
                   }
                   canSend={!busy && !(canRun && text.trim() === "!")}
                   sendLabel={command ? "Run" : "Send"}
@@ -2976,7 +2982,7 @@ export function TaskView({
                       type="button"
                       role="tab"
                       aria-selected={path === shown}
-                      className="tv-tab-name mono"
+                      className="tv-tab-name"
                       onClick={() => setShown(path)}
                       onAuxClick={(e) => e.button === 1 && closeTab(path)}
                       title={path}

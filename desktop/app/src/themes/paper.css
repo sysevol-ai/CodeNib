@@ -60,6 +60,13 @@
   color: var(--ink);
 }
 
+/* What an empty field says is read like any other words. Without this it takes
+   half of the field's own colour, and "localhost:3000" stood at 3.4:1. */
+::placeholder {
+  color: var(--muted-ink);
+  opacity: 1;
+}
+
 /* Where the keyboard is: a fine ring of ink on the part's own edge, never the
    accent. It is drawn inside, where nothing can cut it: two pixels outside, it
    lost its top and bottom on the rows of a list, and a side at the edge of a
@@ -85,8 +92,8 @@
     .tp-head-all,
     .tp-tool-command,
     .tp-checks-again,
-    .tp-handed,
     .sub-asked > button,
+    .thread-text,
     [data-slot="button"][data-variant="default"],
     [data-slot="button"][data-variant="link"]
   ):focus-visible {
@@ -107,7 +114,10 @@ html:root [data-pointed]:focus-visible {
    as an editor's inputs do, not the ink ring that buttons get. */
 /* Fields with no border of their own (the search panel's, the find bar's)
    sit in a surface that already shows where typing goes: no edge on them. */
-:is(input:not([type="checkbox"]):not([type="radio"]):not([cmdk-input]), textarea):not(.find-bar *, .fe-comment *, .ag-box *, .nt-form *, .rv-note *):focus-visible {
+:is(
+    input:not([type="checkbox"]):not([type="radio"]):not([cmdk-input]),
+    textarea
+  ):not(.find-bar *, :is(.fe-comment, .ag-box, .nt-form, .rv-note) textarea):focus-visible {
   outline: 1px solid var(--nib-line) !important;
   outline-offset: -1px !important;
 }
@@ -268,8 +278,9 @@ html:root [data-pointed]:focus-visible {
   padding: 0 5px;
 }
 
+/* Selected words are one colour everywhere, and keep their own. */
 ::selection {
-  background: var(--nib-soft);
+  background: var(--select);
 }
 
 /* An off switch still reads as a control. */

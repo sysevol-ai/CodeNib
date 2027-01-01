@@ -1,5 +1,6 @@
 import { ChevronRight, FileText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useCut } from "@/hooks/use-box";
 import { message } from "@/lib/backend";
 import { ago } from "@/lib/model";
 import { titled, type Asked, type Step } from "@/lib/replay";
@@ -87,7 +88,8 @@ function Exchange({ repo, asked, inTitle }: { repo: string; asked: Asked; inTitl
   const [whole, setWhole] = useState(false);
   const [record, setRecord] = useState<string | null>(null);
   const { talk, ask, lines } = asked;
-  const long = (!inTitle && ask.text.length > 420) || ask.answer.length > 260;
+  const [words, answer] = [useRef<HTMLParagraphElement>(null), useRef<HTMLParagraphElement>(null)];
+  const cut = [useCut(words, ask.text, whole), useCut(answer, ask.answer, whole)].includes(true);
   return (
     <div className="rp-ask">
       <p className="rp-who">
@@ -101,16 +103,16 @@ function Exchange({ repo, asked, inTitle }: { repo: string; asked: Asked; inTitl
         </button>
       </p>
       {!inTitle && (
-        <p className="rp-said" data-whole={whole || undefined}>
+        <p ref={words} className="rp-said" data-whole={whole || undefined}>
           <Quoted text={ask.text} />
         </p>
       )}
       {ask.answer && (
-        <p className="rp-answer" data-whole={whole || undefined}>
+        <p ref={answer} className="rp-answer" data-whole={whole || undefined}>
           <Quoted text={ask.answer} />
         </p>
       )}
-      {long && (
+      {cut && (
         <button type="button" className="sb-link rp-more" onClick={() => setWhole(!whole)}>
           {whole ? "Show less" : "Show all"}
         </button>

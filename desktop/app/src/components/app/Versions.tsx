@@ -252,7 +252,7 @@ export function Versions({
                   <i className="is-rest" style={{ flexGrow: 1 - Math.min(1, p.share ?? 0) }} />
                 </span>
                 <span className="vs-probe">
-                  {p.title}
+                  <span className="vs-what">{p.title}</span>
                   {p.ms !== undefined && <span className="vs-n">{ms(p.ms)}</span>}
                 </span>
               </span>

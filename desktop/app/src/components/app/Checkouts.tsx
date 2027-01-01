@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
+import { goesOn } from "@/hooks/use-box";
 import { backend, message, type CheckoutView, type HostView, type RepoView } from "@/lib/backend";
 import { branchKey, branchOf, placeOf, useShown } from "@/lib/places";
 import { agentName, ago, isDocPage, taskNeed, taskTitle, type Annotation, type Task } from "@/lib/model";
@@ -528,7 +529,7 @@ function ChangesBanner({
         files > 0 || !unread ? (
           <>
             {overlay.files.length > 0 && (
-              <ul className="cb-files">
+              <ul className="cb-files" ref={goesOn}>
                 {overlay.files.slice(0, 40).map((f) => (
                   <li key={f} className="mono">
                     {f}
@@ -913,13 +914,15 @@ export function HostSide({
   // Path completion: list the folder being typed in, as an editor's remote
   // Open Folder does. Listings are kept per folder while the dialog is open.
   const [listings, setListings] = useState<Record<string, { dir: string; entries: [string, boolean][] } | "error">>({});
-  const [focused, setFocused] = useState(false);
+  /** The list is there from the first look at the field on. Taken away when the
+   *  field is left, it would move the key to open from under the pointer. */
+  const [looked, setLooked] = useState(false);
   const [pick, setPick] = useState(0);
   const { dir, stem } = pathParts(path);
   const key = `${host}\u0000${dir}`;
   const listing = listings[key];
   useEffect(() => {
-    if (!host || !focused || !chosen?.reachable || listing) return;
+    if (!host || !looked || !chosen?.reachable || listing) return;
     const timer = window.setTimeout(() => {
       backend
         .listHostFolders(host, dir)
@@ -927,7 +930,7 @@ export function HostSide({
         .catch(() => setListings((was) => ({ ...was, [key]: "error" })));
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [host, dir, key, focused, chosen?.reachable, listing]);
+  }, [host, dir, key, looked, chosen?.reachable, listing]);
   const matches =
     listing && listing !== "error"
       ? listing.entries
@@ -990,7 +993,7 @@ export function HostSide({
           </>
         )}
       </label>
-      <div className="add-field add-path">
+      <div className="add-field">
         <label className="add-label" htmlFor="host-path">
           Folder on the host
         </label>
@@ -1002,10 +1005,9 @@ export function HostSide({
           autoComplete="off"
           spellCheck={false}
           onChange={(e) => setPath(e.target.value.trim())}
-          onFocus={() => setFocused(true)}
-          onBlur={() => window.setTimeout(() => setFocused(false), 120)}
+          onFocus={() => setLooked(true)}
           onKeyDown={(e) => {
-            if (!matches.length) return;
+            if (!matches.length || inside) return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
               setPick((p) => (p + 1) % matches.length);
@@ -1019,7 +1021,8 @@ export function HostSide({
           }}
           disabled={disabled}
         />
-        {focused && host && matches.length > 0 && (
+        {/* In a checkout there is nothing more to pick. */}
+        {looked && host && !inside && matches.length > 0 && (
           <ul className="add-suggest" role="listbox">
             {matches.map(([name, git], index) => (
               <li
@@ -1043,7 +1046,7 @@ export function HostSide({
             ? `${dir || "~"} is not a folder on ${host}.`
             : (exact && !exact[1]) || inside === false
               ? "Not a git checkout: pick a folder marked git."
-              : inside
+              : inside || exact?.[1]
                 ? "A git checkout."
                 : "An absolute path to a git checkout. CodeNib runs there and keeps running while this Mac sleeps."}
         </span>

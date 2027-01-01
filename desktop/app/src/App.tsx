@@ -169,7 +169,8 @@ function PageScreen({
       <Toolbar
         parts={parts}
         onCrumb={pickCrumb}
-        path={shown && [...head.slice(1), shown].join(" › ")}
+        path={shown}
+        within={shown && head[1]}
         onPath={pickPath}
         trail={setTrail}
       />
@@ -662,7 +663,8 @@ export default function App() {
           <AccountsDialog />
           <PythonDialog />
           <ReportDialog />
-          <Toaster position="bottom-right" />
+          {/* Over the bar at the foot of a page, whose keys it would cover. */}
+          <Toaster position="bottom-right" offset={{ right: 16, bottom: 48 }} />
         </TooltipProvider>
       </StoreProvider>
     </Guard>

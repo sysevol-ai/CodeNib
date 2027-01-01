@@ -320,13 +320,15 @@ export function AccountsDialog() {
           </DialogTitle>
           <DialogDescription>Your own sign-ins. CodeNib never sees your agents' credentials.</DialogDescription>
         </DialogHeader>
-        <GitHubRow />
-        {(agents ?? []).map((agent) => (
-          <AgentRow key={agent.id} agent={agent} />
-        ))}
-        {agents === null && <p className="add-sub">Checking your agents…</p>}
-        <HostsSection />
-        <UsageRow open={accountsOpen} />
+        <div className="acct-rows">
+          <GitHubRow />
+          {(agents ?? []).map((agent) => (
+            <AgentRow key={agent.id} agent={agent} />
+          ))}
+          {agents === null && <p className="add-sub">Checking your agents…</p>}
+          <HostsSection />
+          <UsageRow open={accountsOpen} />
+        </div>
       </DialogContent>
     </Dialog>
   );

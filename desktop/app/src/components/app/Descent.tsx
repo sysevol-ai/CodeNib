@@ -38,7 +38,7 @@ function readings(chip: Chip, steps: Step[], one: Step, trials: Trials): [string
   const live = one.state === "measuring" && r?.turns;
   return [
     [ms(one.ms), one.id === lead && one.id !== BEFORE ? `${name}, the quickest so far` : name],
-    one.id === BEFORE ? ["1×", "what every version is timed against"] : [times(before / one.ms), one.ms <= before ? `as quick as ${baselineOf(chip)}` : "of the speed there was"],
+    one.id === BEFORE ? ["1×", "the one to beat"] : [times(before / one.ms), one.ms <= before ? `as quick as ${baselineOf(chip)}` : "of the speed there was"],
     live
       ? [`${live[0]} of ${live[1]}`, `turns taken, quicker in ${one.turns.filter((t) => t < before).length}`]
       : r?.timing

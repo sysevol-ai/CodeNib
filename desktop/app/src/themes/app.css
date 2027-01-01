@@ -1165,10 +1165,6 @@ mark.anchor.is-focus {
   color: var(--muted-ink);
 }
 
-.hunk.is-discarded .diff {
-  opacity: 0.45;
-}
-
 .review-keys {
   margin: 0;
   color: var(--muted-ink);
@@ -1350,18 +1346,6 @@ mark.anchor.is-focus {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.field-link {
-  align-self: flex-start;
-  color: var(--muted-ink);
-  text-decoration: underline;
-  text-decoration-color: var(--line);
-  text-underline-offset: 4px;
-}
-
-.field-link:hover {
-  color: var(--ink);
 }
 
 .options {

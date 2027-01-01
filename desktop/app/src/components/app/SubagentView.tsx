@@ -1,19 +1,21 @@
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { cn } from "@/lib/utils";
+import { useCut } from "@/hooks/use-box";
 import { Quoted } from "./markdown";
 
 /** What a subagent was asked, in full once wanted: it is often a page long. */
 export function SubagentAsked({ text }: { text: string }) {
   const [all, setAll] = useState(false);
+  const words = useRef<HTMLParagraphElement>(null);
   const long = text.length > 420 || text.split("\n").length > 6;
+  const cut = useCut(words, text, all);
   return (
     <li className="sub-asked">
-      <p className={cn(long && !all && "is-cut")}>
+      <p ref={words} data-clamped={(long && !all) || undefined} data-cut={(cut && !all) || undefined}>
         {/* The few lines it is cut to hold words, and no empty ones. */}
         <Quoted text={long && !all ? text.replace(/\n\s*\n/g, "\n") : text} />
       </p>
-      {long && (
+      {cut && (
         <button type="button" aria-expanded={all} onClick={() => setAll((a) => !a)}>
           {all ? "Show less" : "Show all of it"}
         </button>

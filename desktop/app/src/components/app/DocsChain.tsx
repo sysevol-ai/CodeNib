@@ -18,6 +18,28 @@ const KIND_WORDS: Record<DocBreak["kind"], string> = {
   link: "Broken link",
 };
 
+/** What a document names and, beside it or on the next line, where. */
+function NameAndPlace({ of: b, kind }: { of: DocBreak; kind?: string }) {
+  return (
+    <span className="dh-line">
+      <span>
+        {kind && (
+          <>
+            <span className="dh-kind">{kind}</span>{" "}
+          </>
+        )}
+        <code>{b.text}</code>
+      </span>
+      {!!b.doc_line && (
+        <span className="dh-where">
+          line {b.doc_line}
+          {b.section ? ` in ${b.section}` : ""}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** On a design doc: the code it describes that is not built yet, each
  *  offered as a change for the agent to build as the section says. */
 export function DesignPlanCallout({ repo, page }: { repo: string; page: Page }) {
@@ -63,8 +85,7 @@ export function DesignPlanCallout({ repo, page }: { repo: string; page: Page }) 
           return (
             <li key={key}>
               <span className="dh-what">
-                <code>{b.text}</code>
-                {b.doc_line ? <span className="dh-where"> · line {b.doc_line}{b.section ? ` in ${b.section}` : ""}</span> : null}
+                <NameAndPlace of={b} />
               </span>
               <Button
                 size="sm"
@@ -113,8 +134,7 @@ export function DocHealthCallout({ repo, page }: { repo: string; page: Page }) {
           return (
             <li key={key}>
               <span className="dh-what">
-                <span className="dh-kind">{KIND_WORDS[b.kind] ?? b.kind}</span> <code>{b.text}</code>
-                {b.doc_line ? <span className="dh-where"> · line {b.doc_line}{b.section ? ` in ${b.section}` : ""}</span> : null}
+                <NameAndPlace of={b} kind={KIND_WORDS[b.kind] ?? b.kind} />
                 {/* "No such file" has said it, unless it was looked for elsewhere. */}
                 {!(b.kind === "path" && (b.file ?? b.text) === b.text) && <span className="dh-reason">{b.reason}</span>}
               </span>

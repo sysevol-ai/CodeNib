@@ -477,7 +477,11 @@ export function ReviewView({
           <p className="review-sub review-failed" role="status">
             <AlertTriangle aria-hidden="true" />
             <span>
-              Before you merge: {failed.words}.{failed.detail && <span className="mono"> {failed.detail}</span>}
+              Before you merge: {failed.words}.{" "}
+              <span>
+                {failed.command && <span className="mono">{failed.command}</span>}
+                {failed.ended}
+              </span>
             </span>
           </p>
         )}

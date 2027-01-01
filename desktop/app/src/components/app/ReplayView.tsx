@@ -1,5 +1,6 @@
 import { Pause, Play, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCut } from "@/hooks/use-box";
 import { FEW, LineField, type Spot } from "@/lib/lineField";
 import { ago } from "@/lib/model";
 import { message } from "@/lib/backend";
@@ -25,17 +26,8 @@ const wide = (words: string) => words.length + (words.match(/[\u2e80-\uffef]/g)?
  *  that still do not fit open over the field, which stays where it is. */
 function Title({ words, said, children }: { words: string; said: boolean; children: ReactNode }) {
   const el = useRef<HTMLHeadingElement>(null);
-  const [cut, setCut] = useState(false);
   const [whole, setWhole] = useState(false);
-  useLayoutEffect(() => {
-    const h = el.current;
-    if (!h) return;
-    const look = () => setCut((was) => (h.dataset.whole ? was : h.scrollHeight > h.clientHeight + 1));
-    const sizes = new ResizeObserver(look);
-    sizes.observe(h);
-    look();
-    return () => sizes.disconnect();
-  }, [words]);
+  const cut = useCut(el, words, whole);
   const open = whole && cut;
   return (
     <div className="rp-told" data-whole={open || undefined}>

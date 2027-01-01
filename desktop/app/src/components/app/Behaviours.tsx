@@ -94,8 +94,10 @@ export function Behaviours({
   const list = told?.behaviours ?? [];
   const lit = at === null ? null : (list[at]?.hunks ?? null);
   const by = useMemo(() => new Map(hunks.map((h) => [h.id, h])), [hunks]);
+  const codeOf = (b: Behaviour) => b.hunks.map((id) => by.get(id)).filter((h): h is Hunk => !!h);
+  const isLeftOut = (b: Behaviour) => codeOf(b).length > 0 && codeOf(b).every((h) => h.state === "rejected");
   const failed = error || (told?.state === "failed" ? told.error || "The agent gave no answer" : "");
-  const besides = list.filter((b) => !b.asked).length;
+  const besides = list.filter((b) => !b.asked && !isLeftOut(b)).length;
   const parts = told?.missed?.length ?? 0;
   const flip = (n: number) =>
     setOpen((now) => {
@@ -137,20 +139,21 @@ export function Behaviours({
           </p>
           <ol className="bh-list" onMouseLeave={() => setAt(null)}>
             {list.map((b, n) => {
-              const own = b.hunks.map((id) => by.get(id)).filter((h): h is Hunk => !!h);
+              const own = codeOf(b);
+              const out = isLeftOut(b);
               const files = new Set(own.map((h) => h.path)).size;
               const shared = list.some((o) => o !== b && o.hunks.some((id) => b.hunks.includes(id)));
               const undecided = own.filter((h) => h.state === "open");
               const shown = open.has(n);
               return (
-                <li key={b.now} className="bh-one" data-kind={b.kind} data-at={at === n || undefined} data-out={(own.length > 0 && own.every((h) => h.state === "rejected")) || undefined} onMouseEnter={() => setAt(n)}>
+                <li key={b.now} className="bh-one" data-kind={b.kind} data-at={at === n || undefined} data-out={out || undefined} onMouseEnter={() => setAt(n)}>
                   <button type="button" className="bh-head" aria-expanded={shown} onClick={() => flip(n)} onFocus={() => setAt(n)}>
                     <span className="bh-kind">{KIND[b.kind]}</span>
                     <span className="bh-words">
                       <span className="bh-now"><Quoted text={b.now} /></span>
                       {b.before && <span className="bh-before"><Quoted text={b.before} /></span>}
                       <span className="bh-meta">
-                        {!b.asked && <span className="bh-besides">Not asked for</span>}
+                        {out ? <span>Left out</span> : !b.asked && <span className="bh-besides">Not asked for</span>}
                         <span>
                           {files} {files === 1 ? "file" : "files"}, {b.lines} {b.lines === 1 ? "line" : "lines"}
                         </span>

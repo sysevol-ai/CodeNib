@@ -23,6 +23,9 @@ PAPER = dict(
     nib="#3db8f0",  # 8.34
     nibsoft="rgba(61, 184, 240, 0.14)",
     nibline="#3db8f0",
+    # Words that are selected, in a file, on a page and in a field: 1.71 on the
+    # page, and ink on it is 9.19.
+    select="#1c4052",
     nibink="#02111a",  # 8.48 on the nib: what stands on something lit
     # A key is neutral, as on an instrument: the one filled key of a page is
     # ink with the page's colour for its word. Colour is for readings and for
@@ -104,6 +107,7 @@ def block(t: dict) -> str:
         "--nib-soft": t["nibsoft"],
         "--nib-line": t["nibline"],
         "--nib-ink": t["nibink"],
+        "--select": t["select"],
         "--danger": t["danger"],
         "--ok": t["ok"],
         "--warn": t["warn"],

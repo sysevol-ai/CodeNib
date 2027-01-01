@@ -82,9 +82,13 @@ function FoundLine({ hit, length }: { hit: TextHit; length: number }) {
   const text = hit.text.slice(indent);
   const at = hit.column - indent;
   if (at < 0) return <>{text}</>;
+  // Found far along a line, it starts a few words before: what was looked for
+  // is not to be behind the "…" that ends the row.
+  const from = at + length > 36 ? text.lastIndexOf(" ", Math.max(0, at - 12)) + 1 : 0;
   return (
     <>
-      {text.slice(0, at)}
+      {from > 0 && "… "}
+      {text.slice(from, at)}
       <mark className="match">{text.slice(at, at + length)}</mark>
       {text.slice(at + length)}
     </>
@@ -480,6 +484,32 @@ export function CommandPalette() {
     ))}
   </CommandGroup>
 );
+  const commandGroup = commandHits.length > 0 && (
+    <CommandGroup heading="Commands">
+      {commandHits.map((c) => (
+        <CommandItem key={c.id} value={`command ${c.id}`} onSelect={run(c.run)}>
+          {c.icon}
+          {c.title}
+          <Keys keys={c.keys} />
+        </CommandItem>
+      ))}
+    </CommandGroup>
+  );
+  const askGroup = askOn && q && (
+    <CommandGroup heading={`Ask ${agentName(taskAgent)}`}>
+      <CommandItem
+        value={`ask ${query}`}
+        onSelect={() => {
+          setPalette({ open: false });
+          setQuery("");
+          askAgent(query);
+        }}
+      >
+        <MessageCircleQuestion />
+        Ask: {query}
+      </CommandItem>
+    </CommandGroup>
+  );
   const placeholder = tasksOnly
     ? "Go to a task"
     : filesOnly
@@ -513,6 +543,10 @@ export function CommandPalette() {
         <CommandEmpty>
           {askOn ? `Nothing matches. Ask ${agentName(taskAgent)} instead.` : "Nothing matches."}
         </CommandEmpty>
+        {/* What Enter runs stands first: what the service finds comes later, and
+            would push it down and out of the list. */}
+        {first.startsWith("ask ") && askGroup}
+        {first.startsWith("command ") && commandGroup}
         {!q && tasksFound}
         {foundTasks.length > 0 && (
           <CommandGroup heading="Tasks">
@@ -558,7 +592,7 @@ export function CommandPalette() {
                 onPointerEnter={checkout ? undefined : () => here && prefetchFile(call, here, d?.info?.id, path)}
               >
                 <FileCode2 />
-                <span className="palette-file">
+                <span>
                   <Marked text={path.split("/").pop() ?? path} query={q} />
                 </span>
                 <span className="palette-dir">{path.split("/").slice(0, -1).join("/")}</span>
@@ -579,7 +613,10 @@ export function CommandPalette() {
                   <Marked text={s.name} query={q} />
                 </span>
                 <span className="palette-dir">
-                  {s.kind} · {s.file}:{s.line}
+                  {s.kind} ·{" "}
+                  <span className="mono">
+                    {s.file}:{s.line}
+                  </span>
                 </span>
               </CommandItem>
             ))}
@@ -597,7 +634,7 @@ export function CommandPalette() {
                 <span className="palette-line">
                   <FoundLine hit={h} length={q.length} />
                 </span>
-                <span className="palette-dir">
+                <span className="palette-dir mono">
                   {h.file.split("/").pop()}:{h.line}
                 </span>
               </CommandItem>
@@ -612,11 +649,21 @@ export function CommandPalette() {
                 value={`related ${s.file}:${s.line}:${s.name}`}
                 onSelect={run(() => go({ kind: "files", repo: here, page: "", file: s.file, line: s.line, checkout }))}
               >
-                {s.kind === "file" ? <FileCode2 /> : <Braces />}
-                <span className="palette-file">{s.name}</span>
-                <span className="palette-dir">
-                  {s.file}:{s.line}
-                </span>
+                {s.kind === "file" ? (
+                  <>
+                    <FileCode2 />
+                    <span>{s.name}</span>
+                    <span className="palette-dir">{s.file.split("/").slice(0, -1).join("/")}</span>
+                  </>
+                ) : (
+                  <>
+                    <Braces />
+                    <span className="palette-file">{s.name}</span>
+                    <span className="palette-dir mono">
+                      {s.file}:{s.line}
+                    </span>
+                  </>
+                )}
               </CommandItem>
             ))}
           </CommandGroup>
@@ -643,32 +690,8 @@ export function CommandPalette() {
             })}
           </CommandGroup>
         )}
-        {commandHits.length > 0 && (
-          <CommandGroup heading="Commands">
-            {commandHits.map((c) => (
-              <CommandItem key={c.id} value={`command ${c.id}`} onSelect={run(c.run)}>
-                {c.icon}
-                {c.title}
-                <Keys keys={c.keys} />
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-        {askOn && q && (
-          <CommandGroup heading={`Ask ${agentName(taskAgent)}`}>
-            <CommandItem
-              value={`ask ${query}`}
-              onSelect={() => {
-                setPalette({ open: false });
-                setQuery("");
-                askAgent(query);
-              }}
-            >
-              <MessageCircleQuestion />
-              Ask: {query}
-            </CommandItem>
-          </CommandGroup>
-        )}
+        {!first.startsWith("command ") && commandGroup}
+        {!first.startsWith("ask ") && askGroup}
       </CommandList>
     </CommandDialog>
   );

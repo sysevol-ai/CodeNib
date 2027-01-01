@@ -60,11 +60,12 @@ const swarm = question("T2", ["swarm-q"]);
 const page = question("T3", ["page-q"]);
 const wiki = question("T6", ["wiki-q"]);
 
-same("a file question opens its file", taskPlace(team, annotations), { kind: "file", file: onTeam.path, line: 1 });
-same("the other file's question opens its own file", taskPlace(swarm, annotations), {
+same("a file question opens its file", taskPlace(team, annotations), { kind: "file", file: onTeam.path, line: 1, end: 1 });
+same("the other file's question opens its own file, at all its lines", taskPlace(swarm, annotations), {
   kind: "file",
   file: onSwarm.path,
   line: 86,
+  end: 113,
 });
 same("a document's question opens the document", taskPlace(page, annotations), { kind: "page", page: "doc--docs-agent-team" });
 same("a question on a page the app no longer shows opens nothing", taskPlace(wiki, annotations), { kind: "none" });

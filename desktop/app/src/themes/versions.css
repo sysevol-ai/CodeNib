@@ -3,6 +3,7 @@
    memory. The dashed line is what moving its data alone would take. */
 
 .vs {
+  container: vs / inline-size;
   margin: 18px 0 14px;
   font-size: 13px;
   line-height: 20px;
@@ -50,9 +51,11 @@
 
 /* ---------- the way down ---------- */
 
+/* Each has a third, or what its reading takes: "n 200,000" is longer than
+   "1×", and ended past the side of a narrow conversation. */
 .vs-read {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(min-content, 1fr));
   column-gap: 24px;
   margin: 6px 0 14px;
 }
@@ -83,7 +86,10 @@
   color: var(--danger);
 }
 
+/* As wide as its column, and no reason to widen it. */
 .vs-read dt {
+  width: 0;
+  min-width: 100%;
   min-height: 20px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -140,6 +146,18 @@ button.vs-col:hover,
   inset: auto 0 0;
   line-height: 24px;
   font-variant-numeric: tabular-nums;
+}
+
+/* The name of the first is a word. Where it has no room it is left out: its
+   line is named at the edge, and its row below. */
+.vs-col:first-child {
+  container: first / inline-size;
+}
+
+@container first (max-width: 46px) {
+  .vs-col > span {
+    display: none;
+  }
 }
 
 .vs-col > i {
@@ -462,9 +480,10 @@ button.vs-col:hover,
   text-align: left;
 }
 
-/* An experiment on the kernel: the share of its time that is left. */
+/* An experiment on the kernel: the share of its time that is left. The
+   widest share, 100%, is as wide as its column and begins on the edge. */
 .vs-line.is-probe {
-  grid-template-columns: 40px 48px minmax(0, 1fr);
+  grid-template-columns: 32px 48px minmax(0, 1fr);
 }
 
 .vs-line.is-probe > .status-mark {
@@ -474,7 +493,11 @@ button.vs-col:hover,
 .vs-probe {
   display: flex;
   gap: 10px;
-  padding-left: 6px;
+  min-width: 0;
+  padding-left: 42px;
+}
+
+.vs-what {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -535,6 +558,38 @@ button.vs-col:hover,
   margin-top: 6px;
 }
 
+/* In a narrow column the name of a version is worth more than its bar, whose
+   reading stands beside it and whose line is in the chart above. */
+@container vs (max-width: 480px) {
+  .vs-read {
+    column-gap: 16px;
+  }
+
+  .vs-read dd {
+    height: 28px;
+    font-size: 22px;
+    line-height: 28px;
+  }
+
+  .vs-read dt {
+    min-height: 40px;
+    white-space: normal;
+  }
+
+  .vs-pick {
+    grid-template-columns: 16px 16px minmax(0, 1fr) 0 60px 56px;
+  }
+
+  .vs-rows:has(.vs-keep) .vs-pick {
+    padding-right: 76px;
+  }
+
+  .vs-bar,
+  .vs-least {
+    display: none;
+  }
+}
+
 /* ---------- beside a line of a diff: its share of the time ---------- */
 
 .diff.has-share .diff-row {
@@ -578,8 +633,12 @@ button.vs-col:hover,
   font-variant-numeric: tabular-nums;
 }
 
-.is-del > .lt > * {
+.is-del > .lt > i {
   opacity: 0.6;
+}
+
+.is-del > .lt > b {
+  color: var(--muted-ink);
 }
 
 @media (prefers-reduced-motion: reduce) {

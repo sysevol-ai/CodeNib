@@ -52,11 +52,23 @@ export function FileTabs({ repo, file, checkout, tools, children }: {
   useEffect(() => {
     const strip = row.current;
     if (!strip) return;
-    const show = () => strip.querySelector(".is-on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // Where there are more, the strip fades: a name is not cut at a letter.
+    const edges = () => {
+      const [left, right] = [strip.scrollLeft > 1, strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1];
+      strip.dataset.more = left && right ? "both" : left ? "left" : right ? "right" : "no";
+    };
+    const show = () => {
+      strip.querySelector(".is-on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      edges();
+    };
     show();
     const sizes = new ResizeObserver(show);
     sizes.observe(strip);
-    return () => sizes.disconnect();
+    strip.addEventListener("scroll", edges, { passive: true });
+    return () => {
+      sizes.disconnect();
+      strip.removeEventListener("scroll", edges);
+    };
   }, [place, file, tabs.length]);
   const docs = data[repo]?.tree?.docs ?? [];
   const show = (t: string) => go(viewOf(repo, t, docs, checkout));

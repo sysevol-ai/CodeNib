@@ -1,8 +1,9 @@
-import { ChevronRight, Columns3, Copy, ExternalLink, FileText, List, MessageSquare, Search, Trash2 } from "lucide-react";
+import { ChevronRight, Columns3, ExternalLink, FileText, List, MessageSquare, Search } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { goesOn } from "@/hooks/use-box";
 import { backend, message } from "@/lib/backend";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -25,6 +26,7 @@ import {
 import { projectsOnce } from "@/lib/machines";
 import { checkoutOf } from "@/lib/places";
 import { repoPath, useStore, type RepoData } from "@/lib/store";
+import { Markdown } from "./markdown";
 import { StepList, useTaskEvents } from "./TaskPane";
 import { readMarks, useMarksVersion } from "@/lib/threadMarks";
 import { StatusMark } from "./StatusMark";
@@ -125,7 +127,7 @@ function DocRow({ repo, repoName, update }: { repo: string; repoName: string; up
           {[
             repoName,
             isFix ? "" : threadSource(update.thread.source),
-            update.status !== "needs_review" ? agentName(update.agent) : isFix ? "" : files,
+            update.status === "needs_review" ? (isFix ? "" : files) : `${isFix ? "" : "read by "}${agentName(update.agent)}`,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -317,7 +319,7 @@ export function InboxView() {
                 ? loading
                   ? ""
                   : "Nothing yet."
-                : `${count("needs")} need you, ${count("working")} working.`}
+                : `${count("needs")} ${count("needs") === 1 ? "needs" : "need"} you, ${count("working")} working.`}
             </span>
           </h1>
           <TabsList aria-label="View">
@@ -379,45 +381,52 @@ export function InboxView() {
                 ...waitingDrafts(inbox).map((draft) => (
                   <div key={`${repo}:draft:${draft.id}`} className="task-row thread-draft">
                     <StatusMark status="needs" />
-                    <span className="task-main">
+                    <div className="task-main">
                       <span className="task-title">
                         {draft.kind === "question" ? "A question for you on" : "A reply drafted on"} #{draft.thread}
                       </span>
                       <span className="task-where">
-                        {repoName} · {draft.kind === "question" ? "the agent needs an answer" : "not sent: nothing reaches GitHub until you send it"}
+                        <span className="task-what is-needs">
+                          {draft.kind === "question" ? "The agent needs an answer" : "Not sent: nothing reaches GitHub until you send it"}
+                        </span>
+                        {repoName}
                       </span>
-                      <span className="thread-text">{draft.text}</span>
-                    </span>
-                    <span className="thread-actions">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          void navigator.clipboard
-                            .writeText(draft.text)
-                            .then(() => toast("Copied the draft"))
-                            .catch(() => toast.error("Could not copy"))
-                        }
-                      >
-                        <Copy />
-                        Copy
-                      </Button>
-                      {draft.url && (
-                        <Button size="sm" variant="ghost" onClick={() => void backend.openExternal(draft.url)}>
-                          <ExternalLink />
-                          Open
+                      <div className="thread-text note-md" ref={goesOn} tabIndex={0} role="region" aria-label="The draft">
+                        <Markdown text={draft.text} />
+                      </div>
+                      <div className="thread-actions">
+                        {draft.kind === "reply" && (
+                          <Button size="sm" variant="outline" onClick={() => void decideDraft(repo, draft, "send")}>
+                            Send to GitHub
+                          </Button>
+                        )}
+                        {draft.url && (
+                          <Button
+                            size="sm"
+                            variant={draft.kind === "reply" ? "ghost" : "outline"}
+                            onClick={() => void backend.openExternal(draft.url)}
+                          >
+                            Open on GitHub <ExternalLink />
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            void navigator.clipboard
+                              .writeText(draft.text)
+                              .then(() => toast("Copied the draft"))
+                              .catch(() => toast.error("Could not copy"))
+                          }
+                        >
+                          Copy
                         </Button>
-                      )}
-                      {draft.kind === "reply" && (
-                        <Button size="sm" onClick={() => void decideDraft(repo, draft, "send")}>
-                          Send to GitHub
+                        <Button size="sm" variant="ghost" onClick={() => void decideDraft(repo, draft, "discard")}>
+                          Discard
                         </Button>
-                      )}
-                      <Button size="sm" variant="ghost" onClick={() => void decideDraft(repo, draft, "discard")}>
-                        <Trash2 />
-                        Discard
-                      </Button>
-                    </span>
+                      </div>
+                    </div>
+                    <span className="task-age">{ago(draft.created)}</span>
                   </div>
                 )),
                 ...inbox.tickets
@@ -433,13 +442,14 @@ export function InboxView() {
                       <span className="task-main">
                         <span className="task-title">{ticket.title || ticket.thread}</span>
                         <span className="task-where">
+                          <span className="task-what is-needs">
+                            {ticket.unread} new {ticket.unread === 1 ? "post" : "posts"}
+                          </span>
                           {repoName} · {ticket.kind === "pull_request" ? "pull request" : "issue"} #{ticket.thread}
                         </span>
                       </span>
-                      <span className="task-what is-needs">
-                        {ticket.unread} new {ticket.unread === 1 ? "post" : "posts"}
-                      </span>
                       <span className="task-age">{ago(ticket.updated)}</span>
+                      <ExternalLink className="task-chev" aria-hidden="true" />
                     </button>
                   )),
               ])}
@@ -460,10 +470,10 @@ export function InboxView() {
                 <p className="inbox-lessons">
                   {lessons.length} {lessons.length === 1 ? "lesson" : "lessons"} written ·{" "}
                   {lessonThreads === 0
-                    ? "no thread on their code read since"
-                    : `${lessonThreads} later ${lessonThreads === 1 ? "thread" : "threads"} on their code, ${
+                    ? `no thread on ${lessons.length === 1 ? "its" : "their"} code read since`
+                    : `${lessonThreads} later ${lessonThreads === 1 ? "thread" : "threads"} on ${lessons.length === 1 ? "its" : "their"} code, ${
                         lessonsHit === 0
-                          ? "none hit one again"
+                          ? `none hit ${lessons.length === 1 ? "it" : "one"} again`
                           : `${lessonsHit} ${lessonsHit === 1 ? "lesson" : "lessons"} hit again`
                       }`}
                 </p>
@@ -524,11 +534,10 @@ export function InboxView() {
                           {thread.requests === 1 ? "request" : "requests"}
                         </span>
                       </span>
+                      <span className="task-age">{ago(thread.updated)}</span>
                       <Button size="sm" variant="ghost" onClick={() => void readThread(repo, thread)}>
                         Look for doc edits
                       </Button>
-                      <span className="task-age">{ago(thread.updated)}</span>
-                      <span aria-hidden="true" />
                     </div>
                   ))}
                 </details>
@@ -553,17 +562,18 @@ export function InboxView() {
                   <span className="task-main">
                     <span className="task-title">Improve “{revision.quote.slice(0, 70)}”</span>
                     <span className="task-where">
+                      <span className={revision.status === "needs_review" ? "task-what is-needs" : "task-what"}>
+                        {revision.status === "needs_review"
+                          ? "Review the paragraph"
+                          : revision.status === "working"
+                            ? "Writing"
+                            : "Did not finish"}
+                      </span>
                       {repoName} · {revision.page_title} · {agentName(revision.agent)}
                     </span>
                   </span>
-                  <span className={revision.status === "needs_review" ? "task-what is-needs" : "task-what"}>
-                    {revision.status === "needs_review"
-                      ? "Review the paragraph"
-                      : revision.status === "working"
-                        ? "Writing"
-                        : "Did not finish"}
-                  </span>
-                  <span className="task-age" />
+                  <span className="task-age">{ago(new Date(revision.created * 1000).toISOString())}</span>
+                  <ChevronRight className="task-chev" aria-hidden="true" />
                 </button>
               ))}
             </section>

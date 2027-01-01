@@ -17,7 +17,7 @@
   display: flex;
   align-items: flex-start;
   gap: 24px;
-  height: 104px;
+  height: 116px;
   padding: 18px 24px 0 48px;
 }
 
@@ -745,10 +745,6 @@
   border-bottom: 1px solid var(--line-soft);
 }
 
-.bh-one[data-out] {
-  opacity: 0.45;
-}
-
 .bh-head {
   display: grid;
   grid-template-columns: 76px minmax(0, 1fr) 16px;
@@ -843,6 +839,10 @@
 
 .bh-head[aria-expanded="true"] .bh-more {
   transform: rotate(90deg);
+}
+
+.bh-one[data-out] :is(.bh-kind, .bh-now) {
+  color: var(--muted-ink);
 }
 
 .bh-code {

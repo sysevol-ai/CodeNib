@@ -134,7 +134,7 @@ function projectMark(repo: RepoView, tasks: Task[], needs: number) {
     return <StatusMark status="working" />;
   if (needs > 0)
     return (
-      <span className="sb-count" aria-label={`${needs} need you`}>
+      <span className="sb-count" aria-label={`${needs} ${needs === 1 ? "needs" : "need"} you`}>
         <StatusMark status="needs" />
         {needs}
       </span>
@@ -794,7 +794,7 @@ export function AppSidebar() {
               <Inbox />
               <span>Inbox</span>
               {needs > 0 && (
-                <span className="sb-count" aria-label={`${needs} need you`}>
+                <span className="sb-count" aria-label={`${needs} ${needs === 1 ? "needs" : "need"} you`}>
                   <StatusMark status="needs" />
                   {needs}
                 </span>

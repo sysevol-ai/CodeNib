@@ -41,6 +41,7 @@ import { tags as t } from "@lezer/highlight";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { toast } from "sonner";
 import { Kbd } from "@/components/ui/kbd";
+import { fitHeight, onWidth } from "@/hooks/use-box";
 import { languageFor as grammarFor } from "@/lib/highlight";
 import { askAgent, useAgent } from "@/lib/agent";
 import { message } from "@/lib/backend";
@@ -94,6 +95,10 @@ const addComment = StateEffect.define<number>();
 const dropComment = StateEffect.define<number>();
 const clearComments = StateEffect.define<null>();
 
+/** What follows a comment box's width, by the box: another widget for the same
+ *  line may hold it by the time it is taken out. */
+const followed = new WeakMap<HTMLElement, () => void>();
+
 class CommentBox extends WidgetType {
   constructor(
     readonly line: number,
@@ -121,8 +126,7 @@ class CommentBox extends WidgetType {
     area.setAttribute("aria-label", `Comment on line ${this.line}`);
     // As tall as its words, and the lines under it make room.
     const fit = () => {
-      area.style.height = "auto";
-      area.style.height = `${area.scrollHeight}px`;
+      fitHeight(area);
       view.requestMeasure();
     };
     area.oninput = () => {
@@ -144,7 +148,11 @@ class CommentBox extends WidgetType {
       e.stopPropagation();
     };
     box.append(area, remove);
+    followed.set(box, onWidth(area, fit));
     return box;
+  }
+  destroy(box: HTMLElement) {
+    followed.get(box)?.();
   }
   ignoreEvent() {
     return true;
@@ -270,7 +278,7 @@ const look = EditorView.theme({
   ".cm-gutters:hover .cm-foldGutter .cm-gutterElement": { opacity: "1" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink)", borderLeftWidth: "2px" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
-    backgroundColor: "color-mix(in oklab, var(--nib) 28%, transparent) !important",
+    backgroundColor: "var(--select) !important",
   },
   ".cm-selectionMatch": { backgroundColor: "var(--mark-bg)" },
   ".cm-matchingBracket": { backgroundColor: "color-mix(in oklab, var(--nib) 20%, transparent)", outline: "none" },
@@ -303,8 +311,9 @@ const look = EditorView.theme({
   ".cm-searchMatch": { backgroundColor: "var(--mark-bg)", boxShadow: "inset 0 -1px var(--mark-line)" },
   ".cm-searchMatch-selected": { backgroundColor: "var(--mark)", boxShadow: "none" },
   ".cm-searchMatch-selected, .cm-searchMatch-selected *": { color: "var(--desk) !important" },
+  // Its room is inside it: on an empty line the cursor stands where it begins.
   ".cm-blame": {
-    marginLeft: "5em",
+    paddingLeft: "5em",
     color: "color-mix(in oklab, var(--hl-str) 55%, var(--muted-ink))",
     opacity: "0.8",
     whiteSpace: "pre",
@@ -583,8 +592,8 @@ export function FileEditor({
     const box = host.current?.getBoundingClientRect();
     if (!head || !box) return setChosen(null);
     setChosen({
-      left: Math.min(Math.max(head.left - box.left, 56), box.width - 90),
-      top: Math.min(head.bottom - box.top + 6, box.height - 34),
+      left: Math.max(head.left - box.left, 56),
+      top: head.bottom - box.top + 6,
     });
   };
 
@@ -951,15 +960,18 @@ export function FileEditor({
       )}
       <div className="fe-body" ref={host}>
         {chosen && !asking && !commenting && (
-          <div className="fe-ask" style={chosen} onMouseDown={(e) => e.preventDefault()}>
-            <button type="button" title="Why these lines are here: what they were written for, what uses them, which docs describe them" onClick={askWhy}>
-              Why <Kbd>⌘Y</Kbd>
-            </button>
-            {!agentOpen && (
-              <button type="button" aria-label="Ask about the selected lines" onClick={() => askAgent()}>
-                Ask <Kbd>⌘L</Kbd>
+          <div className="fe-ask-at" style={{ top: `min(${chosen.top}px, 100% - 38px)` }}>
+            <span style={{ flexBasis: chosen.left }} />
+            <div className="fe-ask" onMouseDown={(e) => e.preventDefault()}>
+              <button type="button" title="Why these lines are here: what they were written for, what uses them, which docs describe them" onClick={askWhy}>
+                Why <Kbd>⌘Y</Kbd>
               </button>
-            )}
+              {!agentOpen && (
+                <button type="button" aria-label="Ask about the selected lines" onClick={() => askAgent()}>
+                  Ask <Kbd>⌘L</Kbd>
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

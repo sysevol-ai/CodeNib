@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { goesOn } from "@/hooks/use-box";
 import { pick, showOnScreen } from "@/lib/agent";
 import { message } from "@/lib/backend";
 import { PAGE, WHOLE_LINES, cachedDocument, cachedText, fileKey, filePages, joinPages, pagePaths, rawPath, readDocument, readPages, readText, rememberText } from "@/lib/fileCache";
@@ -604,7 +605,9 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
       {aboutOpen && about}
       {history && (
         <div className="file-drawer">
-          <FileHistory repo={repo} file={file} at={at} bare onCommit={showCommit} />
+          <div className="file-past" ref={goesOn}>
+            <FileHistory repo={repo} file={file} at={at} bare onCommit={showCommit} />
+          </div>
           <IconButton label="Close" onClick={() => setHistory(false)}>
             <X />
           </IconButton>

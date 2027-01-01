@@ -81,10 +81,6 @@
   margin-left: 8px;
 }
 
-.crumb-sep {
-  margin: 0 2px;
-}
-
 .crumb-trail {
   display: inline-flex;
   align-items: center;
@@ -206,17 +202,27 @@
   display: flex;
   align-items: start;
   max-height: 40%;
-  padding: 8px 8px 8px 16px;
-  overflow: auto;
+  padding: 0 8px 0 16px;
   border-bottom: 1px solid var(--line-soft);
 }
 
-.file-drawer > .hist {
+/* The list scrolls, and the key that puts it away stays. */
+.file-past {
   flex: 1;
+  align-self: stretch;
   min-width: 0;
+  padding-block: 8px;
+  overflow: auto;
+}
+
+.file-past > .hist {
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.file-drawer > button {
+  margin-top: 8px;
 }
 
 /* ---------- the task beside a file: left of it, next to the sidebar ---------- */
@@ -487,6 +493,7 @@
 .ag-box > .ag-row:not(:last-child) {
   order: 2;
   grid-column: 2 / -1;
+  margin-left: -8px;
 }
 
 .ag-box:focus-within::before,
@@ -513,7 +520,6 @@
 }
 
 .ag-box textarea::placeholder {
-  color: var(--muted-ink);
   /* A hint never makes the prompt taller. */
   white-space: nowrap;
   overflow: hidden;
@@ -862,7 +868,6 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-family: var(--font-mono);
 }
 
 .tlist-env-host {

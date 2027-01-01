@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, ShieldQuestion, Square } from "lucide-react"
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { goesOn } from "@/hooks/use-box";
 import { message } from "@/lib/backend";
 import { agentName, type Task, type TaskEvent } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
@@ -173,7 +174,7 @@ export function AskBox({
         )}
       </div>
       {(e.diff || e.command) && (
-        <div className="tp-ask-what" key={e.call} tabIndex={0} aria-label={e.diff ? "The lines it would change" : isWorkflow(e) ? "Its script" : "The command"}>
+        <div className="tp-ask-what" key={e.call} ref={goesOn} tabIndex={0} aria-label={e.diff ? "The lines it would change" : isWorkflow(e) ? "Its script" : "The command"}>
           {children(e)}
         </div>
       )}
