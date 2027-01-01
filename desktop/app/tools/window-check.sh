@@ -392,8 +392,6 @@ def place(name, at):
     return f"window.__{name} = {words % at}"
 def still(name, at):
     return f"((now) => {{ window.__now = now; return now.every((x, i) => Math.abs(x - window.__{name}[i]) < 1); }})({words % at})"
-# The tools of a bar stand in one row, 26px each with 2px between, and the last
-# ends where the text of the column under it does.
 def fork(name):
     """A thread's menu, and its entry that forks it."""
     entry = "[role=menuitem] >> text=Fork into a new thread"
@@ -402,10 +400,12 @@ def fork(name):
         {"name": f"{name}-fork", "click": entry, "wait": ".new-task .wb-pick", "settle": 300},
     ]
 
+# The tools of a bar stand in one row: keys of 24px with 4px between, and the
+# last ends where the text of the column under it does.
 bar = ("[...document.querySelectorAll('.toolbar-tools, .file-tools')].every((b) => {"
        " const all = [...b.querySelectorAll('button:not(.seg *)')].map((x) => x.getBoundingClientRect()).filter((r) => r.width);"
        " const end = b.closest('.toolbar, .file-tabs').getBoundingClientRect().right;"
-       " return all.every((r, i) => Math.abs(r.height - 26) < 1 && Math.abs((all[i + 1]?.left ?? end - 12) - r.right - 2) < 1); })")
+       " return all.every((r, i) => Math.abs(r.height - 24) < 1 && Math.abs((all[i + 1]?.left ?? end - 11) - r.right - 4) < 1); })")
 # A page in a small window has the docs and files put away; its button brings
 # them back, in the sidebar's place.
 # The docs and files stand beside the code: neither covers the other.
@@ -419,6 +419,45 @@ row = ("((r) => r('.tp-events').right <= r('.tv-file-pane').left + 1 && r('.tv-f
 around = "document.querySelector('.context-pane') || document.querySelector('[aria-label=\"Show the docs and files\"]').click()"
 # And the sidebar comes back when they are put away.
 aside = "document.querySelector('.app-sidebar') || document.querySelector('[aria-label=\"Hide the docs and files\"]').click()"
+# One edge: the words of a page begin 48px in from the main column, whichever
+# page it is, and the 24px before them are kept for marks.
+def edge(*places):
+    return ("((m) => " + json.dumps(list(places)) + ".every((q) => ((e) => !!e && Math.abs("
+            "e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft) - m - 48) <= 1)"
+            "(document.querySelector(q))))(document.querySelector('.window-main').getBoundingClientRect().left)")
+# One height: every bar and head is as high as the title bar.
+bars = ("[...document.querySelectorAll('.toolbar, .sb-foot, .task-view > .tv-head, .file-tabs, .rv-file > .hunk-head')]"
+        ".every((b) => Math.abs(b.getBoundingClientRect().height - 36) <= 1)")
+# One row: what is listed is 28px a row, in the sidebar, in a menu and in the palette.
+listed = ("[...document.querySelectorAll('.sb-task, [cmdk-item], [role=menuitem]')].filter((r) => r.getBoundingClientRect().height)"
+        ".every((r) => Math.abs(r.getBoundingClientRect().height - 28) <= 1)")
+# One key: an icon alone on a key is 24px square, whichever part made the key.
+square = ("[...document.querySelectorAll('.icon-tool, .ag-send, [data-size=\"icon-xs\"]')].filter((k) => k.getBoundingClientRect().width)"
+        ".every((k) => ((b) => Math.abs(b.width - 24) <= 1 && Math.abs(b.height - 24) <= 1)(k.getBoundingClientRect()))")
+# One corner: a key has corners of 4px, whichever part made it, and a tag has a
+# mark's corners.
+cornered = ("[...document.querySelectorAll('.icon-tool, .ag-send, [data-slot=\"button\"], .seg-option, .file-tab-x')]"
+            ".filter((k) => ((b) => b.width && b.height <= 24.5)(k.getBoundingClientRect()))"
+            ".every((k) => getComputedStyle(k).borderTopLeftRadius === '4px')"
+            " && [...document.querySelectorAll('.co-tag, .co-host')].every((t) => parseFloat(getComputedStyle(t).borderTopLeftRadius) <= 3)")
+# A kernel's sheet stands on the page's edge: its head, the numbers of its
+# rows and what it found begin where the conversation's words do. A row is a
+# row of a list, its mark stands in the 24px before the words, and what was
+# measured is in mono. It began 24px before the edge, with rows of 30px.
+sheet = (f"{edge('.vs-head', '.vs-row:nth-child(2) .vs-id', '.vs-why')}"
+         " && [...document.querySelectorAll('.vs-pick:not(:has(.vs-there))')].every((r) => Math.abs(r.getBoundingClientRect().height - 28) <= 1)"
+         " && ((m) => [...document.querySelectorAll('.vs-pick > .status-mark, .vs-idle')]"
+         ".every((k) => ((b) => b.left - m >= 24 && b.right - m <= 40)(k.getBoundingClientRect())))(document.querySelector('.window-main').getBoundingClientRect().left)"
+         " && [...document.querySelectorAll('.vs-input, .vs-ms, .vs-saved')].every((e) => /Mono/.test(getComputedStyle(e).fontFamily))")
+# The bar, the page and the pane beside it lie on one surface, and the sidebar
+# with its foot on one that is lighter. A sidebar as dark as the page, or
+# darker, was a field of black down the left of the window.
+ground = ("((e) => { for (; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor;"
+          " if (c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') return c; } return ''; })")
+face = ("((of, light) => { const on = (...qs) => [...new Set(qs.map((q) => document.querySelector(q)).filter(Boolean).map(of))];"
+        " const page = on('.toolbar', '.window-main', '.context-pane'); const side = on('.app-sidebar', '.sb-foot');"
+        " return page.length === 1 && side.length === 1 && light(side[0]) > light(page[0]); })"
+        f"({ground}, (c) => c.match(/[0-9.]+/g).slice(0, 3).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0))")
 print(json.dumps([
     {"name": "1-source", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"}, "reload": True,
      "wait": ".file-editor .cm-line", "timeout": 90000, "settle": 1500,
@@ -452,16 +491,117 @@ print(json.dumps([
     {"name": "1c1-column", "press": "Meta+Shift+B", "wait": ".cm-who-row > span", "settle": 300,
      "expect": "!document.querySelector('.cm-blame') && document.querySelector('.cm-who').getBoundingClientRect().left <= document.querySelector('.cm-lineNumbers').getBoundingClientRect().left"},
     {"name": "1c2-menu", "click": "[aria-label='More for this file']", "wait": "[role=menuitem] >> text=Hide blame column", "settle": 200,
-     "expect": "document.querySelectorAll('[role=menuitem]').length === 5 && !!document.querySelector('.file-tabs .file-tools') && !document.querySelector('.toolbar [aria-label=\"Who wrote each line\"]')"},
+     "expect": "document.querySelectorAll('[role=menuitem]').length === 6 && !!document.querySelector('.file-tabs .file-tools') && !document.querySelector('.toolbar [aria-label=\"Who wrote each line\"]')"},
     {"name": "1c3-off", "click": "[role=menuitem] >> text=Hide blame column", "settle": 300, "expect": "!document.querySelector('.cm-who')"},
     {"name": "1c4-plain", "press": "Meta+;", "settle": 200, "expect": "!document.querySelector('.cm-lineNumbers')"},
     {"name": "1c5-numbers", "press": "Meta+;", "settle": 200, "expect": "!!document.querySelector('.cm-lineNumbers')"},
     {"name": "1c6-wrap", "press": "Alt+z", "settle": 200, "expect": "!!document.querySelector('.cm-lineWrapping')"},
     {"name": "1c7-long", "press": "Alt+z", "settle": 200, "expect": "!document.querySelector('.cm-lineWrapping')"},
-    # The same from the file's own tools: find, and who wrote each line.
-    {"name": "1c8-find", "click": "[aria-label='Find in this file']", "wait": ".cm-search", "settle": 200,
-     "expect": "document.activeElement.closest('.cm-search') !== null"},
-    {"name": "1c9-found", "press": "Escape", "settle": 200, "expect": "!document.querySelector('.cm-search')"},
+    # The same from the file's own tools: find, and who wrote each line. Find
+    # is one line under the tabs, as wide as the code: one field, which of how
+    # many, the one before, the one after, and away. CodeMirror's panel had a
+    # field to replace with and eight more parts, on two rows.
+    {"name": "1c8-find", "click": "[aria-label='Find in this file']", "wait": ".fe-find input", "settle": 200,
+     "expect": "((f, at, tabs, code) => document.activeElement === f.querySelector('input') && at.height === 36"
+               " && Math.abs(at.top - tabs.bottom) < 1 && at.left === code.left && at.right === code.right"
+               " && f.querySelectorAll('input').length === 1 && f.querySelectorAll('button').length === 3"
+               " && f.parentElement.children.length === 1 && !/replace/i.test(f.outerHTML)"
+               ")(document.querySelector('.fe-find'), document.querySelector('.fe-find').getBoundingClientRect(),"
+               " document.querySelector('.file-tabs').getBoundingClientRect(), document.querySelector('.file-editor').getBoundingClientRect())"},
+    # The first one shows as the words are typed, and the keys beside a
+    # selection stay away from what find has selected.
+    {"name": "1c8a-typed", "type": "discount", "settle": 200,
+     "expect": "/^[123] of 3$/.test(document.querySelector('.fe-find .find-count').textContent)"
+               " && document.querySelectorAll('.cm-searchMatch').length === 3 && !document.querySelector('.fe-ask')"},
+    {"name": "1c8b-next", "run": "window.__found = Number(document.querySelector('.fe-find .find-count').textContent.split(' ')[0])",
+     "press": "Enter", "settle": 100,
+     "expect": "document.querySelector('.fe-find .find-count').textContent === `${(window.__found % 3) + 1} of 3`"},
+    {"name": "1c8c-none", "type": "zz", "settle": 100,
+     "expect": "document.querySelector('.fe-find .find-count').textContent === 'No results'"
+               " && document.querySelector(\".fe-find [aria-label='Next match']\").disabled"},
+    # A word still being composed, as pinyin on its way to a Chinese word, is
+    # not looked for letter by letter, and the Enter that ends it is not a
+    # step: WebKit sends that Enter after the composing, with key code 229.
+    {"name": "1c8d-composing",
+     "run": "((f, as) => { f.dispatchEvent(new CompositionEvent('compositionstart')); f.value = 'disc';"
+            " f.dispatchEvent(as(new InputEvent('input', { bubbles: true }), 'isComposing', true));"
+            " })(document.querySelector('.fe-find input'), (e, k, v) => Object.defineProperty(e, k, { get: () => v }))",
+     "settle": 100,
+     "expect": "document.querySelector('.fe-find .find-count').textContent === 'No results'"},
+    {"name": "1c8e-composed",
+     "run": "((f, as) => { f.value = 'discount';"
+            " f.dispatchEvent(as(new InputEvent('input', { bubbles: true }), 'isComposing', true));"
+            " f.dispatchEvent(new CompositionEvent('compositionend', { data: 'discount' }));"
+            " window.__found = document.querySelector('.fe-find .find-count').textContent;"
+            " f.dispatchEvent(as(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }), 'keyCode', 229));"
+            " })(document.querySelector('.fe-find input'), (e, k, v) => Object.defineProperty(e, k, { get: () => v }))",
+     "settle": 100,
+     "expect": "/^[123] of 3$/.test(window.__found) && document.querySelector('.fe-find .find-count').textContent === window.__found"},
+    {"name": "1c9-found", "press": "Escape", "settle": 200,
+     "expect": "!document.querySelector('.fe-find') && !!document.activeElement.closest('.cm-content')"},
+    # Replacing is asked for, from the file's menu or with ⌥⌘F: a second line
+    # under the first, with the caret in the first. Tab goes between the two.
+    {"name": "1c9a-menu", "click": "[aria-label='More for this file']", "wait": "[role=menuitem] >> text=Replace", "settle": 200},
+    {"name": "1c9b-replace", "click": "[role=menuitem] >> text=Replace", "wait": ".fe-replace input", "settle": 300,
+     "expect": "((a, b) => document.activeElement === document.querySelector('.fe-find input') && b.height === 36"
+               " && Math.abs(b.top - a.bottom) < 1 && b.left === a.left && b.right === a.right"
+               " && document.querySelectorAll('.fe-finds input').length === 2 && document.querySelectorAll('.fe-replace button').length === 2"
+               ")(document.querySelector('.fe-find').getBoundingClientRect(), document.querySelector('.fe-replace').getBoundingClientRect())"},
+    {"name": "1c9c-words", "type": "pear", "settle": 100,
+     "expect": "document.querySelector('.fe-find .find-count').textContent === '1 of 1'"},
+    {"name": "1c9d-tab", "press": "Tab", "settle": 100,
+     "expect": "document.activeElement === document.querySelector('.fe-replace input')"},
+    {"name": "1c9e-with", "type": "plum", "settle": 100,
+     "expect": "[...document.querySelectorAll('.fe-replace button')].every((k) => !k.disabled)"},
+    # Enter replaces the one find is on; ⌘↩ all of them, here put back as they were.
+    # The keys beside a selection stay away from what replacing selects, too.
+    {"name": "1c9f-one", "press": "Enter", "settle": 200,
+     "expect": f"{code}.includes('\"plum\"') && !{code}.includes('\"pear\"')"
+               " && document.querySelector('.fe-find .find-count').textContent === 'No results'"
+               " && !document.querySelector('.fe-ask')"},
+    {"name": "1c9g-back", "run": "((f) => (f.focus(), f.select()))(document.querySelector('.fe-find input'))", "type": "plum", "settle": 100},
+    {"name": "1c9h-with", "run": "((f) => (f.focus(), f.select()))(document.querySelector('.fe-replace input'))", "type": "pear", "settle": 100},
+    {"name": "1c9i-all", "press": "Meta+Enter", "settle": 200,
+     "expect": f"{code}.includes('\"pear\"') && !{code}.includes('\"plum\"')"},
+    # A long file is looked through once the typing pauses. While such a look
+    # waits, a change that is not typed into the code can leave the file
+    # short: all of them replaced, as here, or an agent writing the file. The
+    # look still comes after that change. It came inside it, which the editor
+    # does not allow, and the editor then took the find line away for good.
+    # Here 75,000 lines of three dots are pasted at the file's end, and each
+    # is replaced by an ellipsis while a look waits. An ellipsis is found as
+    # three dots, so the look has one to go to. Both changes are taken back.
+    {"name": "1c9i2-end", "run": "document.querySelector('.file-editor .cm-content').focus()",
+     "press": "ControlOrMeta+End", "settle": 100},
+    {"name": "1c9i3-long",
+     "run": "((find, code, pasted) => { find.value = '...'; find.dispatchEvent(new InputEvent('input', { bubbles: true }));"
+            " pasted.setData('text/plain', '...\\n'.repeat(75000));"
+            " code.dispatchEvent(new ClipboardEvent('paste', { clipboardData: pasted, bubbles: true, cancelable: true }));"
+            " })(document.querySelector('.fe-find input'), document.querySelector('.file-editor .cm-content'), new DataTransfer())",
+     "settle": 1200,
+     "expect": "document.querySelector('.fe-find .find-count').textContent === '2000+ found'"},
+    {"name": "1c9i4-short",
+     "run": "((find, put) => { find.dispatchEvent(new InputEvent('input', { bubbles: true }));"
+            " put.value = '\u2026'; put.dispatchEvent(new InputEvent('input', { bubbles: true }));"
+            " put.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }));"
+            " })(document.querySelector('.fe-find input'), document.querySelector('.fe-replace input'))",
+     "settle": 1200,
+     "expect": "document.querySelector('.fe-find .find-count')?.textContent === '1 of 2000+'"
+               " && document.querySelectorAll('.fe-finds .find-bar').length === 2"},
+    {"name": "1c9i5-back", "run": "document.querySelector('.file-editor .cm-content').focus()",
+     "press": "ControlOrMeta+z", "settle": 1200,
+     "expect": "/2000\\+/.test(document.querySelector('.fe-find .find-count')?.textContent)"},
+    {"name": "1c9i6-as-it-was", "press": "ControlOrMeta+z", "settle": 600,
+     "expect": f"{code}.includes('\"pear\"') && !{code}.includes('...') && !document.querySelector('.fe-ask')"
+               " && document.querySelector('.fe-find .find-count')?.textContent === 'No results'"},
+    # Both lines go together, and find comes back as one. The draft the two
+    # changes left is taken away again, as after the words typed above.
+    {"name": "1c9j-closed", "run": "document.querySelector('.fe-replace input')?.focus()",
+     "press": "Escape", "settle": 900, "expect": "!document.querySelector('.fe-finds')"},
+    {"name": "1c9k-alone", "run": "Object.keys(localStorage).filter((k) => k.startsWith('codenib.draft')).forEach((k) => localStorage.removeItem(k))",
+     "click": "[aria-label='Find in this file']", "wait": ".fe-find input", "settle": 200,
+     "expect": "document.querySelectorAll('.fe-finds .find-bar').length === 1"},
+    {"name": "1c9l-away", "press": "Escape", "settle": 200, "expect": "!document.querySelector('.fe-finds')"},
     {"name": "1c10-who", "click": "[aria-label='Who wrote each line']", "wait": ".cm-who-row > span", "settle": 200,
      "expect": "document.querySelector(\"[aria-label='Who wrote each line']\").getAttribute('aria-pressed') === 'true'"},
     {"name": "1c11-off", "click": "[aria-label='Who wrote each line']", "settle": 200, "expect": "!document.querySelector('.cm-who')"},
@@ -509,12 +649,19 @@ print(json.dumps([
     {"name": "2e-close", "press": "Escape", "settle": 300},
     {"name": "3-doc-page", "local": {"kind": "page", "repo": repo, "page": "doc--docs-pricing"}, "reload": True,
      "wait": ".doc-health", "settle": 1000,
-     # Its words keep a column wide enough to read.
-     "expect": "document.querySelector('.dh-what').getBoundingClientRect().width > 180"},
+     # Its words keep a column wide enough to read, and begin at the page's edge.
+     "expect": "document.querySelector('.dh-what').getBoundingClientRect().width > 180"
+               f" && {edge('.article h1', '.doc-health h2', '.dh-what')} && {bars} && {cornered} && {face}"},
     # A document has the tools a code file has; those about lines show them.
     {"name": "3-0-tools", "wait": ".file-tabs [aria-label='Who wrote each line']", "settle": 100,
      "expect": "['Edit the source', 'Find in this file', 'Comment on lines', 'More for this file'].every((x) => document.querySelector(`.file-tabs [aria-label='${x}']`)) && !document.querySelector('.toolbar [aria-label=\\'Find in this file\\']') && " + bar},
-    {"name": "3-0-find", "click": "[aria-label='Find in this file']", "wait": ".find-bar input", "settle": 100},
+    # Find is a line of the page under its tabs, and lies over nothing: it was
+    # a box over the file's tools and the head of the files beside the page.
+    {"name": "3-0-find", "click": "[aria-label='Find in this file']", "wait": ".find-bar input", "settle": 100,
+     "expect": "((f, tabs, pane) => document.activeElement === document.querySelector('.find-bar input') && f.height === 36"
+               " && Math.abs(f.top - tabs.bottom) < 1 && f.left === tabs.left && f.right === tabs.right && pane.left >= f.right"
+               ")(document.querySelector('.find-bar').getBoundingClientRect(), document.querySelector('.file-tabs').getBoundingClientRect(),"
+               " document.querySelector('.context-pane').getBoundingClientRect())"},
     {"name": "3-0-found", "press": "Escape", "settle": 100, "expect": "!document.querySelector('.find-bar')"},
     {"name": "3-0-who", "click": "[aria-label='Who wrote each line']", "wait": ".cm-who-row > span", "timeout": 20000, "settle": 200},
     {"name": "3-0-off", "click": "[aria-label='Who wrote each line']", "settle": 200, "expect": "!document.querySelector('.cm-who')"},
@@ -570,9 +717,11 @@ print(json.dumps([
     # The start page says where a task will run, before it does.
     # Its Python is found without a word, and named only where one was chosen.
     {"name": "14a0-where", "wait": ".where-bar .wb-pick", "timeout": 20000, "settle": 1500,
-     "expect": "!/Python|venv/.test(document.querySelector('.where-bar').textContent) && document.activeElement.matches('.start textarea')"},
+     "expect": "!/Python|venv/.test(document.querySelector('.where-bar').textContent) && document.activeElement.matches('.start textarea')"
+               f" && {edge('.start textarea')} && {bars}"},
     {"name": "14a0p-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
-    {"name": "14a0p1-palette", "type": "Choose the Python", "wait": "[cmdk-item] >> text=Choose the Python for commands", "timeout": 15000, "settle": 300},
+    {"name": "14a0p1-palette", "type": "Choose the Python", "wait": "[cmdk-item] >> text=Choose the Python for commands", "timeout": 15000, "settle": 300,
+     "expect": listed},
     {"name": "14a0p2-python", "press": "Enter", "wait": ".py-row >> nth=1", "timeout": 15000, "settle": 300,
      "expect": "document.activeElement === document.querySelector('.py-row[aria-pressed=true]') && document.querySelector('.py-dialog').scrollWidth <= document.querySelector('.py-dialog').clientWidth"},
     {"name": "14a0p3-chosen", "click": ".py-row >> nth=-1", "wait": ".where-bar .wb-pick >> nth=2", "timeout": 15000, "settle": 300,
@@ -616,14 +765,15 @@ print(json.dumps([
      "expect": "window.__HELD__.length === 1 && !!document.querySelector('.sb-unsent .status-mark.is-working')"
                # It stays with the project it was sent to.
                " && document.querySelector('.where-bar .wb-pick').disabled"},
-    {"name": "14a9a-away", "press": "Meta+i", "settle": 500, "expect": "!document.querySelector('.start textarea')"},
+    {"name": "14a9a-away", "press": "Meta+i", "settle": 500,
+     "expect": f"!document.querySelector('.start textarea') && {edge('.inbox-title')} && {bars}"},
     {"name": "14a9b-back", "click": ".sb-unsent .sb-task", "wait": ".nt-sent", "settle": 200},
     {"name": "14a9c-again", "click": ".start textarea", "press": "Enter", "settle": 400, "expect": "window.__HELD__.length === 1 && !!document.querySelector('.nt-sent')"},
     {"name": "14b-task", "run": "window.__MOCK_HOLD__ = ''", "wait": ".task-view .tp-say", "settle": 400,
      "expect": "document.activeElement.matches('.tv-box textarea') && document.querySelector('.tp-say').textContent.includes('SPRING')"
                " && !!document.querySelector('.sb-task[data-current=yes]')"
-               # Sent, the words stay where they were typed.
-               f" && {still('typed', '.tp-say-text')}"},
+               # Sent, the words stay where they were typed: at the page's edge.
+               f" && {still('typed', '.tp-say-text')} && {edge('.tp-say-text', '.tv-box textarea')} && {bars}"},
     # Words sent while the agent works wait, and go by themselves. Its steps
     # are held back meanwhile: it can hear them within a moment.
     {"name": "14c-more", "run": "window.__MOCK_HOLD__ = '^GET .*/events'", "click": ".tv-box textarea", "type": "How does checkout work out the total?", "settle": 1200},
@@ -912,7 +1062,8 @@ print(json.dumps([
      # What is done with the whole change is in the title bar, as in the task.
      "expect": "/Merge/.test(document.querySelector('.toolbar').textContent) && !document.querySelector('.review-page .tv-actions') && " + bar},
     {"name": "14t8d1-same", "wait": ".review-title", "settle": 100,
-     "expect": "Math.abs(document.querySelector('.review-title').getBoundingClientRect().left - window.__col) < 2"},
+     "expect": "Math.abs(document.querySelector('.review-title').getBoundingClientRect().left - window.__col) < 2"
+               f" && {edge('.review-title')} && {bars}"},
     # Before a branch is pushed, what its pull request will say can be read and
     # changed. A key pressed in that window decides nothing about the change.
     {"name": "14t8d2-pull", "click": ".toolbar >> text=Pull request", "wait": "[role=dialog] input:not([disabled])", "settle": 300,
@@ -1117,11 +1268,17 @@ print(json.dumps([
      "expect": "!document.querySelector('.tp-letter[data-held]') && !!document.querySelector('.tp-letter-text em') && new Set([...document.querySelectorAll('.sb-task[data-task]')].map((x) => x.dataset.task)).size === document.querySelectorAll('.sb-task[data-task]').length"},
     {"name": "14t11-back", "click": ".tp-letter .sb-link", "wait": ".tp-letter[data-way=heard]", "timeout": 60000, "settle": 300,
      "expect": "/SUMMER/.test(document.querySelector('.tp-letter .sb-link').textContent)"},
-    {"name": "14t11a-answered", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 1500},
+    # The parent answers and comes to rest. The key to send is there before
+    # its turn has begun as well as after it, so the wait is for the answer: a
+    # thread at work has two rows in its menu and not the five that the next
+    # step counts, and a turn that began late failed that step on the Mac.
+    {"name": "14t11a-answered", "wait": ".tv-events[data-live=no] >> text=Added SUMMER", "timeout": 60000, "settle": 1500,
+     "expect": "!!document.querySelector('.tv-box .ag-send[aria-label=Send]')"},
     # A fork can go to both kinds of agent; the other kind is handed the talk.
     # A menu holds the focus until a row does, and is not ringed for it.
     {"name": "14t11b-forks", "click": "[aria-label=\"More for this thread\"]", "wait": "[role=menu]", "settle": 250,
-     "expect": "getComputedStyle(document.querySelector('[role=menu]')).outlineStyle === 'none' && " + bar},
+     "expect": "getComputedStyle(document.querySelector('[role=menu]')).outlineStyle === 'none' && " + bar
+               + f" && document.querySelectorAll('[role=menuitem]').length > 2 && {listed} && {square} && {cornered} && {face}"},
     {"name": "14t11b1-fork", "click": "[role=menuitem] >> text=Fork into a new thread", "wait": ".new-task .fork-takers", "settle": 200},
     {"name": "14t11c-both", "click": ".fork-takers >> text=Codex", "settle": 200,
      "expect": "document.querySelectorAll('.fork-takers [aria-pressed=true]').length === 2 && /hands\\s+over/.test(document.querySelector('.new-task').textContent)"},
@@ -1640,7 +1797,7 @@ print(json.dumps([
      "expect": "/^scale on the /.test(document.querySelector('.vs-head').textContent) && document.querySelector('.vs-input').textContent === 'n 400,000' && /ms$/.test(document.querySelector('.vs-ms').textContent)"},
     {"name": "18c-tried", "wait": '.vs-row[data-verdict="faster"] .status-mark', "timeout": 90000},
     {"name": "18d-rests", "wait": 'textarea[placeholder^="Write here"]', "timeout": 60000, "settle": 600,
-     "expect": "((rows) => rows.length === 3 && rows[1].dataset.state === 'wrong' && !rows[1].querySelector('.vs-keep, .vs-bar') && rows[2].getAttribute('aria-current') === 'true' && /^−\\d+%$/.test(rows[2].querySelector('.vs-saved').textContent) && /No loss could be told from chance at n 200,000\\..*Its answer is right on new data at 3 sets of sizes/.test(document.querySelector('.vs-why').textContent) && !document.querySelector('.vs-there'))([...document.querySelectorAll('.vs-row')])"},
+     "expect": sheet + " && ((rows) => rows.length === 3 && rows[1].dataset.state === 'wrong' && !rows[1].querySelector('.vs-keep, .vs-bar') && rows[2].getAttribute('aria-current') === 'true' && /^−\\d+%$/.test(rows[2].querySelector('.vs-saved').textContent) && /No loss could be told from chance at n 200,000\\..*Its answer is right on new data at 3 sets of sizes/.test(document.querySelector('.vs-why').textContent) && !document.querySelector('.vs-there'))([...document.querySelectorAll('.vs-row')])"},
     # The chart over it: every turn is a dot, the wrong one is crossed out, the
     # best steps down, and a row pointed at is read above and marked there.
     {"name": "18d1-chart", "hover": ".vs-row:nth-child(2)", "wait": '.vs-col:nth-child(2)[data-on="true"]', "timeout": 5000, "settle": 200,
@@ -1656,7 +1813,7 @@ print(json.dumps([
     {"name": "18h-kept", "click": ".vs-row:last-child .vs-keep", "wait": ".vs-why >> text=Measured again as you kept it", "timeout": 60000, "settle": 600,
      "expect": "!!document.querySelector('.vs-row:last-child .status-mark')"},
     {"name": "18i-change", "click": ".vs-why button", "wait": ".review-page .vs", "timeout": 30000, "settle": 800,
-     "expect": "document.querySelectorAll('.review-page .vs-row').length === 3 && !!document.querySelector('.review-page .diff')"},
+     "expect": sheet + " && document.querySelectorAll('.review-page .vs-row').length === 3 && !!document.querySelector('.review-page .diff')"},
     # It goes on with the code and does not measure it: the person does.
     {"name": "18j-unmeasured", "click": '.app-sidebar >> text="Make the scale kernel faster"', "wait": 'textarea[placeholder^="Write here"]', "timeout": 15000, "settle": 400,
      "expect": "!document.querySelector('.tp-measure')"},
@@ -1674,7 +1831,8 @@ print(json.dumps([
     # It was kept before the other sizes were timed, so that is made up for: at
     # one of them it is the slower, which its row says without a click.
     {"name": "18q-slower", "click": ".vs-row:first-child .vs-pick", "wait": ".vs-row:last-child .vs-there", "timeout": 60000, "settle": 600,
-     "expect": "((there, title) => /^Slower at n 200,000, \\+\\d+%$/.test(there.textContent) && there.scrollWidth <= there.clientWidth + 1 && Math.abs(there.getBoundingClientRect().left - title.getBoundingClientRect().left) < 1)(document.querySelector('.vs-there'), document.querySelector('.vs-row:last-child .vs-title'))"},
+     # With that line it is a row of two lines, 56px.
+     "expect": "((there, title) => /^Slower at n 200,000, \\+\\d+%$/.test(there.textContent) && there.scrollWidth <= there.clientWidth + 1 && Math.abs(there.getBoundingClientRect().left - title.getBoundingClientRect().left) < 1 && Math.abs(there.parentElement.getBoundingClientRect().height - 56) <= 1)(document.querySelector('.vs-there'), document.querySelector('.vs-row:last-child .vs-title'))"},
     {"name": "18r-why", "click": ".vs-row:last-child .vs-pick", "wait": ".vs-why >> text=At n 200,000 it takes", "settle": 300,
      "expect": "/was quicker in [01] of \\d+ turns/.test(document.querySelector('.vs-why').textContent) && !document.querySelector('.vs .is-working')"},
 ]))
@@ -1729,7 +1887,7 @@ for name, steps in (("large", large), ("small", small)):
     Path(work, f"norm-{name}.json").write_text(json.dumps(steps))
 PY
 for size in large:1320x860 small:1000x650; do
-  (cd "$APP_DIR" && VIEWPORT="${size#*:}" STEPS="$(cat "$WORK/norm-${size%%:*}.json")" \
+  (cd "$APP_DIR" && VIEWPORT="${size#*:}" STEPS_FILE="$WORK/norm-${size%%:*}.json" \
     node tools/check.mjs "$OUT" "[{\"path\":\"$NORM\",\"name\":\"norm\",\"port\":$NORM_API,\"session\":\"$NORM_KEY\"}]" "http://127.0.0.1:$PORT") || exit 1
 done
 
@@ -1845,6 +2003,6 @@ print(json.dumps([
 ]))
 PY
 KERNEL_REPOS="[{\"path\":\"$KERNELS\",\"name\":\"blur\",\"remote\":\"example/blur\",\"port\":$KERNELS_API,\"session\":\"$KERNELS_KEY\"}]"
-(cd "$APP_DIR" && STEPS="$(cat "$WORK/kernel-steps.json")" \
+(cd "$APP_DIR" && STEPS_FILE="$WORK/kernel-steps.json" \
   node tools/check.mjs "$OUT" "$KERNEL_REPOS" "http://127.0.0.1:$PORT") || exit 1
 FINISHED=yes

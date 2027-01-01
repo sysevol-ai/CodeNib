@@ -2674,13 +2674,6 @@ export function TaskView({
                   : need === "needs"
                     ? "Waiting for your review"
                     : task.status.replace("_", " ")}
-          {/* What failed is said where the eye rests, not only where it happened. */}
-          {!running && task.status === "needs_review" && failed && (
-            <span className="tv-failed" title={failed.detail}>
-              {" · "}
-              {failed.words}
-            </span>
-          )}
           {task.status === "running" && runSince(events, task.started) && (
             <>
               {" · "}
@@ -2700,6 +2693,14 @@ export function TaskView({
             </>
           )}
         </span>
+        {/* What failed is said where the eye rests, not only where it happened.
+            It stands beside the state and not in it: a narrow bar cuts the
+            state's words, never these. */}
+        {!running && task.status === "needs_review" && failed && (
+          <span className="tv-failed" title={failed.detail}>
+            {failed.words}
+          </span>
+        )}
         {ownFiles.length > 0 && (
           <span className="tv-sum" title={`${plural(ownFiles.length, "file", "files")} changed`}>
             <span className="is-add">+{ownFiles.reduce((n, f) => n + f.added, 0)}</span>{" "}
@@ -2997,7 +2998,7 @@ export function TaskView({
                 </div>
               )}
               <Button
-                size="sm"
+                size="icon-xs"
                 variant="ghost"
                 onClick={closeFiles}
                 aria-label={tabs.length > 1 ? "Close every file" : "Close"}
