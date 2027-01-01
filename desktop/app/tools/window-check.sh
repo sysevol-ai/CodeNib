@@ -1712,12 +1712,18 @@ print(json.dumps([
     {"name": "20h-ended", "wait": ".board-col[aria-label='Review'] .board-card:has-text('add TWICEOFF') >> text=1 of 3 passed", "timeout": 60000, "settle": 400,
      "expect": f"{cards % 'Review'}.length === 1 && {rows}.length === 1"},
     {"name": "20i-compare", "click": ".board-col[aria-label='Review'] .board-card:has-text('add TWICEOFF')", "wait": ".take", "settle": 400,
-     "expect": "((shown) => shown.length === 1 && /Passed its check/.test(shown[0].textContent) && /Merge this one/.test(shown[0].textContent) && !document.querySelector('.take-more').open)([...document.querySelectorAll('.review-page > .take-grid .take')])"},
+     "expect": "((shown) => shown.length === 1 && /Passed its check/.test(shown[0].textContent) && /Open pull request/.test(shown[0].textContent) && !document.querySelector('.take-more').open)([...document.querySelectorAll('.review-page > .take-grid .take')])"},
     {"name": "20i1-why", "click": ".take-more summary", "settle": 300,
-     "expect": "((why) => why.length === 2 && /Its check failed/.test(why[0]) && /outside its limits.*notes.txt/.test(why[1]) && why.every((w) => !/Merge this one/.test(w)))([...document.querySelectorAll('.take-more .take')].map((t) => t.textContent))"},
+     "expect": "((why) => why.length === 2 && /Its check failed/.test(why[0]) && /outside its limits.*notes.txt/.test(why[1]) && why.every((w) => !/Open pull request/.test(w)))([...document.querySelectorAll('.take-more .take')].map((t) => t.textContent))"},
     {"name": "20j-review", "click": ".take >> nth=0 >> text=Review", "wait": ".review-head >> text=Version 1 of 3", "timeout": 20000, "settle": 400},
     {"name": "20j1-back", "click": ".review-head >> text=Version 1 of 3", "wait": ".take", "settle": 300},
-    {"name": "20k-pick", "click": ".take >> text=Merge this one", "wait": ".review-head >> text=Version 1 was picked", "timeout": 30000, "settle": 500,
+    # The project is on GitHub, so a version is taken as a pull request, whose
+    # words are read first; merging it here is a click further.
+    {"name": "20j2-pull", "click": ".take >> text=Open pull request", "wait": "[role=dialog] input:not([disabled])", "settle": 300,
+     "expect": "document.querySelector('[role=dialog] input').value.length > 0 && /Nothing is pushed until you confirm/.test(document.querySelector('[role=dialog]').textContent)"},
+    {"name": "20j3-not", "press": "Escape", "settle": 300, "expect": "!document.querySelector('[role=dialog]') && !!document.querySelector('.take')"},
+    {"name": "20j4-other", "click": ".take [aria-label='Other ways to take it']", "wait": item + "/^Merge into /", "settle": 200},
+    {"name": "20k-pick", "click": item + "/^Merge into /", "wait": ".review-head >> text=Version 1 was picked", "timeout": 30000, "settle": 500,
      "expect": "/2 not picked/.test(document.querySelector('.take-more summary').textContent) && !document.querySelector('.tv-actions')"},
     {"name": "20l-away", "click": ".take-more summary", "wait": ".take-more .take >> text=Bring back", "settle": 300},
     # A message to one put away makes no new thread of it.

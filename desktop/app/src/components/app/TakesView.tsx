@@ -1,9 +1,10 @@
-import { AlertTriangle, Check, ChevronRight, CircleDashed, FlaskConical, GitMerge, LoaderCircle, MessageSquare, Undo2 } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, FlaskConical, GitMerge, GitPullRequest, LoaderCircle, MessageSquare, Undo2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { message, type WriterId } from "@/lib/backend";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { backend, message, type WriterId } from "@/lib/backend";
 import { beyondLimits, notVerified, whatFailed } from "@/lib/failed";
 import { agentName, hasEnded, mergedNote, taskInput, taskTitle, threadRoot, versionsOf, type Annotation, type Task } from "@/lib/model";
 import { mergeTarget } from "@/lib/places";
@@ -13,6 +14,7 @@ import { effortLabel } from "@/lib/taskModel";
 import { cn } from "@/lib/utils";
 import { Markdown } from "./markdown";
 import { modelName } from "./ModelPick";
+import { PullRequest } from "./PullRequest";
 import { StatusMark } from "./StatusMark";
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -43,6 +45,8 @@ function useTakes(repo: string) {
     busy,
     annotations,
     target,
+    /** Its branch was pushed, and the others put away with that. */
+    pushed: () => act(() => Promise.resolve()),
     merge: (task: Task) =>
       act(() => post(`/tasks/${task.id}/accept`, { mode: "merge" }), mergedNote(task, target(task))),
     bringBack: (task: Task) => act(() => post(`/board/takes/${task.id}/back`)),
@@ -61,8 +65,11 @@ function useTakes(repo: string) {
 /** The versions made of one card, side by side. The person picks: nothing is
  *  chosen or ranked here, and what did not pass is folded away, with why. */
 export function TakesView({ repo, card, tools }: { repo: string; card: string; tools: HTMLElement | null }) {
-  const { data } = useStore();
-  const { busy, annotations, target, merge, bringBack, takeNone, read } = useTakes(repo);
+  const { data, repos } = useStore();
+  const { busy, annotations, target, pushed, merge, bringBack, takeNone, read } = useTakes(repo);
+  /** The version whose pull request is being written. */
+  const [pulling, setPulling] = useState("");
+  const onGitHub = !!repos.find((r) => r.path === repo)?.remote;
   const every = versionsOf(data[repo]?.notes?.tasks ?? [], card);
   if (!every.length)
     return (
@@ -103,15 +110,13 @@ export function TakesView({ repo, card, tools }: { repo: string; card: string; t
         ) : (
           (outcome === "passed" || outcome === "unsure") &&
           task.status === "needs_review" && (
-            <Button
-              size="sm"
+            <TakeThis
+              into={target(task) ?? "the main checkout"}
               disabled={busy || works}
-              title={works ? "Once all versions are done" : `Merge into ${target(task) ?? "the main checkout"}`}
-              onClick={() => void merge(task)}
-            >
-              <GitMerge />
-              Merge this one
-            </Button>
+              wait={works}
+              onPull={onGitHub ? () => setPulling(task.id) : undefined}
+              onMerge={() => void merge(task)}
+            />
           )
         )
       }
@@ -122,11 +127,7 @@ export function TakesView({ repo, card, tools }: { repo: string; card: string; t
       <div className="review-head">
         <div className="note-who">{picked.length ? `${picked.length > 1 ? "Versions" : "Version"} ${picked.map((t) => t.take?.n).join(" and ")} ${picked.length > 1 ? "were" : "was"} picked` : open.length ? tally(open.map((t) => t.task), annotations) : "None was picked"}</div>
         <h2 className="review-title">{taskTitle(every[0], annotations)}</h2>
-        <p className="review-sub">
-          {picked.length || !open.length
-            ? "The versions not picked keep their branch and conversation, and can be brought back."
-            : "Each version started from the same files, in a worktree of its own. Merge one, and the others are put away; they can be brought back."}
-        </p>
+        {(picked.length > 0 || !open.length) && <p className="review-sub">The versions not picked keep their branch and conversation, and can be brought back.</p>}
         {(limits?.only || limits?.command) && (
           <p className="review-sub">
             {limits.command && (
@@ -177,7 +178,43 @@ export function TakesView({ repo, card, tools }: { repo: string; card: string; t
           {away.map((t) => line(t.task, t.outcome))}
         </Fold>
       )}
+      {pulling && <PullRequest repo={repo} task={pulling} onClose={() => setPulling("")} onPushed={() => void pushed()} />}
     </section>
+  );
+}
+
+/** Take a version: as a pull request where the project is on GitHub, with the
+ *  merge a click further; else the merge, which says where it goes. */
+function TakeThis({ into, disabled, wait, onPull, onMerge }: { into: string; disabled: boolean; wait: boolean; onPull?: () => void; onMerge: () => void }) {
+  const later = "Once all versions are done";
+  const merges = `Merge into ${into}. Nothing is pushed`;
+  if (!onPull)
+    return (
+      <Button size="sm" className="max-w-full" disabled={disabled} title={wait ? later : merges} onClick={onMerge}>
+        <GitMerge />
+        <span className="truncate">Merge into {into}</span>
+      </Button>
+    );
+  return (
+    <div className="take-split">
+      <Button size="sm" disabled={disabled} title={wait ? later : "Read its title and description, then push it"} onClick={onPull}>
+        <GitPullRequest />
+        Open pull request
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button type="button" className="take-other" disabled={disabled} aria-label="Other ways to take it" title={wait ? later : "Merge it instead"}>
+            <ChevronDown aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="wb-menu">
+          <DropdownMenuItem title={merges} onSelect={onMerge}>
+            <GitMerge />
+            Merge into {into}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }
 
@@ -257,6 +294,12 @@ function Take({ repo, task, outcome, annotations, acts }: { repo: string; task: 
       )}
       <div className="take-acts">
         {acts}
+        {task.pull_request && (
+          <Button size="sm" variant="outline" onClick={() => void backend.openExternal(task.pull_request!)}>
+            <GitPullRequest />
+            Pull request
+          </Button>
+        )}
         {files > 0 && outcome !== "away" && (
           <Button size="sm" variant="outline" onClick={() => go({ kind: "review", repo, task: task.id })}>
             Review

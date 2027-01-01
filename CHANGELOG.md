@@ -23,8 +23,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   [The board](desktop/README.md#the-board).
 - Have a card done in two or three versions, each by the agent and model you
   choose, from the same files. Compare them side by side, with those that failed
-  the check folded away, and merge the one you pick; the others can be brought
-  back.
+  the check folded away, and open a pull request with the one you pick, or merge
+  it; the others can be brought back.
 - CodeNib runs the `test` script of `package.json` after a change to a JavaScript
   or TypeScript project, as it runs pytest, `go test` and `cargo test`. A change
   that no test was run on says *Not verified* in its review.

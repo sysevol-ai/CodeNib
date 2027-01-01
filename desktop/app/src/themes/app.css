@@ -1140,6 +1140,41 @@ mark.anchor.is-focus {
   padding-top: 4px;
 }
 
+/* A button, and at its end the other thing it could do. */
+.take-split {
+  display: flex;
+}
+
+.take-split > [data-slot="button"] {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.take-other {
+  display: grid;
+  padding-inline: 4px;
+  border: 1px solid var(--primary-line);
+  border-left: 0;
+  border-radius: 0 4px 4px 0;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  place-items: center;
+}
+
+.take-other:hover {
+  background: var(--primary-hover);
+}
+
+.take-other:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.take-other > svg {
+  width: 14px;
+  height: 14px;
+}
+
 .take-more > summary {
   padding-inline: 0;
 }

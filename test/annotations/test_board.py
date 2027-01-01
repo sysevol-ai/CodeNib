@@ -20,6 +20,7 @@ from codenib.annotations import (
     board,
     letters,
     limits,
+    runner,
     takes,
     titles,
     versions,
@@ -268,6 +269,37 @@ def test_picking_a_version_puts_the_others_away(git_repo: Path, fake_agent) -> N
     assert apart_from(back.worktree)
     with pytest.raises(AnnotationError, match="not put away"):
         takes.bring_back(git_repo, two.id)
+
+
+def test_a_version_is_picked_as_a_pull_request(
+    git_repo: Path, fake_agent, tmp_path: Path, monkeypatch
+) -> None:
+    origin = tmp_path / "origin.git"
+    _git(git_repo, "init", "-q", "--bare", str(origin))
+    _git(git_repo, "remote", "add", "origin", str(origin))
+    sent = []
+
+    def opened(where, branch, base, title, body) -> str:
+        sent.append((branch, title, body))
+        return "https://github.com/example/calc/pull/7"
+
+    monkeypatch.setattr(runner, "_open_pull_request", opened)
+    one, two, three = _three(git_repo)
+    for task in (one, two, three):
+        _run(git_repo, task, fake_agent)
+    before = _git(git_repo, "rev-parse", "HEAD")
+
+    words = {"title": "Add, do not subtract", "body": "It took one away."}
+    done = accept(git_repo, two.id, mode="pull_request", **words)
+    assert (done.status, done.take["picked"]) == ("done", True)
+    assert done.pull_request.endswith("/pull/7")
+    assert sent == [(done.branch, words["title"], words["body"])]
+    assert done.branch in _git(origin, "branch", "--list", "codenib/*")
+    # Nothing is merged here, and the others can be brought back.
+    assert _git(git_repo, "rev-parse", "HEAD") == before
+    for other in (one, three):
+        left = TaskStore(git_repo).get(other.id)
+        assert (left.status, left.take["picked"]) == ("rejected", False)
 
 
 def test_a_version_with_a_file_of_its_own_keeps_its_folder(

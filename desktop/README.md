@@ -625,10 +625,13 @@ failed the check or did not finish are folded away, with the reason. One that no
 test was run on is not counted as failed; it says *Not verified*. Fill in *Has to
 pass* to tell good versions from bad ones.
 
-You pick; CodeNib neither ranks nor merges them for you. **Merge this one** merges a
-version and puts the others away: their worktrees go, their branches and
-conversations stay, and **Bring back** opens one again. A worktree that holds
-something its branch cannot keep, such as an ignored file you wrote, stays. **Take none** puts all of
+You pick; CodeNib neither ranks nor merges them for you. In a project from GitHub,
+**Open pull request** shows a version's title and description, to read and change,
+and then pushes it. The arrow beside it merges the version instead, into the branch
+the card was started on, and pushes nothing; elsewhere that is the button. Either
+way the others are put away: their worktrees go, their branches and conversations
+stay, and **Bring back** opens one again. A worktree that holds something its branch
+cannot keep, such as an ignored file you wrote, stays. **Take none** puts all of
 them away. If none passed, open the thread of one and tell its agent what to change.
 
 Each version has to work without asking you, so a card with several needs *Auto* or
