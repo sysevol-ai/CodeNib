@@ -72,7 +72,10 @@ code one was commenting on (#1334).
   and how a change is read, which a page otherwise takes from the step before: it
   then looks one way alone and another after the others.
 - The rest of the audit runs at every step by itself. Each finding is printed as
-  it is found, so a run that gets stuck still says what it saw.
+  it is found, so a run that gets stuck still says what it saw. A step that gets
+  stuck ends its own set, and every set is walked whatever the ones before it
+  found: with the first set failing, one run of the Mac job after another said
+  nothing of the other four (#1334).
 - A new rule of the audit is run on a build that has the fault before it is
   believed: a rule that finds nothing may be one that looks at nothing. The one
   on contrast read what lies under a word with `elementsFromPoint`, which leaves
@@ -87,8 +90,15 @@ code one was commenting on (#1334).
   compares has to hold through that, as it has to on a slow machine: two steps
   measured where a conversation stood before its last part had come. The box one
   writes in, whole in sight before, has to be in sight there too.
+- What scrolls is then put back where it stood, and at its end only if it stood
+  there. Two pixels above it is not the end: sent on to it, a conversation had
+  lost its place, and the next step told of a fault that was the check's own.
 - The audit waits until what moves has come to rest, 1.5 s at the most. It had
   told of a menu on its way to its new place, and of a chevron half turned.
+- The two engines answer two questions of the audit differently. The letters
+  behind an ellipsis have no place in WebKit, so the last letter of a line is the
+  last that has one. And a part that has the focus already does not take it anew,
+  so its ring is asked for after the focus was taken away.
 - The check makes its projects at the end of a path as long as a Mac's own
   (`/var/folders/…`). A path is what a dialog, a row and a command show, and the
   dialog for a new worktree was whole under `/tmp` and 25 px too wide on the Mac.

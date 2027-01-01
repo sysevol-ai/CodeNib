@@ -1109,7 +1109,10 @@ step("57a-inbox", click=".app-sidebar >> text=Inbox", wait=".inbox-title", settl
 
 # Beside a document the panel says what is picked there, and a new thread has
 # its model and how it may act behind one key.
-page("58-beside", {"kind": "page", "page": PAGE}, {**DOCUMENT, **NOBODY}, ".agent-panel .ag-chip", beside=True, settle=700)
+# What goes along is named under the line one writes on, which so stays where it
+# is when that changes.
+page("58-beside", {"kind": "page", "page": PAGE}, {**DOCUMENT, **NOBODY}, ".agent-panel .ag-chip", beside=True, settle=700,
+     expect=f"{box('.agent-panel .ag-chip')}.top >= {box('.agent-panel .tv-box textarea')}.bottom")
 step("58a-picked", run=pick, wait=".select-bar", settle=300)
 # The bar stays with its words when the page moves under it.
 step("58a0-moved", run=f"{q('.main-scroll [data-slot=scroll-area-viewport]')}.scrollBy(0, 60)", settle=300,

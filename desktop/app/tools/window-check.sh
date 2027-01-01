@@ -34,6 +34,10 @@ if [[ ${#TOP} -lt 60 ]]; then
   mkdir -p "$WORK"
 fi
 PIDS=()
+# A set that finds something does not hide what the ones after it would: every
+# set is walked, and the check fails at its end. A run on the Mac takes forty
+# minutes, and it told of one set at a time.
+FOUND=0
 FINISHED=""
 cleanup() {
   local status=$?
@@ -1970,7 +1974,7 @@ PY
 if [[ "${ADE_ONLY:-0}" != 1 ]]; then
 REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"id\":\"github.com/example/shop\",\"clones\":[\"build-box:/srv/shop\"],\"port\":$API,\"session\":\"$KEY\"}]"
 (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS_FILE="$WORK/steps.json" ALSO="${ALSO-1000x650}" \
-  node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT") || exit 1 # Bash 3.2 goes on past a failed ( )
+  node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT") || FOUND=1
 
 # The parts that no step above leads to, in a window of its own and then in a
 # small one: a page with its notes, a comment on a line, a file's past, a thread
@@ -1978,7 +1982,7 @@ REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"id\"
 for size in 1320x860 1000x650; do
   python3 "$HERE/window-parts.py" "$REPO" "${size%x*}" > "$WORK/parts.json"
   (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" VIEWPORT="$size" STEPS_FILE="$WORK/parts.json" \
-    node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT") || exit 1
+    node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT") || FOUND=1
 done
 
 # The kernel, in a window of its own and then in a small one: which memory its
@@ -2025,7 +2029,7 @@ for name, steps in (("large", large), ("small", small)):
 PY
 for size in large:1320x860 small:1000x650; do
   (cd "$APP_DIR" && VIEWPORT="${size#*:}" STEPS_FILE="$WORK/norm-${size%%:*}.json" \
-    node tools/check.mjs "$OUT" "[{\"path\":\"$NORM\",\"name\":\"norm\",\"port\":$NORM_API,\"session\":\"$NORM_KEY\"}]" "http://127.0.0.1:$PORT") || exit 1
+    node tools/check.mjs "$OUT" "[{\"path\":\"$NORM\",\"name\":\"norm\",\"port\":$NORM_API,\"session\":\"$NORM_KEY\"}]" "http://127.0.0.1:$PORT") || FOUND=1
 done
 
 # The first page, with no project in the app: it opens one from anywhere, on the
@@ -2042,7 +2046,7 @@ FIRST='[
 for size in 1320x860 1000x650; do
   mkdir -p "$OUT/first-$size"
   (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" VIEWPORT="$size" STEPS="$FIRST" \
-    node tools/check.mjs "$OUT/first-$size" "[]" "http://127.0.0.1:$PORT") || exit 1
+    node tools/check.mjs "$OUT/first-$size" "[]" "http://127.0.0.1:$PORT") || FOUND=1
 done
 fi
 
@@ -2141,5 +2145,7 @@ print(json.dumps([
 PY
 KERNEL_REPOS="[{\"path\":\"$KERNELS\",\"name\":\"blur\",\"remote\":\"example/blur\",\"port\":$KERNELS_API,\"session\":\"$KERNELS_KEY\"}]"
 (cd "$APP_DIR" && STEPS_FILE="$WORK/kernel-steps.json" \
-  node tools/check.mjs "$OUT" "$KERNEL_REPOS" "http://127.0.0.1:$PORT") || exit 1
+  node tools/check.mjs "$OUT" "$KERNEL_REPOS" "http://127.0.0.1:$PORT") || FOUND=1
 FINISHED=yes
+[[ "$FOUND" == 0 ]] || echo "window-check.sh: a set above has something to look at" >&2
+exit "$FOUND"

@@ -395,6 +395,12 @@ async function audit(page, label) {
       if (parseFloat(type.fontSize) < 32 && !/mono/i.test(type.fontFamily.split(",")[0]))
         issues.push(`a reading not in mono: ${el.textContent.trim()} in ${(el.parentElement.getAttribute("class") || el.parentElement.tagName).split(" ")[0]}`);
     }
+    // A conversation is read at one size wherever it stands. Beside a page and in
+    // the Inbox an answer was smaller than the steps around it.
+    for (const el of document.querySelectorAll(".tp-say-text, .tp-letter-text, .tp-group-what")) {
+      const px = getComputedStyle(el).fontSize;
+      if (shown(el) && px !== "14px") issues.push(`words of a conversation at ${px}: ${el.textContent.trim().slice(0, 40)}`);
+    }
     // A place in the code that stands by itself is code. The name of a thing is
     // a name: a file in a tree or a tab, and a row or a dialog by its title.
     const place = /^(?:~\/|\/[\w.@+-]+\/)[\w.@+/-]+$|^(?:[\w.@+-]+\/)+[\w@+-]+\.[a-z]{1,5}(?::\d+(?:[–-]\d+)?)?$|^[\w.@+-]+\.[a-z]{1,5}:\d+(?:[–-]\d+)?$/;
@@ -447,9 +453,14 @@ async function audit(page, label) {
         const dot = inked(node, at);
         let was = node;
         let end = node.nodeValue.slice(0, at).trimEnd().length;
+        // The letters behind an ellipsis have no place in WebKit: words cut
+        // short are on their line all the same.
         while (was && !(end > 0 && inked(was, end - 1)?.width)) {
-          was = words.previousNode();
-          end = was ? was.nodeValue.trimEnd().length : 0;
+          if (end > 1 && was.parentElement.getClientRects().length) end -= 1;
+          else {
+            was = words.previousNode();
+            end = was ? was.nodeValue.trimEnd().length : 0;
+          }
         }
         words.currentNode = node;
         const before = was && inked(was, end - 1);
@@ -548,7 +559,7 @@ async function audit(page, label) {
       const cs = getComputedStyle(el);
       // Words with a line of the page's colour around them lie on that.
       if (el.ownerSVGElement && cs.paintOrder.startsWith("stroke") && cs.stroke !== "none") continue;
-      const mark = /^[›·,:;/|…–—-]$/.test(text) || el.closest(".cm-gutters, .code-n, .diff-n, .dp-no, .ade-code-no, .vs-line > .vs-n") || el.closest(offKey);
+      const mark = /^[›·,:;/|…–—-]$/.test(text) || el.closest(".cm-gutters, .code-n, .diff-n, .uses-n, .dp-no, .ade-code-no, .vs-line > .vs-n") || el.closest(offKey);
       const ratio = clear(el, el.ownerSVGElement ? cs.fill : cs.color, r.left + Math.min(r.width / 2, 6), (r.top + r.bottom) / 2);
       if (ratio < (mark ? 3 : 4.5) - 0.005 && !moves(el)) dim.add(`words at ${ratio.toFixed(2)}:1: ${text.slice(0, 30)} in ${(el.getAttribute("class") || el.parentElement.getAttribute("class") || el.tagName).split(" ")[0]}`);
     }
@@ -774,6 +785,8 @@ async function rings(page, label) {
       // As if Tab had come here. On a Mac a click on a button gives the focus to
       // the part around it, and WebKit 26.0 then goes on taking a focus set by
       // script for the pointer's, whatever is typed in between.
+      // One that has the focus already does not take it anew.
+      if (document.activeElement === el) el.blur();
       el.focus({ preventScroll: true, focusVisible: true });
       if (document.activeElement !== el) continue;
       const cs = getComputedStyle(el);
@@ -798,6 +811,9 @@ async function rings(page, label) {
       // by itself is cut only by what holds its place, and above that.
       const grow = wide + out;
       let free = /absolute|fixed/.test(cs.position);
+      // What scrolls on can bring it away from that edge, and from the same
+      // edge of all that is around.
+      let [above, below] = [false, false];
       for (let up = el.parentElement; up && up !== document.documentElement; up = up.parentElement) {
         const ps = getComputedStyle(up);
         if (free && ps.position === "static" && ps.transform === "none") continue;
@@ -810,8 +826,10 @@ async function rings(page, label) {
           if (at.right + grow > box.right + 0.5) cut.push("right");
         }
         if (ps.overflowY !== "visible" && at.top >= box.top - 0.5 && at.bottom <= box.bottom + 0.5) {
-          if (at.top - grow < box.top - 0.5 && !up.scrollTop) cut.push("top");
-          if (at.bottom + grow > box.bottom + 0.5 && up.scrollTop + up.clientHeight >= up.scrollHeight - 1) cut.push("bottom");
+          above ||= up.scrollTop > 0;
+          below ||= up.scrollTop + up.clientHeight < up.scrollHeight - 1;
+          if (at.top - grow < box.top - 0.5 && !above) cut.push("top");
+          if (at.bottom + grow > box.bottom + 0.5 && !below) cut.push("bottom");
         }
         if (cut.length) issues.add(`a ring cut at its ${cut.join(" and ")} by ${(up.getAttribute("class") || up.tagName).split(" ")[0]}: ${named(el)}`);
         free = ps.position === "absolute";
@@ -839,8 +857,10 @@ async function again(page, label, size, was, picture) {
     [...document.querySelectorAll("body *")]
       .filter((e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)
       // One that stood at its end goes back to its end: a thread at work has
-      // grown meanwhile, and the place from before is no longer there.
-      .map((e) => [e, e.scrollTop > 0 && e.scrollHeight - e.scrollTop - e.clientHeight < 24 ? Infinity : e.scrollTop, e.scrollLeft]),
+      // grown meanwhile, and the place from before is no longer there. One that
+      // stood a little over it goes back there: sent on to its end, the thread
+      // beside a file was at its end as well when the file was closed.
+      .map((e) => [e, e.scrollTop > 0 && e.scrollHeight - e.scrollTop - e.clientHeight < 1 ? Infinity : e.scrollTop, e.scrollLeft]),
   );
   // What one writes in stays in sight: the box at the end of a conversation went
   // out of the window with the words that were being typed.
