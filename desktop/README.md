@@ -573,10 +573,11 @@ has for you are listed, and issues and pull requests with new posts link to
 GitHub.
 
 It has four columns: To do, In progress, Review and Done. Write down work before
-you start it: **+** adds a card to *To do*, for one of the projects that are
-open. *List*, beside *Board*, shows the same threads as a list, with the
-documents that point at code that moved. There, each task says on which host and
-branch it runs, and a change still at work opens on its worktree.
+you start it: **+** writes a card for one of the projects that are open.
+**Start** sets its agent to work at once; **Add to To do** keeps it for later.
+*List*, beside *Board*, shows the same threads as a list, with the documents
+that point at code that moved. There, each task says on which host and branch it
+runs, and a change still at work opens on its worktree.
 
 Drag a card to *In progress*, or press its play button, and its agent starts.
 The thread then moves by itself: to *Review* when it needs you, and to *Done*

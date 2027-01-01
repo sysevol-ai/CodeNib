@@ -1691,7 +1691,7 @@ print(json.dumps([
     {"name": "20-project", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 60000, "settle": 500},
     {"name": "20-board", "run": "window.__MENU__('inbox')", "wait": ".board-new", "settle": 500},
     {"name": "20a-card", "click": ".board-new", "wait": ".card-dialog textarea", "settle": 300,
-     "expect": "!document.querySelector('.card-makers') && /1 version/.test(document.querySelector('.card-by').textContent)"},
+     "expect": "!document.querySelector('.card-makers') && /1 version/.test(document.querySelector('.card-by').textContent) && document.querySelector('.card-foot [type=submit]').textContent.trim() === 'Start'"},
     {"name": "20a1-words", "click": ".card-dialog textarea", "type": "add TWICEOFF to discount(): sonnet takes five percent, haiku also writes notes.txt"},
     {"name": "20b-menu", "click": ".card-by >> text=1 version", "wait": item + "3 versions", "settle": 200},
     {"name": "20b1-three", "click": item + "3 versions", "wait": ".card-makers li >> nth=2", "settle": 300,
@@ -1705,7 +1705,7 @@ print(json.dumps([
     {"name": "20d3-auto", "click": item + "Auto", "settle": 300, "expect": "!document.querySelector('.card-asks')"},
     {"name": "20e-only", "click": "[placeholder='Any file']", "type": "shop"},
     {"name": "20e1-pass", "click": "[placeholder=\"The project's tests\"]", "type": "grep -A1 TWICEOFF shop/pricing.py | grep -q '0.9$'", "settle": 200},
-    {"name": "20f-added", "click": ".card-foot [type=submit]", "wait": ".board-col[aria-label='To do'] .board-card", "settle": 400,
+    {"name": "20f-added", "click": ".card-foot >> text=Add to To do", "wait": ".board-col[aria-label='To do'] .board-card", "settle": 400,
      "expect": f"((c) => /Runs 3 agents/.test(c[0].textContent) && /Start it: runs 3 agents/.test(c[0].querySelector('.board-start').title))({cards % json.dumps('To do')})"},
     {"name": "20g-works", "click": ".board-start", "wait": ".board-col[aria-label='In progress'] >> text=/of 3 done/", "timeout": 30000, "settle": 100,
      "expect": f"{cards % json.dumps('In progress')}.length === 1 && {rows}.length === 1"},
@@ -1737,6 +1737,12 @@ print(json.dumps([
     # It is a row of its own again, wherever the list ends.
     {"name": "20l2-rows", "run": "[...document.querySelectorAll('.app-sidebar button')].find((b) => /^Show all/.test(b.textContent))?.click()", "settle": 300,
      "expect": f"{rows}.length === 2"},
+    # A new card can start at once, without waiting in To do.
+    {"name": "20m-board", "run": "window.__MENU__('inbox')", "wait": ".board-new", "settle": 400},
+    {"name": "20m1-card", "click": ".board-new", "wait": ".card-dialog textarea", "settle": 200},
+    {"name": "20m2-words", "click": ".card-dialog textarea", "type": "What does price_of() give for a plum?"},
+    {"name": "20m3-start", "click": ".card-foot [type=submit]", "wait": ".board-card:has-text('for a plum')", "timeout": 20000, "settle": 300,
+     "expect": "!document.querySelector('.card-dialog') && !/for a plum/.test(document.querySelector('.board-col[aria-label=\"To do\"]').textContent)"},
 ]))
 PY
 (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS_FILE="$WORK/versions-steps.json" \

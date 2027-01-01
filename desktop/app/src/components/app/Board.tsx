@@ -406,12 +406,14 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
   const used = makers.slice(0, most);
   const several = used.length > 1;
   const asks = several && used.some((m) => !worksAlone(m.mode));
-  const send = async (method: "POST" | "PUT" | "DELETE") => {
+  const send = async (method: "POST" | "PUT" | "DELETE", start = false) => {
     const path = repoPath(data[repo], `/board/cards${card ? `/${card.id}` : ""}`);
     if (!path || saving) return;
     setSaving(true);
     try {
-      await call(repo, method, path, method === "DELETE" ? undefined : { text, ...used[0], ...(most > 1 && { takes: used.slice(1) }), only: pathsIn(only), command });
+      const kept = await call<Card>(repo, method, path, method === "DELETE" ? undefined : { text, ...used[0], ...(most > 1 && { takes: used.slice(1) }), only: pathsIn(only), command });
+      // It is written down by now: one that cannot start waits in To do.
+      if (start) await call(repo, "POST", `${path}/${kept.id}/start`).catch((e) => toast.error(message(e)));
       await refreshNotes(repo);
       onClose();
     } catch (e) {
@@ -419,13 +421,15 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
       setSaving(false);
     }
   };
-  const save = () => void (text.trim() && !asks && send(card ? "PUT" : "POST"));
+  const ready = !!text.trim() && !asks && !saving;
+  /** What Return does: a new card starts, one that waits is only rewritten. */
+  const save = () => void (ready && send(card ? "PUT" : "POST", !card));
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="add-dialog card-dialog">
         <DialogHeader>
           <DialogTitle>{card ? "Card" : "New card"}</DialogTitle>
-          <DialogDescription>It waits in To do until you start it.</DialogDescription>
+          <DialogDescription>{card ? "It waits in To do until you start it." : "Start it now, or keep it in To do for later."}</DialogDescription>
         </DialogHeader>
         <form
           onSubmit={(e) => {
@@ -507,8 +511,13 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving || asks || !text.trim()}>
-              {card ? "Save" : "Add"}
+            {!card && (
+              <Button type="button" variant="outline" disabled={!ready} onClick={() => void send("POST")}>
+                Add to To do
+              </Button>
+            )}
+            <Button type="submit" disabled={!ready} title={card ? undefined : several ? `Runs ${used.length} agents` : "Its agent starts now"}>
+              {card ? "Save" : "Start"}
             </Button>
           </DialogFooter>
         </form>
