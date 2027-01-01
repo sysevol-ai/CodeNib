@@ -715,9 +715,9 @@ mark.anchor.is-focus {
 /* ---------- diagrams ---------- */
 .mermaid-diagram {
   margin: 6px 0;
-  padding: 24px 20px;
+  padding: 24px 16px;
   overflow-x: auto;
-  border: 1px solid var(--line-soft, var(--line));
+  border: 1px solid var(--line-soft);
   border-radius: 6px;
   background: var(--sheet);
 }
@@ -729,12 +729,11 @@ mark.anchor.is-focus {
   margin: 0 auto;
 }
 
-/* Rounded boxes, as Notion draws them. */
 .mermaid-diagram svg .node rect,
 .mermaid-diagram svg rect.basic,
 .mermaid-diagram svg rect.label-container {
-  rx: 8px;
-  ry: 8px;
+  rx: 4px;
+  ry: 4px;
 }
 
 /* An edge label sits on the card's colour, so the line stops at its text. */
@@ -745,6 +744,55 @@ mark.anchor.is-focus {
   opacity: 1 !important;
   rx: 4px;
   ry: 4px;
+}
+
+/* What Mermaid gives a size, a weight or a colour of its own. */
+.mermaid-diagram svg .titleText {
+  font-size: 16px !important;
+}
+
+.mermaid-diagram svg text[font-size="4ex"] {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.mermaid-diagram svg .tick text {
+  font-size: 14px;
+}
+
+.mermaid-diagram svg .tick line {
+  stroke: var(--line);
+}
+
+.mermaid-diagram svg [style*="bolder"] {
+  font-weight: 600 !important;
+}
+
+/* A journey gives the name of a part the colour of the box behind it. */
+.mermaid-diagram svg text.journey-section {
+  fill: var(--ink) !important;
+}
+
+/* A timeline's boxes are those of every diagram, and its lines and a journey's
+   are thin: Mermaid draws them up to 4px wide. */
+.mermaid-diagram svg .timeline-node path {
+  fill: var(--raised) !important;
+  stroke: var(--line-strong);
+}
+
+.mermaid-diagram svg .timeline-node line {
+  display: none;
+}
+
+.mermaid-diagram svg line:is([stroke-width="2"], [stroke-width="4"]) {
+  stroke: var(--muted-ink) !important;
+  stroke-width: 1.2px;
+}
+
+/* In a shape that was asked for, a mind map's words begin at its middle. */
+.mermaid-diagram svg .mindmap-node > .label-container ~ .label text {
+  text-anchor: middle;
 }
 
 .mermaid-diagram.is-loading {

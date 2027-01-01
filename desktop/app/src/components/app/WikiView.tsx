@@ -598,9 +598,10 @@ function anchorBlock(root: HTMLElement, on: Anchor): HTMLElement | null {
   return blocks[0] ?? null;
 }
 
-/** Keep a diagram only when it came from the validated fact plan, as the
- *  Wiki's site does: its edges were checked against the page's evidence. A
- *  mechanical fan-out of every module, or free-form model Mermaid, is noise. */
+/** Of a page that was generated, keep a diagram only when it came from the
+ *  validated fact plan, as the Wiki's site does: its edges were checked against
+ *  the page's evidence. A mechanical fan-out of every module, or free-form model
+ *  Mermaid, is noise. */
 export function keepValidatedDiagrams(markdown: string, validated: boolean): string {
   if (validated) return markdown;
   return markdown
@@ -1032,12 +1033,14 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     // A row of remote badge images says nothing without its pictures; a
     // picture of the repository (a ?img= link) shows, so it stays.
     const badges = /^(\s*\[?!\[[^\]]*\]\([^)]*\)\]?(\([^)]*\))?\s*)+$/;
-    const markdown = keepValidatedDiagrams(page?.markdown ?? "", page?.generation?.renderer === "fact_plan");
+    // A diagram in a document of the project is its author's.
+    const kept = pageId.startsWith("doc--") || page?.generation?.renderer === "fact_plan";
+    const markdown = keepValidatedDiagrams(page?.markdown ?? "", kept);
     const all = splitBlocks(markdown).filter((b) => !badges.test(b.text) || b.text.includes("](?img="));
     // The title stands over the text already.
     const title = isProperties(all[0]) ? 1 : 0;
     return all[title]?.heading === 1 ? all.filter((_, i) => i !== title) : all;
-  }, [page]);
+  }, [page, pageId]);
   // The page's own file is named by its tab.
   const sources = (page?.citations ?? []).filter((c) => c.file !== docFile).slice(0, 24);
   const threads = useMemo(

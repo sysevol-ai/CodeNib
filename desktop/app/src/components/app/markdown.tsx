@@ -447,7 +447,7 @@ export const Markdown = memo(function Markdown({
       if (lang === "mermaid") {
         return (
           <Suspense fallback={<div className="mermaid-diagram is-loading">Drawing the diagram…</div>}>
-            <Mermaid chart={text.replace(/\n$/, "")} />
+            <Mermaid chart={text.replace(/\n$/, "")} instead={<CodeBlock code={text} />} />
           </Suspense>
         );
       }

@@ -2,7 +2,7 @@
 // output is sanitized before it reaches the page, as on the Wiki's site.
 
 import mermaid from "mermaid";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 function installSanitizedSvg(container: HTMLElement, svg: string): boolean {
   const parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
@@ -28,29 +28,70 @@ function installSanitizedSvg(container: HTMLElement, svg: string): boolean {
     if (/(?:javascript:|vbscript:|data:|expression\s*\(|@import)/i.test(node.textContent || "")) node.remove();
   });
   const installed = document.importNode(root, true) as unknown as SVGSVGElement;
-  // As Notion does: at its natural size when it fits, scaled down to the
-  // card's width when it does not, and centred. A floor keeps labels legible;
-  // past it the card scrolls instead of shrinking further.
+  // At its natural size when it fits, and centred. Where it does not, it is
+  // drawn smaller until its labels are as small as the page's smallest type;
+  // past that the card scrolls.
   const naturalWidth = Number.parseFloat((installed.getAttribute("viewBox") || "").split(/\s+/)[2] || "");
   if (Number.isFinite(naturalWidth) && naturalWidth > 0) {
     installed.removeAttribute("height");
     installed.setAttribute("width", "100%");
     installed.style.maxWidth = `${Math.ceil(naturalWidth)}px`;
-    installed.style.minWidth = `${Math.min(Math.ceil(naturalWidth), Math.ceil(naturalWidth * 0.62))}px`;
+    installed.style.minWidth = `${Math.ceil((naturalWidth * SMALLEST) / LABELS)}px`;
     installed.style.height = "auto";
   }
+  container.hidden = false;
   container.replaceChildren(installed);
+  thinned(installed);
   return true;
 }
 
-function token(name: string, fallback: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+/** A plan's dates stand as close as its days do. Where two would lie on each
+ *  other the later one goes; its line stays. */
+function thinned(svg: SVGSVGElement) {
+  for (const axis of svg.querySelectorAll(".grid")) {
+    let end = -Infinity;
+    for (const date of axis.querySelectorAll(".tick text")) {
+      const at = date.getBoundingClientRect();
+      // Nothing is known of their places while the diagram is folded away.
+      if (!at.width) continue;
+      if (at.left < end + 8) date.remove();
+      else end = at.right;
+    }
+  }
 }
 
-/** Notion-like: the page's sans-serif type, soft neutral boxes with rounded
- *  corners, quiet grey lines, labels that wrap instead of crossing arrows. */
-function config() {
-  const sheet = token("--sheet", "#18191e");
+/** The sizes of a diagram's title and of its labels, and the smallest a page sets
+ *  its words in. */
+const TITLE = 16;
+const LABELS = 14;
+const SMALLEST = 13;
+
+/** The page's face and its own colours (tokens.css): boxes a step lighter than
+ *  the page with a hairline around them, quiet lines, and labels that wrap
+ *  instead of crossing arrows. What only a colour tells apart, such as a pie's
+ *  parts, takes the code's, which say nothing about a state. Left alone, Mermaid
+ *  works out a pie, a branch and a table's rows from the boxes' colour: black on
+ *  this page, or white under white words. *room* is how wide its column is. */
+function config(room: number) {
+  const at = getComputedStyle(document.documentElement);
+  const token = (name: string) => at.getPropertyValue(name).trim();
+  const [sheet, well, raised] = [token("--sheet"), token("--well"), token("--raised")];
+  const [line, edge] = [token("--line"), token("--line-strong")];
+  const [ink, ink2, quiet] = [token("--ink"), token("--ink-2"), token("--muted-ink")];
+  const face = token("--font-sans");
+  const along = { labelFontSize: LABELS, titleFontSize: LABELS };
+  const wide = Math.min(Math.max(room, 360), 640);
+  const hues = ["--hl-fn", "--hl-str", "--hl-num", "--hl-kw", "--hl-type", "--hl-attr", "--ink-2", "--faint"].map(token);
+  const apart = Object.fromEntries(
+    Array.from({ length: 12 }, (_, i) => [
+      [`pie${i + 1}`, hues[i % hues.length]],
+      [`git${i}`, hues[i % hues.length]],
+      [`gitBranchLabel${i}`, sheet],
+      [`cScale${i}`, edge],
+      [`cScaleLabel${i}`, ink],
+      [`actor${i}`, hues[i % hues.length]],
+    ]).flat(),
+  );
   return {
     startOnLoad: false,
     theme: "base" as const,
@@ -58,6 +99,7 @@ function config() {
     securityLevel: "strict" as const,
     // HTML labels sit in <foreignObject>, which the sanitizer removes.
     htmlLabels: false,
+    fontFamily: face,
     flowchart: {
       htmlLabels: false,
       useMaxWidth: true,
@@ -69,25 +111,111 @@ function config() {
       padding: 14,
       curve: "basis" as const,
     },
-    sequence: { useMaxWidth: true, mirrorActors: false },
+    // Close enough for three who talk to each other to stand in a page's column.
+    sequence: {
+      useMaxWidth: true,
+      mirrorActors: false,
+      diagramMarginX: 0,
+      diagramMarginY: 8,
+      width: 88,
+      height: 40,
+      actorMargin: 8,
+      wrapPadding: 4,
+      messageMargin: 32,
+      actorFontSize: LABELS,
+      messageFontSize: LABELS,
+      noteFontSize: LABELS,
+    },
+    gantt: { useWidth: Math.max(room, 400), fontSize: LABELS, sectionFontSize: LABELS, barHeight: 24, leftPadding: 88 },
+    pie: { legendPosition: "bottom" as const },
+    // A section is as wide as its tasks where the two margins are one.
+    journey: { taskFontFamily: face, taskFontSize: LABELS, leftMargin: 112, width: 112, taskMargin: 12, diagramMarginX: 12 },
+    quadrantChart: {
+      chartWidth: Math.min(wide, 480),
+      chartHeight: Math.min(wide, 480),
+      titleFontSize: TITLE,
+      quadrantLabelFontSize: LABELS,
+      pointLabelFontSize: LABELS,
+      xAxisLabelFontSize: LABELS,
+      yAxisLabelFontSize: LABELS,
+    },
+    xyChart: { width: wide, height: Math.round(wide * 0.64), titleFontSize: TITLE, xAxis: along, yAxis: along },
     themeVariables: {
-      fontFamily: '-apple-system, BlinkMacSystemFont, "IBM Plex Sans", "Segoe UI", sans-serif',
-      fontSize: "14px",
-      primaryColor: "#2a2c30",
-      primaryBorderColor: "#3a3d43",
-      primaryTextColor: "#e8eaed",
-      secondaryColor: "#23252a",
+      darkMode: true,
+      fontFamily: face,
+      fontSize: `${LABELS}px`,
+      primaryColor: raised,
+      primaryBorderColor: edge,
+      primaryTextColor: ink,
+      secondaryColor: well,
       tertiaryColor: sheet,
-      lineColor: "#7c828c",
-      textColor: "#c4c8ce",
+      lineColor: quiet,
+      textColor: ink2,
       edgeLabelBackground: sheet,
       background: sheet,
-      clusterBkg: "#1c1e22",
-      clusterBorder: "#3a3d43",
-      noteBkgColor: "#2d2a1e",
-      noteBorderColor: "#5c5530",
-      actorBkg: "#2a2c30",
-      actorBorder: "#3a3d43",
+      clusterBkg: well,
+      clusterBorder: line,
+      noteBkgColor: well,
+      noteBorderColor: line,
+      noteTextColor: ink2,
+      actorBkg: raised,
+      actorBorder: edge,
+      actorTextColor: ink,
+      actorLineColor: line,
+      signalColor: quiet,
+      signalTextColor: ink2,
+      rowOdd: sheet,
+      rowEven: well,
+      ...apart,
+      faceColor: ink2,
+      // Each of them: what is not named here comes from Mermaid's light theme.
+      xyChart: {
+        backgroundColor: sheet,
+        titleColor: ink,
+        dataLabelColor: ink,
+        xAxisTitleColor: ink2,
+        xAxisLabelColor: quiet,
+        xAxisTickColor: edge,
+        xAxisLineColor: edge,
+        yAxisTitleColor: ink2,
+        yAxisLabelColor: quiet,
+        yAxisTickColor: edge,
+        yAxisLineColor: edge,
+        plotColorPalette: hues.join(","),
+      },
+      pieTitleTextSize: `${TITLE}px`,
+      pieTitleTextColor: ink,
+      pieSectionTextSize: `${LABELS}px`,
+      pieSectionTextColor: sheet,
+      pieLegendTextSize: `${LABELS}px`,
+      pieLegendTextColor: ink2,
+      pieStrokeColor: sheet,
+      pieOuterStrokeColor: sheet,
+      pieOpacity: "1",
+      commitLabelFontSize: `${LABELS}px`,
+      commitLabelColor: ink2,
+      commitLabelBackground: sheet,
+      tagLabelFontSize: `${LABELS}px`,
+      tagLabelColor: ink,
+      tagLabelBackground: raised,
+      tagLabelBorder: edge,
+      sectionBkgColor: well,
+      altSectionBkgColor: sheet,
+      sectionBkgColor2: well,
+      taskBkgColor: edge,
+      taskBorderColor: edge,
+      activeTaskBkgColor: edge,
+      activeTaskBorderColor: quiet,
+      doneTaskBkgColor: raised,
+      doneTaskBorderColor: edge,
+      critBkgColor: edge,
+      critBorderColor: ink2,
+      taskTextColor: ink,
+      taskTextLightColor: ink,
+      taskTextDarkColor: ink,
+      taskTextOutsideColor: ink2,
+      gridColor: line,
+      todayLineColor: quiet,
     },
   };
 }
@@ -105,7 +233,9 @@ export function topDown(chart: string): string {
   return chart.replace(SIDEWAYS, "$1TD");
 }
 
-export default function Mermaid({ chart: source }: { chart: string }) {
+/** The diagram that *chart* describes, or *instead* while it describes none: an
+ *  agent writes it a word at a time. */
+export default function Mermaid({ chart: source, instead }: { chart: string; instead: ReactNode }) {
   // A sideways flow wider than the text column is drawn again top to bottom,
   // where it fits without scrolling or shrinking its labels.
   const [turned, setTurned] = useState(false);
@@ -118,7 +248,9 @@ export default function Mermaid({ chart: source }: { chart: string }) {
   useEffect(() => {
     let cancelled = false;
     const render = async () => {
-      mermaid.initialize(config());
+      // Of its column: the card itself may be put away yet.
+      const room = (ref.current?.parentElement?.clientWidth ?? 0) - 34;
+      mermaid.initialize(config(room));
       let ok = true;
       try {
         // A failed render leaves an error drawing in the page; check first.
@@ -139,7 +271,6 @@ export default function Mermaid({ chart: source }: { chart: string }) {
           const natural = Number.parseFloat(
             (ref.current.querySelector("svg")?.getAttribute("viewBox") || "").split(/\s+/)[2] || "",
           );
-          const room = ref.current.clientWidth - 40;
           if (ok && !turned && SIDEWAYS.test(source) && natural > room * 1.1) setTurned(true);
         }
       } catch {
@@ -152,15 +283,10 @@ export default function Mermaid({ chart: source }: { chart: string }) {
     };
   }, [chart, source, turned]);
 
-
-  if (failed) {
-    return (
-      <div className="code-card md-code">
-        <pre className="code-lines">
-          <code>{chart}</code>
-        </pre>
-      </div>
-    );
-  }
-  return <div className="mermaid-diagram" ref={ref} role="img" aria-label="Diagram" />;
+  return (
+    <>
+      <div className="mermaid-diagram" ref={ref} role="img" aria-label="Diagram" hidden={failed} />
+      {failed && instead}
+    </>
+  );
 }
