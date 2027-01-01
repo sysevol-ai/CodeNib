@@ -38,13 +38,21 @@ def step(name: str, **does) -> None:
 def page(name: str, view: dict, answers: dict, wait: str, **does) -> None:
     """Open *view* with *answers* in place of the service's.
 
-    The agent's panel is closed unless ``beside`` opens it: a page that took it
-    from the step before looked one way alone and another after the others.
+    The agent's panel is closed unless ``beside`` opens it and holds no thread, a
+    change is read by its files, and the machines are those of the check, unless
+    ``kept`` says otherwise: a page that took these from the step before looked
+    one way alone and another after the others.
     """
+    kept = {
+        "codenib.agent-talks": None,
+        "codenib.mock-hosts": None,
+        "codenib.review-by": "file",
+    }
     step(
         name,
         local={"repo": repo, **view},
         answers=answers,
+        kept={**kept, **does.pop("kept", {})},
         reload=True,
         wait=wait,
         **{"timeout": 30000, "settle": 700, "beside": False, **does},
@@ -53,6 +61,11 @@ def page(name: str, view: dict, answers: dict, wait: str, **does) -> None:
 
 def q(at: str) -> str:
     return f"document.querySelector({json.dumps(at)})"
+
+
+def uncut(at: str) -> str:
+    """Shows all of its lines."""
+    return f"{q(at)}.scrollHeight <= {q(at)}.clientHeight + 1"
 
 
 def box(at: str) -> str:
@@ -89,6 +102,24 @@ def level(*places: str) -> str:
     return (
         f"((at) => Math.max(...at) - Math.min(...at) <= 1)({json.dumps(list(places))}"
         ".map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return (r.top + r.bottom) / 2; }))"
+    )
+
+
+def quoted(at: str) -> str:
+    """Words of someone else are set off one way: a hairline on one edge, and
+    12px."""
+    return (
+        "((all) => all.length > 0 && all.every((e) => { const s = getComputedStyle(e);"
+        " return s.borderLeftWidth === '2px' && s.paddingLeft === '12px' && Math.abs(e.getBoundingClientRect().left - all[0].getBoundingClientRect().left) <= 1; }))"
+        f"([...document.querySelectorAll({json.dumps(at)})])"
+    )
+
+
+def whole(*places: str) -> str:
+    """The words of each place are all there: none is cut at its end."""
+    return (
+        f"{json.dumps(list(places))}.every((s) => ((all) => all.length > 0 && all.every((e) => e.scrollWidth <= e.clientWidth + 1))"
+        "([...document.querySelectorAll(s)].filter((e) => e.getBoundingClientRect().width)))"
     )
 
 
@@ -310,6 +341,13 @@ THREAD = {
                  {"commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", "subject": "Take ten percent off with SPRING"},
                  {"commit": "0f9e8d7c6b5a49382716050403020100ffeeddcc", "subject": "Say in the README which codes there are, and until when each can be used"}]})]),
 }
+# A fork whose last command failed: all that a thread's foot can say at once.
+FORKED = {
+    **held("T4", [{"kind": "text", "text": "`SUMMER` goes beside `SPRING`."}, *ran("python -m pytest -q", "1 failed, 12 passed in 0.84s", 1)], "needs_review", HUNKS[:1]),
+    **notes([note("K0", "Which codes does the till take, and until when can each be used?", {}, status="answered", task="T1"), note("K1", "Take SUMMER as well", {}, status="needs_review", task="T4")],
+            [task("T1", "K0"), task("T4", "K1", status="needs_review", parent="T1", worktree="/tmp/w", branch="codenib/task-t4",
+                                    diff={"files": [{"path": h["path"], "added": h["added"], "deleted": h["deleted"]} for h in HUNKS[:1]], "commits": []})]),
+}
 
 
 def about(n: int, **more) -> dict:
@@ -322,6 +360,243 @@ FILE_NOTES = notes(
      note("F3", "Round to cents here, not at the till", about(14), task="T6")],
     [task("T5", "F1", results=["F2"]), task("T6", "F3", status="running", finished="")],
 )
+
+
+def talk(id: str, asked: str, took: list[dict], said: str = "", status: str = "done", hunks: list[dict] | None = None, over: dict | None = None, **more) -> dict:
+    """A project with one thread in it. *over* is answered before the rest."""
+    ask = note(f"{id}-ask", asked, {}, task=id, status="answered" if status == "done" else status)
+    told = [note(f"{id}-told", said, {}, kind="summary", author="agent", reply_to=ask["id"], task=id)] if said else []
+    about = {"worktree": "/tmp/w", "branch": f"codenib/task-{id.lower()}"} if hunks or more.get("mode") == "plan" else {}
+    if hunks:
+        about["diff"] = {"files": [{"path": h["path"], "added": h["added"], "deleted": h["deleted"]} for h in hunks], "commits": []}
+    # Once it has been in front for a moment, its answer is marked as read.
+    return {**(over or {}), f"PATCH .*/annotations/{ask['id']}$": {}, **held(id, took, status, hunks), **notes([ask, *told], [task(id, ask["id"], results=[t["id"] for t in told], status=status, **{**about, **more})])}
+
+
+# An answer that uses all of Markdown.
+ANSWER = """The totals agree now. What was wrong:
+
+> A total is rounded once, when the tax is known.
+
+## What I changed
+
+`discount` in [shop/pricing.py](shop/pricing.py) takes the code in any case, and `checkout` rounds **once**.
+
+1. Read the code
+   - in any case
+   - and no spaces
+2. Round at the end
+
+| Case | Before | After |
+| :--- | ---: | ---: |
+| `half` | 10.00 | 5.00 |
+| A basket of three things whose prices have three decimals each | 9.99 | 10.00 |
+
+- [x] the code
+- [ ] the page that explains it
+
+---
+
+> [!WARNING]
+> `SPRING` ends in May. ~~No one~~ The till should say so.
+"""
+
+# A document that says who keeps it, with a table wider than its words.
+OWNED = """```yaml front-matter
+title: Checkout design
+owner: shop
+status: draft
+```
+
+# Checkout design
+
+The till asks for a code.
+
+| Where | What is done there when a code is given | Who keeps it | Since |
+| :--- | :--- | :---: | ---: |
+| `shop/pricing.py` | The total is taken first and the code is applied once to it, after every line was rounded | till | 2024 |
+| `shop/checkout.py` | Asks `discount` and rounds | till | 2023 |
+
+> [!NOTE]
+> Codes are read in any case.
+
+## Codes
+
+- [x] Half price
+- [ ] Coupons by mail
+"""
+
+# A change that was read in part: comments in each state they have, hunks that
+# were kept and taken out, and a file that only came along.
+READ = [
+    HUNKS[0],
+    {**changed("shop/till/rounding.py", 3, 1, " def rounded(total):", "-    return round(total)", "+    # A cent is the smallest coin there is.", "+    cents = round(total * 100)", "+    return cents / 100"), "state": "accepted"},
+    {**changed("docs/pricing.md", 1, 1, "-Half off.", "+Half off, until spring.", " "), "state": "rejected"},
+    {**changed("test/test_pricing.py", 2, 0), "pulled": True},
+]
+
+
+def remark(id: str, text: str, path: str, line: int, quote: str, status: str) -> dict:
+    return note(id, text, {"page": "", "path": path, "start_line": line, "end_line": line, "quote": quote, "side": "new"}, kind="comment", status=status, task="T9")
+
+
+REVIEWED = {
+    **held("T9", TOOK[:4], "needs_review", READ),
+    "GET .*/tasks/T9/diff": {"patch": "", "hunks": READ, "pulled": {"commits": ["9f3ab01c22", "1d2e3f4a5b"], "files": 7}},
+    **notes([ASKED, note("S2", "Added `SPRING` beside `HALF`.", {}, kind="summary", author="agent", reply_to="S1", task="T9"),
+             remark("M1", "Why 0.9 and not a table of codes?", "shop/pricing.py", 15, "        return total * 0.9", "answered"),
+             note("M2", "There are two codes so far. A table pays from the third on; `discount` stays one place either way.", {}, kind="answer", author="agent", reply_to="M1", task="T9"),
+             remark("M3", "Lower case as well", "shop/pricing.py", 14, '    if code == "SPRING":', "draft"),
+             remark("M4", "This one was not heard", "shop/pricing.py", 16, "    return total", "failed"),
+             remark("M5", "Say until when", "docs/pricing.md", 3, "Half off for good.", "answered")],
+            [task("T9", "S1", results=["S2"], status="needs_review", worktree="/tmp/w", branch="codenib/task-t9",
+                  diff={"files": [{"path": h["path"], "added": h["added"], "deleted": h["deleted"]} for h in READ], "commits": []})]),
+}
+
+
+def does(state: str, *told: dict, **more) -> dict:
+    """What the change does, as an agent tells it, or why it does not."""
+    return {".*/behaviours$": {"state": state, "field": {"files": [], "steps": []}, "behaviours": list(told), "missed": [], "unread": 0, **more}, **REVIEWED}
+
+
+DOES = does(
+    "ready",
+    {"now": "SPRING takes ten percent off", "before": "An unknown code changed nothing, and nobody was told", "kind": "new", "asked": True, "try": "checkout(items, 'SPRING')", "hunks": [READ[0]["id"]], "lines": 2, "tested": True},
+    {"now": "A total is rounded to a cent", "before": "It was rounded to a whole number", "kind": "fixed", "asked": False, "try": "", "hunks": [READ[1]["id"]], "lines": 4, "tested": False},
+    {"now": "The rounding has a helper of its own", "before": "", "kind": "inside", "asked": True, "try": "", "hunks": [READ[1]["id"]], "lines": 3, "tested": False},
+    missed=[READ[1]["id"]], unread=12)
+
+# A plan that waits for a word.
+PLAN = talk("T8", "Plan how to read SPRING in any case", [
+    {"kind": "text", "text": "I read `shop/pricing.py` and its tests."}, {"kind": "read", "path": "shop/pricing.py"},
+    {"kind": "text", "text": "1. Lower the code once in `discount()`.\n2. Add a test for `spring`."}],
+    "1. Lower the code once in `discount()`.\n2. Add a test for `spring`.", mode="plan")
+
+# An agent that handed a part of its work to another, with a long request.
+REQUEST = (
+    "Look at every place in `shop/` and in `test/` where a price, a total or a discount is rounded, and say for each of them what is rounded, to how many places, "
+    "and who reads the result afterwards.\n\nLeave the tax alone: another agent is at work on it.\n\n- Name the file and the line.\n- Say whether the receipt reads it.\n"
+    "- Say whether a test holds it, and which.\n\nAnswer with a list, the one that the receipt reads first, and nothing else. Do not change any file."
+)
+HANDED = talk("T7", "Where do prices round?", [
+    {"kind": "text", "text": "I'll have one agent look at the rounding first."},
+    {"kind": "run", "name": "Find where prices round", "text": REQUEST, "call": "h1", "command": "subagent: Find where prices round"},
+    {"kind": "read", "path": "shop/pricing.py", "within": "h1"},
+    {"kind": "run", "command": "grep -rn round shop", "within": "h1", "call": "h2"},
+    {"kind": "out", "call": "h2", "output": "shop/pricing.py:14: return round(total, 2)", "exit": 0, "within": "h1"},
+    {"kind": "text", "text": "`shop/pricing.py:14` rounds the total to 2 places. The receipt reads it; no test holds it.", "within": "h1"},
+    {"kind": "out", "call": "h1", "output": "`shop/pricing.py:14` rounds the total to 2 places."},
+    {"kind": "text", "text": "Only one place rounds, and the receipt reads it."},
+], "Only one place rounds.", subagents=[{"call": "h1", "name": "Find where prices round", "at": ago(49), "ended": ago(44)}])
+
+# What a thread runs in, nearly full.
+SESSION = {
+    "known": True, "model": "claude", "version": "2.1.0", "cwd": "/tmp/w", "context": 171000, "window": 200000, "compacted": 2,
+    "mcp": [{"name": "codenib", "status": "connected", "calls": 4}, {"name": "github", "status": "needs-auth", "calls": 0},
+            {"name": "a-connector-with-a-name-of-its-own-and-more", "status": "failed", "calls": 0}, {"name": "claude.ai Gmail", "status": "connected", "calls": 0}],
+    "skills": ["pdf", "docx"], "skills_used": {"pdf": 2}, "tools": {"Read": 14, "Bash": 3},
+    "instructions": [{"name": "CLAUDE.md", "path": "/tmp/w/CLAUDE.md", "of": "project"}],
+    "memory": [{"path": "/Users/me/.claude/projects/shop/memory", "notes": ["rounding.md", "codes.md"]}],
+}
+
+# A change to a kernel whose line reads far memory again.
+SCALE = {"id": "k", "path": "src/scale.metal", "header": "@@ -10,7 +10,8 @@ kernel void scale(", "added": 3, "deleted": 1, "state": "open", "lines": [
+    " kernel void scale(device const float* src [[buffer(0)]],", "                   device float* dst [[buffer(1)]],", "                   uint i [[thread_position_in_grid]]) {",
+    "-  dst[i] = src[i] * 2.0f;", "+  float x = src[i];", "+  dst[i] = x * 2.0f", "+         + src[i] * bias[i];", " }"]}
+
+
+def moved(line: int, *moves: tuple[str, str, str]) -> dict:
+    return {"line": line, "moves": [{"way": way, "what": what, "memory": [memory]} for way, what, memory in moves]}
+
+
+AGAIN = talk("T6", "Add the bias to scale", TOOK[:2], status="needs_review", hunks=[SCALE], over={
+    "GET .*/tasks/T6/kernels": {"kernels": [], "touched": []},
+    "GET .*/tasks/T6/data-path": {
+        "functions": [{"name": "scale", "path": "src/scale.metal", "line": 10, "end": 17, "kernels": ["scale"], "missed": [], "followed": True, "memories": ["threadgroup", "constant", "device"],
+                       "lines": [moved(13, ("in", "src[i]", "device")), moved(14, ("out", "dst[i]", "device")), moved(15, ("in", "src[i]", "device"), ("in", "bias[i]", "constant"))],
+                       "again": [{"line": 15, "what": "src[i]", "memory": "device", "kernels": ["scale"], "new": True, "first": {"path": "src/scale.metal", "line": 13, "way": "in", "what": "src[i]"}}], "unread": []}],
+        "before": {"src/scale.metal": [moved(13, ("out", "dst[i]", "device"), ("in", "src[i]", "device"))]}, "gone": [], "edited_since": [], "whole": True}})
+
+# A lesson that later threads hit again.
+LESSON = {"path": "AGENTS.md", "kind": "pitfall", "why": "Three threads ran the tests without the shop on the path and read the failure as their own."}
+LESSONS = {"GET .*/doc-updates$": {
+    "watching": True, "threads": [], "broken": [],
+    "proposals": [{
+        "id": "U1", "agent": "claude-code", "status": "applied", "created": 1, "finished": 2, "summary": "One lesson on how the tests are run.",
+        "thread": {"key": "codenib:T1", "source": "codenib", "title": "Make the discount apply once", "id": "T1", "started": ago(60 * 27), "updated": ago(60 * 26), "requests": 3, "state": "applied"},
+        "edits": [{**LESSON, "evidence": "python -m pytest test/ failed until it ran from the root", "old": "Run the tests with pytest.", "new": "Run the tests with `python -m pytest` from the root.",
+                   "diff": "@@ -3,1 +3,1 @@\n-Run the tests with pytest.\n+Run the tests with `python -m pytest` from the root."}],
+        "dropped": [], "applied": [0], "written": ["AGENTS.md"]}],
+    "lessons": [{**LESSON, "id": "l:U1:0", "proposal": "U1", "index": 0, "written": 1, "seen_before": 2, "threads": 5, "in_docs": True, "hit_again": [
+        {"proposal": "U2", "title": "Add TWOOFF next", "source": "codenib", "ended": ago(300), "evidence": "ModuleNotFoundError: No module named 'shop'. I ran it from test/; from the root it passes."},
+        {"proposal": "U3", "title": "What does HALF do at the till?", "source": "claude", "ended": ago(900), "evidence": ""}]}],
+}}
+
+# Who wrote a line, with the issues that its commit names.
+ORIGIN = {"GET .*/origin": {
+    "symbol": {"name": "discount", "leaf": "discount", "kind": "function", "line": 9, "end_line": 20}, "reading": False,
+    "sessions": [{"key": "s1", "agent": "Claude Code", "started": ago(70), "title": "Make the discount apply once"}],
+    "origins": [{"sha": "9be8ade7", "author": "Ada", "date": ago(72), "subject": "fix: apply the discount once (#12)", "agent": "Claude Code", "task": "", "title": "", "refs": [12, 9], "lines": 4, "line": 9, "uncommitted": False,
+                 "said": "The total is a cent off when three things are in the basket. Find where it is rounded, and round it once."},
+                {"sha": "1fe8ade7", "author": "Ada", "date": ago(900), "subject": "Start the shop", "refs": [], "lines": 2, "line": 11, "uncommitted": False}],
+    "uses": {"total": 9, "tests": 2, "precision": "name", "shared": 0, "column": 4, "places": [{"path": "shop/checkout.py", "line": 6, "text": "    return discount(total, code)", "test": False}]},
+    "docs": [{"path": "docs/pricing.md", "line": 3, "names": "discount", "section": "Pricing", "older": True}]}}
+
+# The time machine, over three commits of four files: what was asked for at
+# length, and a commit with files of every kind.
+SAID = (
+    "The total on the receipt is a cent off from what the till shows when three things are in the basket and a code is typed, because each line is rounded on its own "
+    "before the code is applied. Find every place that rounds, say which of them the receipt reads, and round once, at the end. Keep the tests that are there, and add "
+    "one with three lines and the code HALF. Do not touch the tax, which another thread is at work on, and do not change what a code takes off. When it is done, write "
+    "in docs/pricing.md where the sum is rounded now, in one sentence."
+)
+DEEP = "shop/a/long/way/down/to/the/table_of_old_prices_by_year.py"
+
+
+def step_of(n: int, subject: str, *changes: list, **more) -> dict:
+    return {"sha": f"{n}" * 40, "date": ago(4000 - 1000 * n), "author": "Ada", "subject": subject, "body": "", "changes": list(changes), "wrote": 4, "gone": 2, "files": len(changes), **more}
+
+
+PLAYED = {
+    "GET .*/replay/talks": {
+        "talks": [{"key": "k1", "agent": "Claude Code", "title": "Round the total once", "task": "", "place": "", "asks": [{"at": ago(2100), "text": SAID,
+                   "answer": "Three places rounded: `line_total`, `discount` and the receipt itself. The receipt reads the second. Now only `total()` rounds, after the code. I added a test with three lines and `HALF`, "
+                             "ran `python -m pytest -q` (13 passed), and wrote one sentence in `docs/pricing.md`. I did not touch the tax."}]}],
+        "steps": {"2" * 40: {"asks": [[0, 0, 12]], "lines": 14, "matched": 12}}},
+    "GET .*/replay/commit": {"files": [
+        {"path": "shop/prices.py", "wrote": 2, "gone": 2, "hunks": [{"line": 3, "was": 3, "lines": [" PRICES = {", '-    "apple": 3, "pear": 4,', '+    "apple": 4, "pear": 5,', " }"]}]},
+        {"path": "package-lock.json", "wrote": 1204, "gone": 977, "left": "made", "hunks": []}, {"path": "docs/pears.png", "wrote": 0, "gone": 0, "left": "binary", "hunks": []},
+        {"path": DEEP, "wrote": 8, "gone": 6102, "left": "long", "hunks": []}, {"path": "run.sh", "wrote": 0, "gone": 0, "hunks": []}]},
+    "GET .*/replay([?]|$)": {
+        "head": "3" * 40, "left_out": 0,
+        "files": [{"path": p, "before": ""} for p in ("README.md", "docs/pricing.md", "shop/checkout.py", "shop/pricing.py")],
+        # A line is told by its shape (codenib/web/replay.py), three letters each.
+        "steps": [step_of(1, "Start the shop", [0, [[0, 0, "#)###^"]]], [1, [[0, 0, "#,###`###-###G"]]], [2, [[0, 0, "#;###N#####B'O'R'/+H'="]]], [3, [[0, 0, "#>###C#####5'C'@#####='K'9+;'3"]]]),
+                  step_of(2, "fix: round the total once, at the end", [3, [[9, 2, "'='K"]]], [2, [[4, 1, "B'O"]]], said=SAID, agent="Claude Code"),
+                  step_of(3, "chore: bring the price table and the lock file up to date", [3, [[1, 1, "'='"]]], [0, [[1, 1, "#)"]]],
+                          body="The table had prices of last year for two things.\n\nThe lock file was written by the tool with the new versions; nothing else in it was touched by hand.")]},
+}
+
+# The project's web page: nothing that answers yet, and a server that stopped.
+SERVER = {"running": False, "command": "npm run dev", "urls": [], "error": "", "log": "> shop@1.0.0 dev\n> vite --port 3000\n\nError: Port 3000 is in use, trying another one...\nError: no port is free",
+          "commands": [{"command": "npm run dev", "name": "web/package.json", "port": 3000}, {"command": "python -m http.server 8000", "name": "Makefile", "port": 8000}]}
+
+# Machines in each state that one can be in.
+READY = {"alias": "build-box", "added": True, "codenib_command": None, "probed": True, "reachable": True, "outdated": False, "error": None, "version": "codenib 0.2.7", "git": True, "herdr": True,
+         "agents": [{"id": "claude-code", "installed": True, "signed_in": True, "detail": None}]}
+MACHINES = [READY, {**READY, "alias": "gpu-01", "version": None, "herdr": False, "agents": []}, {**READY, "alias": "lab-with-a-long-name-in-the-basement", "version": "codenib 0.2.4", "outdated": True},
+            {**READY, "alias": "nas", "reachable": False, "version": None, "git": False, "agents": [], "error": "nas did not answer. Is it on, and on this network?"},
+            {**READY, "alias": "old-mac", "added": False, "probed": False, "version": None, "agents": []}]
+REASON = "No space left on device: '/home/dev/.local/share/codenib/venv/lib/python3.11/site-packages/igraph'"
+INSTALL = ("Collecting codenib[graph,mcp]\n  Downloading codenib-0.2.7-py3-none-any.whl (4.1 MB)\nCollecting igraph>=0.11\n  Using cached igraph-0.11.8-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (3.8 kB)\n"
+           f"ERROR: Could not install packages due to an OSError: [Errno 28] {REASON}")
+
+# The models of an agent, with earlier ones.
+MODELS = {"GET .*/agent-commands": {"commands": [], "models": [
+    {"id": "", "label": "Default model", "description": "What your account starts with", "efforts": [], "older": False},
+    {"id": "large", "label": "Large", "description": "The most capable, for hard work", "efforts": ["low", "medium", "high"], "older": False},
+    {"id": "quick", "label": "Quick", "description": "For everyday work", "efforts": [], "older": False},
+    {"id": "large-4", "label": "Large 4", "description": "An earlier model", "efforts": [], "older": True}]}}
 
 # -- A document --------------------------------------------------------------
 
@@ -449,9 +724,138 @@ step("29e-ran", press="Enter", wait=".tv-runs .tv-run", timeout=10000, settle=60
      expect=f"{says('.tv-runs', 'python -m pytest -q shop', 'exit 1')} && {edge('.tv-runs .tp-output')}"
             f" && {box('.tv-box textarea')}.bottom <= {box('.tv-log')}.bottom")
 
+# How it stands is told in full at the thread's foot. Where a fork came from
+# gives way to that: cut with a sign, or gone whole where no name would fit.
+page("29f-fork", {"kind": "task", "task": "T4"}, FORKED, ".tv-head .tv-failed",
+     expect=f"{whole('.tv-head > .tp-sub')} && {says('.tv-head', 'Waiting for your review', 'its last command failed', 'forked from')}"
+            " && ((row, said) => said.top >= row.bottom || said.right <= row.right + 1)(document.querySelector('.tv-forked').getBoundingClientRect(), document.querySelector('.tv-forked > span').getBoundingClientRect())")
+
 page("30-inbox", {"kind": "inbox"}, THREAD, ".inbox .task-row", settle=500, rings=True)
 # Its steps stood 24px to the right of its words.
 step("30a-thread", click=".inbox .task-row", wait=".inbox-steps .tp-group-head", timeout=10000, settle=500, rings=True, expect=edge(".inbox-steps .tp-say-text", ".inbox-steps .tp-group-what"))
+
+# -- What an agent wrote -------------------------------------------------------
+
+main = f"{box('.window-main')}.left"
+page("32-answer", {"kind": "task", "task": "T2"}, talk("T2", "Why do the totals differ?", [{"kind": "text", "text": ANSWER}]), ".tv-events[data-live=no] blockquote", rings=True,
+     # Words of someone else are set off, what a document warns of is told in a
+     # word, and a box to tick stands where the words begin.
+     expect=f"{quoted('.tv-events blockquote')} && /^Warning/.test({q('.tv-events .md-alert')}.textContent.trim()) && !{q('.tv-events')}.textContent.includes('[!')"
+            f" && Math.abs({box('.tv-events li input')}.left - {main} - 48) <= 1 && {whole('.tv-events .md-table')}")
+# A document has one title, and it comes first: who keeps it stands under it.
+titled = f"document.querySelectorAll('.article h1').length === 1 && {box('.article .md-front')}.top >= {box('.article h1')}.bottom && !!{q('.md-front summary svg')}"
+page("33-owned", {"kind": "page", "page": PAGE}, {f"GET .*/wiki/{PAGE}": {**DOCUMENT[f"GET .*/wiki/{PAGE}"], "markdown": OWNED, "doc_health": {"checked": True, "links": 3, "broken": [], "planned": []}}, **NOBODY}, ".article .md-front",
+     expect=f"{titled} && {whole('.article .md-table')} && {quoted('.article blockquote')}")
+step("33a-opened", click=".md-front summary", wait=".md-front[open]", settle=300, rings=True)
+# In another checkout the document is a file, and reads the same.
+page("33b-worktree", {**FILE, "file": "docs/pricing.md", "checkout": f"{repo}-tax"}, {"GET .*/files/markdown": {"markdown": OWNED}, **NOBODY}, ".article .md-front", expect=f"{titled} && {quoted('.article blockquote')}")
+
+# The work that an agent handed to another: its request is read as words, and no
+# empty line stands where it is cut.
+page("34-handed", {"kind": "task", "task": "T7"}, HANDED, ".tv-events[data-live=no] .tp-handed", expect=says(".tp-handed", "Find where prices round"))
+step("34a-asked", click=".tp-handed", wait=".sub-view .sub-asked", settle=500, rings=True,
+     expect=f"document.querySelectorAll('.sub-asked code').length > 1 && !{q('.sub-asked')}.textContent.includes('`') && !/\\n\\s*\\n/.test({q('.sub-asked p')}.innerText)")
+step("34b-whole", click=".sub-asked button", settle=300)
+
+# What a thread runs in. Long names give way before what is said of them, and
+# what is off is not brighter than its name.
+page("35-session", {"kind": "task", "task": "T2"}, talk("T2", "Why do the totals differ?", [{"kind": "text", "text": ANSWER}], over={"GET .*/tasks/T2/session$": SESSION}), ".ss-open")
+step("35a-open", click=".ss-open", wait=".ss-panel .ss-row", settle=500, rings=True,
+     expect=f"{says('.ss-panel', 'github', 'not used', 'CLAUDE.md')} && {whole('.ss-panel .ss-row:not(:has(.ss-path)) .ss-what')} && {box('.ss-pop')}.top >= 8"
+            " && [...document.querySelectorAll('.ss-row.is-off')].every((r) => new Set([...r.children].map((e) => getComputedStyle(e).color)).size === 1)")
+
+# The panel beside a page: what its thread changed, with the failure at the end
+# of a line that was cut there, and a plan that waits.
+page("36-panel", {**FILE, "file": "shop/pricing.py"}, THREAD, ".agent-panel .ag-diff", beside=True, kept={"codenib.agent-talks": {repo: "T9"}}, rings=True,
+     expect=f"{says('.ag-diff', '4 files', 'Review')} && {whole('.agent-panel .tp-group-what')} && {says('.agent-panel .tp-group-what', 'failed)')}")
+page("36a-plan", {**FILE, "file": "shop/pricing.py"}, PLAN, ".agent-panel .ag-diff", beside=True, kept={"codenib.agent-talks": {repo: "T8"}}, rings=True, expect=says(".ag-diff", "Carry out the plan"))
+
+# -- A change that is read ----------------------------------------------------
+
+TOLD = {"codenib.review-by": "behaviour"}
+page("37-read", {"kind": "review", "task": "T9"}, REVIEWED, ".rv-hunk .rv-note", rings=True,
+     # A remark begins where the code it is about does...
+     expect="((code, all) => all.length > 2 && all.every((e) => Math.abs(e.getBoundingClientRect().left - code) <= 1))"
+            f"({box('.rv-hunk .diff-row.is-add .diff-t')}.left, [...document.querySelectorAll('.rv-notes:not(.is-loose) .rv-note-text')])"
+            # ...and the key that shows what came along ends its sentence.
+            " && ((p, key) => { const r = document.createRange(); r.selectNode(p.firstChild); r.setEndBefore(key); const last = [...r.getClientRects()].at(-1), at = key.getClientRects()[0];"
+            f" return Math.abs(at.top - last.top) < 6 ? at.left - last.right <= 8 : Math.abs(at.left - p.getBoundingClientRect().left) <= 1; }})({q('.rv-pulled')}, {q('.rv-pulled .sb-link')})")
+# What a change does, as its agent tells it: an opened line shows its code in
+# the review's own card.
+page("38-does", {"kind": "review", "task": "T9"}, DOES, ".bh-list .bh-head >> nth=2", kept=TOLD, rings=True,
+     expect=f"{says('.bh-list', 'SPRING takes ten percent off', 'Not asked for')} && [...document.querySelectorAll('.bh-more')].every((e) => Number(getComputedStyle(e).opacity) > 0)")
+step("38a-opened", click=".bh-head", wait=".bh-code .rv-file .diff-row", settle=500, rings=True)
+page("38b-reading", {"kind": "review", "task": "T9"}, does("reading"), ".bh-state[role=status]", kept=TOLD, expect=level(".bh-state .bh-turning", ".bh-state"))
+page("38c-failed", {"kind": "review", "task": "T9"}, does("failed", error="The agent stopped before it answered: the account's limit is reached until 15:00"), ".bh-state", kept=TOLD, rings=True,
+     expect=says(".window-main", "the account's limit is reached until 15:00"))
+# A line of a kernel that reads far memory which an earlier one has read.
+page("39-again", {"kind": "review", "task": "T6"}, AGAIN, ".rv-hunk .diff-row.is-add", settle=1200, rings=True, expect=says(".window-main", "first at"))
+
+# A fork that is being made: what is said of it does not move the keys.
+at = f"Math.round({box('.new-task .ag-send')}.left)"
+page("40-thread", {"kind": "task", "task": "T9"}, THREAD, ".tv-events[data-live=no]")
+step("40a-menu", click="[aria-label='More for this thread']", wait="[role=menuitem] >> text=Fork", settle=300)
+step("40b-fork", click="[role=menuitem] >> text=Fork", wait=".new-task .fork-pick", settle=500, rings=True)
+step("40c-typed", run=f"window.__MOCK_HOLD__ = 'POST .*/tasks$'; window.__send = {at}", type="Try it with a table of codes", settle=200)
+step("40d-starts", press="Enter", wait=".new-task .nt-state", settle=300, expect=f"{at} === window.__send")
+
+# A lesson that later threads hit again, and when its own thread ended: days are
+# said as days are, and both quotations stand on one line.
+page("41-lesson", {"kind": "docupdate", "id": "U1"}, {**LESSONS, **NOBODY}, ".doc-lesson-since .doc-lesson-quote", rings=True,
+     expect=f"{says('.window-main', 'ended yesterday', 'hit it again')} && {quoted('.doc-quote, .doc-lesson-quote')} && !/\\d{{4}}-\\d\\d-\\d\\d/.test({q('.window-main')}.textContent)")
+
+# -- The project --------------------------------------------------------------
+
+# Who wrote a line: the issue that its commit names is a link, and looks it.
+page("42-line", {**FILE, "file": "shop/pricing.py"}, {**ORIGIN, **NOBODY}, ".file-editor .cm-line", settle=900)
+step("42a-line", click=".cm-line >> nth=8", settle=200)
+step("42b-why", press="Meta+y", wait=".origin .origin-ref", settle=500, rings=True,
+     expect="getComputedStyle(document.querySelector('.origin-ref')).textDecorationLine === 'underline'")
+
+# The time machine: in a row of a commit's files the name gives way last, and
+# what is said of the file does not lie over it.
+rows = ("((all) => all.length === 5 && all.every((row) => { const name = row.querySelector('.rp-name').getBoundingClientRect(), next = row.querySelector('.rp-left, .rp-count')?.getBoundingClientRect();"
+        " return name.width > 48 && (!next || name.right <= next.left + 1); }))([...document.querySelectorAll('.rp-file-name')])")
+page("43-played", {"kind": "replay"}, {**PLAYED, **NOBODY}, ".rp-file >> nth=4", settle=900, rings=True, expect=f"{rows} && {says('.rp-body', 'The lock file was written by the tool')}")
+# The title says what was asked, and the story goes on from it.
+step("43a-said", press="ArrowLeft", wait=".rp-sub .sb-link", settle=600, expect=f"{says('.rp-answer', 'Three places rounded: line_total')} && !{q('.rp-said')}")
+step("43b-whole", click=".rp-sub .sb-link", settle=300, expect=uncut(".rp-title"))
+step("43c-less", click=".rp-sub .sb-link", settle=300, expect=f"!({uncut('.rp-title')})")
+step("43d-answer", click=".rp-more", settle=300, expect=uncut(".rp-answer"))
+page("43e-reading", {"kind": "replay"}, {"GET .*/replay([?]|$)": {"__held": True}, **NOBODY}, ".rp-wait", expect=edge(".rp-wait"))
+
+# The project's own web page: what could serve it, one row for each, and a
+# server that does not say yet where it answers.
+page("44-web", {**FILE, "file": "web:"}, {"GET .*/preview": SERVER, **NOBODY}, ".web-start .web-offer >> nth=2", rings=True, expect=f"{high('.web-offer', 28)} && {says('.web-log', 'no port is free')}")
+page("44a-waits", {**FILE, "file": "web:"}, {"GET .*/preview": {**SERVER, "running": True, "log": "> vite --port 3000"}, **NOBODY}, ".web-start [role=status]",
+     expect=level(".web-start .status-spin", ".web-start [role=status]"))
+
+# -- Machines and models ------------------------------------------------------
+
+page("45-machines", {"kind": "start"}, NOBODY, ".start textarea", kept={"codenib.mock-hosts": MACHINES})
+# A machine that needs an install is not one that failed. Its row says its name
+# once, and the command that it is told stands in one line with its key.
+step("45a-hosts", click=".app-sidebar >> text=Accounts", wait=".host-command input", settle=800, run=f"{q('.hosts-section')}.scrollIntoView({{block: 'end'}})", rings=True,
+     expect=f"{level('.host-command input', '.host-command button')} && !/nas\\s*nas/.test({q('.hosts-section')}.textContent)"
+            " && ((dots) => dots[1] === dots[2] && dots[0] !== dots[1] && dots[1] !== dots[3] && dots[3] !== dots[4])([...document.querySelectorAll('.host-row .sb-dot')].map((d) => getComputedStyle(d).backgroundColor))")
+# What a program said keeps its lines, and the mark stands by the first one.
+step("45b-stops", run=f"window.__MOCK_NO_INSTALL__ = {json.dumps(INSTALL)}", settle=50)
+step("45c-told", click=".host-row >> text=Install CodeNib", wait="[data-sonner-toast] >> text=No space left on device", timeout=10000, settle=600,
+     expect=f"{box('[data-sonner-toast] [data-icon]')}.top - {box('[data-sonner-toast] [data-title]')}.top <= 4 && getComputedStyle({q('[data-sonner-toast] [data-description]')}).whiteSpace === 'pre-line'")
+page("46-open", {"kind": "start"}, NOBODY, ".start textarea", kept={"codenib.mock-hosts": MACHINES}, run=f"window.__MOCK_NO_INSTALL__ = {json.dumps(INSTALL)}")
+step("46a-open", click=".app-sidebar >> text=Open a project", wait=".add-dialog [cmdk-input]", settle=300)
+step("46b-other", click=".add-dialog >> text=A folder on another machine", wait="#host-alias", settle=400)
+step("46c-which", click="#host-alias", wait=".picker-menu >> text=gpu-01", settle=200)
+# A key that cannot be pressed yet does not light up, and no half of one shows.
+step("46d-bare", click=".picker-menu >> text=gpu-01", wait=".add-sub >> text=CodeNib not installed", timeout=10000, settle=500, rings=True,
+     expect="((key) => key.disabled && getComputedStyle(key).opacity === '1')([...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === 'Open'))")
+# Why an install stopped is at the end of what it said: that is what is seen.
+step("46e-log", click=".add-sub .sb-link", wait=".add-log", timeout=10000, settle=400,
+     expect=f"((log) => log.scrollTop + log.clientHeight >= log.scrollHeight - 1)({q('.add-log')}) && {says('[role=dialog]', 'CodeNib did not install on gpu-01')}")
+
+page("47-models", {"kind": "start"}, {**MODELS, **NOBODY}, ".start textarea")
+step("47a-models", click=".start [title='The model it runs on']", wait=".mp-more", settle=300, expect=says(".mp-menu", "Large", "Quick"))
+step("47b-earlier", click=".mp-more", wait=".mp-item >> text=Large 4", settle=300)
 
 # -- What opens over the page -------------------------------------------------
 

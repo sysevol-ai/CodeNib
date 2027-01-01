@@ -83,7 +83,8 @@
   const changes = window.__MOCK_CHANGES__ || {};
   // localStorage "codenib.mock-away" = an alias: that machine does not answer.
   const away = localStorage.getItem("codenib.mock-away");
-  const hosts = (window.__MOCK_HOSTS__ || []).map((h) => (h.alias === away ? { ...h, reachable: false } : h));
+  // localStorage "codenib.mock-hosts" = [HostView]: other machines than those.
+  const hosts = (JSON.parse(localStorage.getItem("codenib.mock-hosts") || "null") || window.__MOCK_HOSTS__ || []).map((h) => (h.alias === away ? { ...h, reachable: false } : h));
   const sourceOf = (repo) => ({ key: repo, host: "This Mac", alias: null, path: repo, branch: "main", head: "e9a8857f193c", kind: "source", task: null, dirty: 0, clone: repo, error: null });
   const taskTrees = {};
   // Open a project just added: with a real service, if there is one for it.
@@ -134,6 +135,8 @@
     },
     install_codenib_on_host: async ({ alias }) => {
       await new Promise((r) => setTimeout(r, 400));
+      // window.__MOCK_NO_INSTALL__ = "…": it stops, with this for its log.
+      if (window.__MOCK_NO_INSTALL__) return { ok: false, log: window.__MOCK_NO_INSTALL__, from_app: true };
       Object.assign(hosts.find((h) => h.alias === alias), { version: "codenib 0.2.7", outdated: false });
       return { ok: true, log: "", from_app: true };
     },
@@ -328,10 +331,12 @@
       }
       // localStorage "codenib.mock-answers" = { "GET .*/doc-updates$": {...} }:
       // what matches is answered with that, for a page whose data no stand-in
-      // agent makes. { "__error": "why" } is a service that could not.
+      // agent makes. { "__error": "why" } is a service that could not, and
+      // { "__held": true } one that is still at it.
       for (const [asked, answer] of Object.entries(JSON.parse(localStorage.getItem("codenib.mock-answers") || "{}")))
         if (new RegExp(asked).test(line)) {
           if (answer.__error) throw answer.__error;
+          if (answer.__held) await new Promise(() => {});
           return answer;
         }
       const response = await fetch(`/__proxy/${r.port}${path}`, {

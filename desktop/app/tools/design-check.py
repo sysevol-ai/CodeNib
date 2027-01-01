@@ -173,9 +173,11 @@ CHOSEN = re.compile(
 )
 #: The colours of the hairlines and of the edges of boxes.
 EDGES = "line|line-soft|line-strong|frame-color|box-color|border|input"
+#: The sheets of the board, which is a page of its own and not in the window.
+BOARD = {"experiment.css", "megakernel.css", "system.css"}
 #: The sheets that may say how the keyboard's ring is drawn: the one the whole
-#: window takes it from, and those of the board, which is a page of its own.
-RINGS = {"paper.css", "experiment.css", "megakernel.css", "system.css"}
+#: window takes it from, and the board's.
+RINGS = BOARD | {"paper.css"}
 STOCK_RING = re.compile(
     r"(?<![\w-])focus(?:-visible)?:(?:ring|border|outline-(?!none|hidden))"
 )
@@ -310,6 +312,33 @@ def pointed_fills() -> list:
     ]
 
 
+def lit_in_blue() -> list:
+    """Each part that takes the nib's blue under the pointer.
+
+    Blue says "this needs you" and "this is at work", and it is a link among
+    words. Fourteen parts said "you can press me" in it as well, each part's
+    neighbours in the ink: the pointer is answered with the ground or the ink,
+    and with a line under words that are ink already.
+    """
+
+    found = []
+    for path in sorted(SRC.glob("themes/*.css")):
+        if path.name in BOARD:
+            continue
+        text = re.sub(
+            r"/\*.*?\*/",
+            lambda comment: "\n" * comment[0].count("\n"),
+            path.read_text("utf-8"),
+            flags=re.S,
+        )
+        for rule in re.finditer(r"([^{}]+)\{([^{}]*)\}", text):
+            if ":hover" in rule[1] and "--nib" in rule[2]:
+                number = text.count("\n", 0, rule.end(1)) + 1
+                place = f"{path.relative_to(SRC.parent)}:{number}"
+                found.append(f"{place}: {' '.join(rule[1].split())[:80]}")
+    return found
+
+
 def own_rings() -> list:
     """Each part that shows where the keyboard is in a way of its own.
 
@@ -431,6 +460,10 @@ def main() -> int:
         failed = True
         print("a colour of its own under the pointer; it takes --hover")
         print("\n".join(f"  {place}" for place in pointed))
+    if lit := lit_in_blue():
+        failed = True
+        print("the nib's blue under the pointer; it takes the ground or the ink")
+        print("\n".join(f"  {place}" for place in lit))
     if rings := own_rings():
         failed = True
         print("a ring of its own; where the keyboard is, paper.css says")

@@ -85,12 +85,32 @@ async function audit(page, label) {
       if (cs.overflow === "hidden" && cs.textOverflow !== "ellipsis" && !/gradient/.test(cs.maskImage || cs.webkitMaskImage || "") && el.scrollWidth > el.clientWidth + 2 && cs.whiteSpace === "nowrap")
         issues.push(`clipped: ${el.textContent.trim().slice(0, 30)}`);
     }
+    // Of the parts that share a row one gives way whole before the next begins
+    // to: a name a hundredth of a pixel short of its room loses two letters to
+    // its "…". Measured with the words as they are when nothing cuts them.
+    for (const el of document.querySelectorAll("body *")) {
+      const cs = getComputedStyle(el);
+      if (cs.textOverflow !== "ellipsis" || cs.display === "inline" || !el.getClientRects().length) continue;
+      const room = el.getBoundingClientRect().width - ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"].reduce((sum, k) => sum + parseFloat(cs[k]), 0);
+      const own = el.style.textOverflow;
+      el.style.textOverflow = "clip";
+      const words = document.createRange();
+      words.selectNodeContents(el);
+      const short = words.getBoundingClientRect().width - room;
+      el.style.textOverflow = own;
+      if (short > 0.01 && short < 0.5) issues.push(`cut for ${short.toFixed(2)}px: ${el.textContent.trim().slice(0, 40)}`);
+    }
     // A pane that only cuts off what is too wide can still be scrolled by the
     // browser, to show what has the focus: then its left side is gone.
     for (const el of document.querySelectorAll("body *")) {
       const room = el.scrollWidth - el.clientWidth;
       if (el.scrollLeft && getComputedStyle(el).overflowX === "hidden") issues.push(`moved sideways by ${el.scrollLeft}: ${el.className}`);
       if (room > 1 && el.matches(".tv-head, .toolbar, .sub-head")) issues.push(`${el.className} too wide by ${room}: ${[...el.children].map((c) => `${c.className.toString().slice(0, 24)} ${c.offsetWidth}`).join(", ")}`);
+    }
+    // The open file has its tab in sight, however many are open beside it.
+    for (const strip of document.querySelectorAll(".file-tabs-row")) {
+      const [on, room] = [strip.querySelector(".is-on")?.getBoundingClientRect(), strip.getBoundingClientRect()];
+      if (on && room.width > on.width && (on.left < room.left - 1 || on.right > room.right + 1)) issues.push(`the open file's tab out of sight: ${strip.querySelector(".is-on").textContent}`);
     }
     // Bars side by side at the top of the window end on one line.
     const bars = [...document.querySelectorAll(".ag-head, .toolbar")].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.top < 60);
@@ -217,6 +237,7 @@ async function audit(page, label) {
       "pre, table, .cm-editor, .code-rows, .uses, .diff, svg", // code after its line numbers, and what is drawn
       "[role=dialog], [role=menu], [role=listbox], [role=tooltip], .ag-menu, .rp-tip, .fe-ask, .select-bar", // what floats over the page
       "[data-slot=button], .seg, .ag-chip", // a key or a chip: its plate stands on the edge, not its words
+      ".pic", // a picture: it stands on the edge, and the key that takes it off lies on it
       ".welcome", // centred: no page has begun
       ".sr-only",
     ].join(", ");
@@ -301,6 +322,66 @@ async function audit(page, label) {
   return report.map((r) => `${label}: ${r}`);
 }
 
+/** What can be pressed answers the pointer (desktop/DESIGN.md): a rule of the
+ *  sheets changes it, or the row it stands in, while the pointer is on it. The
+ *  sheets are asked, and no pointer is moved: that would open the tooltips and
+ *  cards of the page. Each kind of part is told once in a run. */
+const asked = new Set();
+async function unanswered(page, label) {
+  const found = await page.evaluate((asked) => {
+    // Every selector with the pointer in it, which is an attribute here.
+    const pointed = (window.__pointed ??= (() => {
+      const all = [];
+      // One selector of a list at a time: a part that is lit already, by
+      // another selector of the same rule, is asked about its own.
+      const each = (list) => {
+        const out = [""];
+        let depth = 0;
+        for (const c of list) {
+          depth += "([".includes(c) ? 1 : ")]".includes(c) ? -1 : 0;
+          if (c === "," && !depth) out.push("");
+          else out[out.length - 1] += c;
+        }
+        return out;
+      };
+      const walk = (rules, parent) => {
+        for (const rule of rules) {
+          const own = rule.selectorText && (parent ? rule.selectorText.replace(/&/g, `:is(${parent})`) : rule.selectorText);
+          const seen = [...(rule.style ?? [])].some((p) => /color|background|opacity|decoration|border|shadow|visibility|fill|stroke/.test(p));
+          if (rule.cssRules?.length) walk(rule.cssRules, own || parent);
+          // Tailwind nests the pointer: the declarations stand in a rule of their own.
+          if (own?.includes(":hover") && (seen || rule.cssRules?.length))
+            for (const one of each(own)) if (one.includes(":hover")) all.push(one.replace(/:hover/g, "[data-under]").replace(/::?(before|after)\b/g, ""));
+        }
+      };
+      for (const sheet of document.styleSheets) walk(sheet.cssRules, "");
+      return all.filter((s) => { try { return document.body.matches(s) || true; } catch { return false; } });
+    })());
+    const found = [];
+    for (const el of document.querySelectorAll("button, a[href], summary, [role=tab], [role=button], label:has(input[type=checkbox], input[type=radio])")) {
+      const kind = `${el.tagName.toLowerCase()}.${[...el.classList].filter((c) => !/[:[]/.test(c)).slice(0, 3).join(".")}`;
+      if (asked.includes(kind) || found.some(([k]) => k === kind)) continue;
+      // A switch and a box to tick stand as the Mac's own do; the rows of a menu
+      // are lit by the keys as well; what is chosen may stay as it is.
+      if (el.disabled || el.matches("[aria-disabled=true], [role=switch], [role=checkbox], [role^=menuitem], [role=option], [aria-hidden=true]")) continue;
+      if (el.matches("[aria-pressed=true], [aria-selected=true], [aria-current], [data-state=active], [data-state=open]")) continue;
+      if (!el.getClientRects().length || !el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) || getComputedStyle(el).pointerEvents === "none") continue;
+      const under = [el, el.parentElement, el.parentElement?.parentElement].filter(Boolean);
+      const parts = [...under, ...el.querySelectorAll("*")];
+      const met = () => pointed.map((s) => parts.map((p) => p.matches(s)).join());
+      const before = met();
+      for (const at of under) at.setAttribute("data-under", "");
+      const after = met();
+      for (const at of under) at.removeAttribute("data-under");
+      const says = (el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40);
+      found.push([kind, before.some((m, i) => m !== after[i]) ? "" : says || kind]);
+    }
+    return found;
+  }, [...asked]);
+  for (const [kind] of found) asked.add(kind);
+  return found.filter(([, says]) => says).map(([kind, says]) => `${label}: nothing answers the pointer on ${kind}: ${says}`);
+}
+
 /** Where the keyboard is, a ring says so (desktop/DESIGN.md): every part that
  *  takes the focus has one, whole, and clear of its words. Only a person who
  *  goes through a page with Tab sees that a row's ring is cut by what scrolls
@@ -336,8 +417,11 @@ async function rings(page, label) {
       while (out < 0 && walk.nextNode()) {
         if (!walk.currentNode.data.trim() || !walk.currentNode.parentElement.checkVisibility?.()) continue;
         range.selectNodeContents(walk.currentNode);
+        // Words cut at the end of their own box go no further than it.
+        const held = walk.currentNode.parentElement;
+        const end = getComputedStyle(held).overflowX === "visible" ? Infinity : held.getBoundingClientRect().right;
         for (const r of range.getClientRects())
-          if (r.width > 1 && r.right > at.left && r.left < at.right && (r.left - at.left < 1.5 - out || (at.right - r.right < 1.5 - out && at.right - r.right > -0.5))) issues.add(`a ring over its words: ${named(el)}`);
+          if (r.width > 1 && r.right > at.left && r.left < at.right && (r.left - at.left < 1.5 - out || (at.right - Math.min(r.right, end) < 1.5 - out && at.right - Math.min(r.right, end) > -0.5))) issues.add(`a ring over its words: ${named(el)}`);
       }
       // What scrolls or cuts what it holds cuts the ring as well. A part placed
       // by itself is cut only by what holds its place, and above that.
@@ -375,7 +459,13 @@ async function rings(page, label) {
   return report.map((r) => `${label}: ${r}`);
 }
 
-const problems = [];
+// Each is said as it is found: a step that gets stuck ends the run, and what the
+// steps before it showed would go with it.
+let found = 0;
+const tell = (...problems) => {
+  for (const problem of problems) console.log(problem);
+  found += problems.length;
+};
 for (const name of engines) {
   const engine = { chromium, webkit }[name];
   const browser = await engine.launch();
@@ -392,7 +482,8 @@ for (const name of engines) {
     const errors = [];
     page.on("pageerror", (e) => !/access control checks/.test(e.message) && errors.push(e.message));
     // WebKit reports fetches cut off by a reload as access-control errors.
-    page.on("console", (m) => m.type() === "error" && !/access control checks/.test(m.text()) && errors.push(m.text()));
+    // "Failed to load resource" alone does not say which: its address does.
+    page.on("console", (m) => m.type() === "error" && !/access control checks/.test(m.text()) && errors.push(`${m.text()} ${/Failed to load/.test(m.text()) ? m.location().url.replace(/^https?:\/\/[^/]*/, "") : ""}`.trim()));
     await page.goto(base);
     for (const step of steps || []) {
       const label = `${name} ${scheme} ${step.name}`;
@@ -400,6 +491,12 @@ for (const name of engines) {
       // beside: whether the agent's panel stands open beside the page. Left out,
       // it is as the step before left it.
       if (step.beside !== undefined) await page.evaluate((v) => localStorage.setItem("codenib.agent-open", JSON.stringify(v)), step.beside);
+      // kept: what else the window finds kept as it opens, words as they are and
+      // the rest as JSON; null takes it out.
+      if (step.kept)
+        await page.evaluate((v) => {
+          for (const [key, value] of Object.entries(v)) value === null ? localStorage.removeItem(key) : localStorage.setItem(key, typeof value === "string" ? value : JSON.stringify(value));
+        }, step.kept);
       // answers: what a page is told in the service's place (bridge-mock.js). A
       // page seen before is drawn from its copy, so the copies go as well.
       if (step.answers)
@@ -430,7 +527,7 @@ for (const name of engines) {
             return { lit, edge: e.left + e.width / 2, start: l && l.left + parseFloat(c.paddingLeft), end: l && l.right, words: l && l.width - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) };
           })(document.querySelector(".tp-events.tv-events"))`));
         }
-        if (seen.some((s) => s.lit > 1)) problems.push(`${label}: another edge lights up with ${step.drag[0]}`);
+        if (seen.some((s) => s.lit > 1)) tell(`${label}: another edge lights up with ${step.drag[0]}`);
         await page.evaluate(`window.__drag = ${JSON.stringify(seen)}`);
         // back: and out again in the same move.
         if (step.back) await page.mouse.move(x, y, { steps: 4 });
@@ -468,23 +565,32 @@ for (const name of engines) {
       // gets a few seconds; what never comes true is a problem.
       if (step.expect) {
         const until = Date.now() + 5000;
-        let met = await page.evaluate(step.expect);
+        // What cannot be read, as a part that is not there, is not met: the
+        // run goes on, and the steps after it are still taken.
+        let why = "";
+        const look = () =>
+          page.evaluate(step.expect).then(
+            (met) => ((why = ""), met),
+            (e) => ((why = ` (${e.message.split("\n")[0]})`), false),
+          );
+        let met = await look();
         while (!met && Date.now() < until) {
           await page.waitForTimeout(100);
-          met = await page.evaluate(step.expect);
+          met = await look();
         }
-        if (!met) problems.push(`${label}: expected ${step.expect} (read ${await page.evaluate("JSON.stringify([window.__read, window.__now])")})${await unmet(page, step.expect)}`);
+        if (!met) tell(`${label}: expected ${step.expect}${why} (read ${await page.evaluate("JSON.stringify([window.__read, window.__now])")})${await unmet(page, step.expect)}`);
       }
       // allowErrors: this step breaks something on purpose.
       if (step.allowErrors) errors.length = 0;
-      problems.push(...(await audit(page, label)));
+      tell(...(await audit(page, label)));
+      tell(...(await unanswered(page, label)));
       await page.screenshot({ path: `${out}/${name}-${scheme}-${step.name}.png` });
-      if (step.rings) problems.push(...(await rings(page, label)));
+      if (step.rings) tell(...(await rings(page, label)));
     }
-    problems.push(...errors.map((e) => `${name} ${scheme}: page error ${e}`));
+    tell(...errors.map((e) => `${name} ${scheme}: page error ${e}`));
     await context.close();
   }
   await browser.close();
 }
-console.log(problems.length ? problems.join("\n") : "all checks passed");
-process.exitCode = problems.length ? 1 : 0;
+console.log(found ? `${found} to look at` : "all checks passed");
+process.exitCode = found ? 1 : 0;

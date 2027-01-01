@@ -877,7 +877,8 @@ print(json.dumps([
     {"name": "14f0-impact", "wait": ".tp-impact .tp-impact-row", "timeout": 20000, "settle": 300, "run": "document.querySelector('.tp-impact').scrollIntoView({block: 'center'})",
      "expect": "document.querySelector('.tp-impact').textContent.includes('discount(total, code)')"
                " && /checkout.py:\\d+/.test(document.querySelector('.tp-impact-at').textContent)"
-               " && document.querySelector('.tp-impact').scrollWidth <= document.querySelector('.tp-impact').clientWidth"},
+               " && document.querySelector('.tp-impact-at').getBoundingClientRect().right <= document.querySelector('.tp-impact').getBoundingClientRect().right + 1"
+               " && ((list) => list.scrollWidth <= list.clientWidth)(document.querySelector('.tv-events'))"},
     {"name": "14f0a-hide", "press": "Meta+Alt+b", "settle": 200, "expect": "!document.querySelector('.tv-side')"},
     {"name": "14f0b-show", "press": "Meta+Alt+b", "wait": ".tv-side .rt-row", "settle": 200},
     # Pulled past its least width, a side pane is put away; the sidebar comes
@@ -1871,7 +1872,7 @@ print(json.dumps([
     {"name": "17a-told", "type": "Find out what HALF does in shop", "press": "Enter", "wait": '.tp-handed:has-text("What does HALF do") .is-needs', "timeout": 60000, "settle": 300},
     {"name": "17b-report", "run": "localStorage.removeItem('codenib.task-mode')", "wait": '.tp-say .md-link:has-text("shop#")', "timeout": 60000, "settle": 1200,
      "expect": "[...document.querySelectorAll('.tp-handed')].length === 2 && [...document.querySelectorAll('.tp-handed')].every((r) => r.scrollWidth <= r.clientWidth + 1 && /Claude Code in shop/.test(r.textContent)) && /Find out what HALF/.test(document.querySelector('.sb-home').textContent)"},
-    {"name": "17b1-rests", "wait": 'textarea[placeholder^="Write here"], textarea[placeholder^="Go ahead"]', "timeout": 60000,
+    {"name": "17b1-rests", "wait": 'textarea[placeholder^="Follow up"], textarea[placeholder^="Go ahead"]', "timeout": 60000,
      "expect": "!document.querySelector('textarea[placeholder^=\"Go ahead\"]')"},
     {"name": "17c-there", "click": ".tp-handed >> nth=0", "wait": '.tv-title:has-text("What does HALF do"), .tb-path:has-text("What does HALF do"), .toolbar:has-text("What does HALF do")', "timeout": 15000, "settle": 600},
     # A kernel is made faster in its thread: the sheet fills as it is measured.
@@ -1880,7 +1881,7 @@ print(json.dumps([
     {"name": "18b-why", "wait": '.vs-row:first-child .vs-bar', "timeout": 60000, "settle": 200,
      "expect": "/^scale on the /.test(document.querySelector('.vs-head').textContent) && document.querySelector('.vs-input').textContent === 'n 400,000' && /ms$/.test(document.querySelector('.vs-ms').textContent)"},
     {"name": "18c-tried", "wait": '.vs-row[data-verdict="faster"] .status-mark', "timeout": 90000},
-    {"name": "18d-rests", "wait": 'textarea[placeholder^="Write here"]', "timeout": 60000, "settle": 600,
+    {"name": "18d-rests", "wait": 'textarea[placeholder^="Follow up"]', "timeout": 60000, "settle": 600,
      "expect": sheet + " && ((rows) => rows.length === 3 && rows[1].dataset.state === 'wrong' && !rows[1].querySelector('.vs-keep, .vs-bar') && rows[2].getAttribute('aria-current') === 'true' && /^−\\d+%$/.test(rows[2].querySelector('.vs-saved').textContent) && /No loss could be told from chance at n 200,000\\..*Its answer is right on new data at 3 sets of sizes/.test(document.querySelector('.vs-why').textContent) && !document.querySelector('.vs-there'))([...document.querySelectorAll('.vs-row')])"},
     # The chart over it: every turn is a dot, the wrong one is crossed out, the
     # best steps down, and a row pointed at is read above and marked there.
@@ -1899,9 +1900,9 @@ print(json.dumps([
     {"name": "18i-change", "click": ".vs-why button", "wait": ".review-page .vs", "timeout": 30000, "settle": 800,
      "expect": sheet + " && document.querySelectorAll('.review-page .vs-row').length === 3 && !!document.querySelector('.review-page .diff')"},
     # It goes on with the code and does not measure it: the person does.
-    {"name": "18j-unmeasured", "click": '.app-sidebar >> text="Make the scale kernel faster"', "wait": 'textarea[placeholder^="Write here"]', "timeout": 15000, "settle": 400,
+    {"name": "18j-unmeasured", "click": '.app-sidebar >> text="Make the scale kernel faster"', "wait": 'textarea[placeholder^="Follow up"]', "timeout": 15000, "settle": 400,
      "expect": "!document.querySelector('.tp-measure')"},
-    {"name": "18k-unmeasured", "click": 'textarea[placeholder^="Write here"]', "press": "Enter", "wait": ".tp-measure:enabled", "timeout": 60000, "settle": 400,
+    {"name": "18k-unmeasured", "click": 'textarea[placeholder^="Follow up"]', "press": "Enter", "wait": ".tp-measure:enabled", "timeout": 60000, "settle": 400,
      "expect": "/^Measure scale on the /.test(document.querySelector('.tp-measure').innerText.trim()) && document.querySelectorAll('.vs-row').length === 3 && !document.querySelector('.vs-row .status-mark.is-done')"},
     {"name": "18l-measured", "click": ".tp-measure", "wait": '.vs-row:nth-child(4)[data-verdict="faster"]', "timeout": 90000},
     {"name": "18m-measured", "wait": '.vs-row:nth-child(4) .status-mark.is-done', "timeout": 30000, "settle": 800,
@@ -1909,9 +1910,9 @@ print(json.dumps([
     # A version that was measured is kept without hearing the agent out.
     {"name": "18n-goes-on", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 30000, "settle": 600},
     {"name": "18o-measured", "click": ".start textarea", "type": "Make the scale kernel faster, and do not stop", "press": "Enter", "wait": '.vs-row[data-verdict="faster"] .vs-keep', "timeout": 90000, "settle": 600,
-     "expect": "!document.querySelector('textarea[placeholder^=\"Write here\"]') && document.querySelectorAll('.vs-keep').length === 1 && /It is being timed at n 200,000 now\\./.test(document.querySelector('.vs-why').textContent) && ((saved, keep) => /^−\\d+%$/.test(saved.textContent) && getComputedStyle(saved).visibility === 'visible' && saved.getBoundingClientRect().right <= keep.getBoundingClientRect().left)(document.querySelector('.vs-row:last-child .vs-saved'), document.querySelector('.vs-keep'))"},
+     "expect": "!document.querySelector('textarea[placeholder^=\"Follow up\"]') && document.querySelectorAll('.vs-keep').length === 1 && /It is being timed at n 200,000 now\\./.test(document.querySelector('.vs-why').textContent) && ((saved, keep) => /^−\\d+%$/.test(saved.textContent) && getComputedStyle(saved).visibility === 'visible' && saved.getBoundingClientRect().right <= keep.getBoundingClientRect().left)(document.querySelector('.vs-row:last-child .vs-saved'), document.querySelector('.vs-keep'))"},
     {"name": "18p-kept", "click": ".vs-row:last-child .vs-keep", "wait": ".vs-why >> text=Measured again as you kept it", "timeout": 60000, "settle": 600,
-     "expect": "!!document.querySelector('.vs-row:last-child .status-mark') && !!document.querySelector('textarea[placeholder^=\"Write here\"]')"},
+     "expect": "!!document.querySelector('.vs-row:last-child .status-mark') && !!document.querySelector('textarea[placeholder^=\"Follow up\"]')"},
     # It was kept before the other sizes were timed, so that is made up for: at
     # one of them it is the slower, which its row says without a click.
     {"name": "18q-slower", "click": ".vs-row:first-child .vs-pick", "wait": ".vs-row:last-child .vs-there", "timeout": 60000, "settle": 600,
