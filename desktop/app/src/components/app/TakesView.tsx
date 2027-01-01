@@ -230,8 +230,12 @@ function Fold({ open, says, children }: { open: boolean; says: string; children:
   );
 }
 
+/** Who made a version, and with what. */
+export const madeBy = (task: Task) =>
+  [agentName(task.agent), task.model && modelName(task.agent as WriterId, task.model), task.effort && effortLabel(task.effort)].filter(Boolean).join(" · ");
+
 /** How a version came out, and why. */
-function said(task: Task, outcome: Outcome): { words: string; detail: string } {
+export function said(task: Task, outcome: Outcome): { words: string; detail: string } {
   const checks = task.checks;
   const ran = [checks?.command, checks?.summary].filter(Boolean).join(": ");
   if (outcome === "working") return { words: task.progress || (task.status === "queued" ? "Waiting for its turn" : "Working"), detail: "" };
@@ -255,12 +259,11 @@ function Take({ repo, task, outcome, annotations, acts }: { repo: string; task: 
   const took = hasEnded(task) ? tookOf(task) : "";
   const last = annotations.find((a) => a.task === task.id && a.kind === (outcome === "answer" ? "answer" : "summary"));
   const Mark = MARKS[outcome];
-  const how = [agentName(task.agent), task.model && modelName(task.agent as WriterId, task.model), task.effort && effortLabel(task.effort)];
   return (
     <article className="take" aria-label={`Version ${task.take?.n}`} data-outcome={outcome}>
       <h3 className="take-head">
         Version {task.take?.n}
-        <span>{how.filter(Boolean).join(" · ")}</span>
+        <span>{madeBy(task)}</span>
       </h3>
       <p className={cn("take-said", `is-${outcome}`)}>
         {outcome === "working" ? <StatusMark status="working" /> : <Mark aria-hidden="true" />}

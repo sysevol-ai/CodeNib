@@ -1425,6 +1425,7 @@ mark.anchor.is-focus {
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
+  white-space: nowrap;
 }
 
 .board-does {
@@ -1700,6 +1701,33 @@ mark.anchor.is-focus {
   width: 20px;
   font-size: 13px;
   text-align: center;
+  color: var(--muted-ink);
+}
+
+.again-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.again-to {
+  display: grid;
+  gap: 10px;
+}
+
+.again-to label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.again-to label > button {
+  margin-top: 2px;
+}
+
+.again-to small {
+  display: block;
   color: var(--muted-ink);
 }
 

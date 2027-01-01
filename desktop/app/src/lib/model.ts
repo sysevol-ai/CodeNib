@@ -572,6 +572,9 @@ export function planWaits(task: Task): boolean {
 /** What *Carry out the plan* sends: a go-ahead the agent need not judge. */
 export const GO_AHEAD = { text: "Go ahead: carry out the plan as you wrote it.", go: true };
 
+/** What *Try again* sends: the task once more, in the same conversation. */
+export const TRY_AGAIN = "Try again: do the task once more. Your earlier work is still here; keep what is right and put right what is not.";
+
 /** Whether the person left it to the agent to see if code must change. */
 function wasRequest(task: Task, annotations: Annotation[]): boolean {
   return taskInput(task, annotations)?.kind === "request";

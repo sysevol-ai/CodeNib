@@ -1875,6 +1875,11 @@ print(json.dumps([
      "expect": f"{cards % json.dumps('In progress')}.length === 1 && {rows}.length === 1"},
     {"name": "20h-ended", "wait": ".board-col[aria-label='Review'] .board-card:has-text('add TWICEOFF') >> text=1 of 3 passed", "timeout": 60000, "settle": 400,
      "expect": f"{cards % 'Review'}.length === 1 && {rows}.length === 1"},
+    # Back to In progress, it asks what to do next, and of which version.
+    {"name": "20h1-back", "drop": [".board-col[aria-label='Review'] .board-card:has-text('add TWICEOFF')", ".board-col[aria-label='In progress']"], "wait": ".again-to label >> nth=2", "settle": 300,
+     "expect": "((b) => b.textContent === 'Try again' && !b.disabled && document.querySelectorAll('.again-to [aria-checked=true]').length === 3 && /Passed its check/.test(document.querySelector('.again-to').textContent))(document.querySelector('.card-foot [type=submit]'))"},
+    {"name": "20h2-words", "click": ".card-dialog textarea", "type": "And for two codes?", "expect": "document.querySelector('.card-foot [type=submit]').textContent === 'Send'"},
+    {"name": "20h3-not", "press": "Escape", "settle": 300, "expect": f"!document.querySelector('.card-dialog') && {cards % 'Review'}.length === 1"},
     {"name": "20i-compare", "click": ".board-col[aria-label='Review'] .board-card:has-text('add TWICEOFF')", "wait": ".take", "settle": 400,
      "expect": "((shown) => shown.length === 1 && /Passed its check/.test(shown[0].textContent) && /Open pull request/.test(shown[0].textContent) && !document.querySelector('.take-more').open)([...document.querySelectorAll('.review-page > .take-grid .take')])"},
     {"name": "20i1-why", "click": ".take-more summary", "settle": 300,
@@ -1920,6 +1925,19 @@ print(json.dumps([
     {"name": "20n5-more", "click": ".tv-box textarea", "type": "And for a pear?", "press": "Enter", "wait": ".tv-actions >> text=Done", "timeout": 60000, "settle": 300},
     {"name": "20n6-end", "click": ".tv-actions button:has-text('Done')", "settle": 1200,
      "expect": "document.querySelector('.task-view') && ![...document.querySelectorAll('.tv-actions button')].some((b) => b.textContent.trim() === 'Done')"},
+    # Two answers, one of which is asked for again: the card is at work until it
+    # is there, and only that version's agent runs.
+    {"name": "20p-card", "run": "window.__MENU__('inbox')", "wait": ".board-new", "settle": 300},
+    {"name": "20p1-new", "click": ".board-new", "wait": ".card-dialog textarea", "settle": 200},
+    {"name": "20p2-words", "click": ".card-dialog textarea", "type": "What does price_of() give for a fig?"},
+    {"name": "20p3-menu", "click": ".card-by >> text=1 version", "wait": item + "2 versions", "settle": 200},
+    {"name": "20p4-two", "click": item + "2 versions", "wait": ".card-makers li >> nth=1", "settle": 200},
+    {"name": "20p5-answers", "click": ".card-foot [type=submit]", "wait": ".board-col[aria-label='Review'] .board-card:has-text('for a fig') >> text=2 answers", "timeout": 60000, "settle": 300},
+    {"name": "20p6-back", "drop": [".board-col[aria-label='Review'] .board-card:has-text('for a fig')", ".board-col[aria-label='In progress']"], "wait": ".again-to label >> nth=1", "settle": 200},
+    {"name": "20p7-none", "click": ".again-to label >> nth=0", "settle": 100, "expect": "document.querySelectorAll('.again-to [aria-checked=true]').length === 1"},
+    {"name": "20p8-again", "click": ".card-foot [type=submit]", "wait": ".board-col[aria-label='In progress'] .board-card:has-text('for a fig') >> text=1 of 2 done", "timeout": 20000, "settle": 50,
+     "expect": "!document.querySelector('.card-dialog')"},
+    {"name": "20p9-there", "wait": ".board-col[aria-label='Review'] .board-card:has-text('for a fig') >> text=2 answers", "timeout": 60000, "settle": 300},
     # A second project, which is not open: the board shows what it had without
     # opening it, and says whose each card is.
     {"name": "20q-saved", "run": f"localStorage.setItem('codenib.mock-saved', {json.dumps(json.dumps([till]))}); localStorage.setItem('codenib.snapshot:{till['path']}', {json.dumps(json.dumps(had))})"},
