@@ -17,6 +17,7 @@ import {
   changedPaths,
 } from "@/lib/model";
 import { useContextPane } from "@/lib/panes";
+import { writeIn } from "@/hooks/use-box";
 import { repoPath, useStore } from "@/lib/store";
 import { IconButton } from "./IconButton";
 import { refuse, useAnswer } from "./AskBox";
@@ -129,7 +130,7 @@ export function AgentPanel({ repo, wide = false }: {
   useEffect(() => {
     if (seed.n === 0) return;
     if (seed.text) setText(seed.text);
-    const timer = window.setTimeout(() => box.current?.focus(), 40);
+    const timer = window.setTimeout(() => writeIn(box.current), 40);
     return () => window.clearTimeout(timer);
   }, [seed]);
   useEffect(() => {

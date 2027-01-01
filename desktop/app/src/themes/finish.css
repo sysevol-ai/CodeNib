@@ -1693,6 +1693,11 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--ink);
   outline: none;
 }
+/* A box to write in comes into sight with the keys under it, and clear of the
+   bar that sends. The one of a conversation stands at its end already. */
+.window-main textarea:not(.tv-box *) {
+  scroll-margin-block: 88px;
+}
 .rv-send {
   position: sticky;
   bottom: 0;
@@ -5311,6 +5316,7 @@ details:is(.doc-dropped, .cb-sessions, .opening-log) > summary::before {
    of it: the fields of a new worktree touched each other. */
 .add-dialog form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 

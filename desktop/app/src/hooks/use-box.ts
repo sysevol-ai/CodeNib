@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useState } from "react";
 
 /** As tall as its words, *most* pixels at the most. */
 export function fitHeight(el: HTMLTextAreaElement, most = Infinity) {
@@ -22,6 +22,51 @@ export function onWidth(el: HTMLElement, then: () => void): () => void {
     sizes.disconnect();
     cancelAnimationFrame(frame);
   };
+}
+
+/** The keyboard to the box at the end of a conversation, and the conversation to
+ *  its end, where the box stands whole. WebKit brings no more than the line one
+ *  types in into sight, at the very foot of the window, and what then comes over
+ *  the box, such as a quotation, pushes it out again. */
+export function writeIn(box: HTMLTextAreaElement | null) {
+  box?.focus({ preventScroll: true });
+  requestAnimationFrame(() => {
+    const list = box?.closest(".tp-events");
+    if (list) list.scrollTop = list.scrollHeight;
+    else box?.scrollIntoView({ block: "nearest" });
+  });
+}
+
+/** A box that is written in stays in sight as the page gets another size, with the
+ *  window or with a pane beside it: what stands over the box takes more lines, and
+ *  it was gone under the foot of the page. One that the person had scrolled away
+ *  from stays where it is. */
+export function useInSight(page: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = page.current;
+    if (!el) return;
+    let whole = false;
+    // Told after the sizes in every frame: until then it holds for the size before.
+    const sight = new IntersectionObserver((seen) => void (whole = seen[seen.length - 1]!.intersectionRatio > 0.98), { threshold: [0.98, 1] });
+    const look = () => {
+      sight.disconnect();
+      whole = false;
+      const box = document.activeElement;
+      if (box?.matches("textarea, input")) sight.observe(box);
+    };
+    const sizes = new ResizeObserver(() => {
+      if (whole) document.activeElement?.scrollIntoView({ block: "nearest" });
+    });
+    sizes.observe(el);
+    el.addEventListener("focusin", look);
+    el.addEventListener("focusout", look);
+    return () => {
+      sight.disconnect();
+      sizes.disconnect();
+      el.removeEventListener("focusin", look);
+      el.removeEventListener("focusout", look);
+    };
+  }, [page]);
 }
 
 /** Keeps the box as tall as *words*, in a window that changes its size too. */

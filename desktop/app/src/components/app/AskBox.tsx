@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, ShieldQuestion, Square } from "lucide-react"
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { goesOn } from "@/hooks/use-box";
+import { goesOn, writeIn } from "@/hooks/use-box";
 import { message } from "@/lib/backend";
 import { agentName, type Task, type TaskEvent } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
@@ -127,7 +127,7 @@ export function AskBox({
       answers[now < 0 ? 0 : Math.min(answers.length - 1, Math.max(0, now + step))].focus();
     } else if (ev.key.length === 1 && ev.key !== " " && on === ev.currentTarget) {
       // Typing writes to the agent, as anywhere on this page.
-      on.closest(VIEW)?.querySelector<HTMLElement>(".ag-box textarea")?.focus();
+      writeIn(on.closest(VIEW)?.querySelector<HTMLTextAreaElement>(".ag-box textarea") ?? null);
     }
   };
 

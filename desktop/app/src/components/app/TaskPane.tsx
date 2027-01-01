@@ -86,6 +86,7 @@ interface Run {
 const RUN_QUOTE_LINES = 40;
 /** What "Go on from here" sends after a run that failed. */
 const GO_ON = "Go on from where you stopped.";
+import { writeIn } from "@/hooks/use-box";
 import { LONG, useLongList } from "@/hooks/use-long-list";
 import { cn } from "@/lib/utils";
 import { AgentLogo } from "./AgentLogo";
@@ -104,6 +105,7 @@ import { Impact, type Reached } from "./Impact";
 import { Versions } from "./Versions";
 import { GoalPart } from "./GoalPart";
 import { Picture, SentPictures, TalkPlace } from "./Pictures";
+import { useLookup } from "@/lib/lookup";
 import { bring, originOf } from "@/lib/machines";
 import { StepLetter } from "./StepLetter";
 import { SessionBar, useSession } from "./SessionBar";
@@ -174,12 +176,12 @@ const CATCH_UP = 40;
 const readSteps = new Map<string, TaskEvent[]>();
 const READ_KEPT = 40;
 
-function keepSteps(key: string, events: TaskEvent[]) {
-  readSteps.delete(key);
-  readSteps.set(key, events);
-  for (const old of readSteps.keys()) {
-    if (readSteps.size <= READ_KEPT) break;
-    readSteps.delete(old);
+function keepLatest<T>(all: Map<string, T>, key: string, one: T) {
+  all.delete(key);
+  all.set(key, one);
+  for (const old of all.keys()) {
+    if (all.size <= READ_KEPT) break;
+    all.delete(old);
   }
 }
 
@@ -240,7 +242,7 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
     const draw = () => {
       drawn = performance.now();
       setEvents(shown.current);
-      keepSteps(key, shown.current);
+      keepLatest(readSteps, key, shown.current);
       setReading(false);
     };
     try {
@@ -1011,7 +1013,23 @@ function StepSaying({ text, findFile, onGrow }: { text: string; findFile?: FindF
 
 /** How far down each conversation was read: opening a file from it, or
  *  coming back, shows the same lines in the same place. */
-const readTo = new Map<string, { top: number; end: boolean; width: number; step: number; off: number }>();
+interface ReadTo {
+  top: number;
+  end: boolean;
+  width: number;
+  height: number;
+  step: number;
+  off: number;
+  /** What lies below the window, while the whole of the box at the end is in
+   *  sight: that one stays there as the window changes its size. */
+  under: number | null;
+}
+const readTo = new Map<string, ReadTo>();
+const underBox = (el: HTMLElement) => {
+  const box = el.querySelector(".tv-box")?.getBoundingClientRect();
+  const { top, bottom } = el.getBoundingClientRect();
+  return box && box.top >= top && box.bottom <= bottom ? el.scrollHeight - el.scrollTop - el.clientHeight : null;
+};
 
 export function StepList({
   events: all,
@@ -1098,12 +1116,17 @@ export function StepList({
   const setInside = useCallback((call: string | null) => (enter.current ?? setEntered)(call), []);
   const listRef = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
+  /** Where it was put back to, until the person moves it. Close to the end there,
+   *  it does not go on to the end: that may not all have come yet. */
+  const held = useRef(NaN);
+  const atEnd = (el: HTMLElement) => !(Math.abs(el.scrollTop - held.current) < 1) && el.scrollHeight - el.scrollTop - el.clientHeight < 24;
   const back = useRef(readTo.get(taskId));
   useLayoutEffect(() => {
     if (!back.current || !listRef.current) return;
     listRef.current.scrollTop = back.current.top;
     // One that fit whole, and is at rest, stays at its top.
     stick.current = back.current.end && (running || back.current.top > 0);
+    if (!stick.current) held.current = listRef.current.scrollTop;
   }, []);
   /** How high the steps stood when they were last looked at. */
   const high = useRef(0);
@@ -1116,6 +1139,7 @@ export function StepList({
   const movedUp = useRef(-Infinity);
   const byHand = (up = true) => {
     moved.current = performance.now();
+    held.current = NaN;
     if (up) movedUp.current = moved.current;
   };
   const justMoved = useCallback(() => performance.now() - moved.current < 400, []);
@@ -1129,47 +1153,25 @@ export function StepList({
     }
     el.scrollTop = high.current = el.scrollHeight;
     put.current = el.scrollTop;
+    held.current = NaN;
   }, []);
   const bare = missing && events.length === 0;
   const settle = useLongList(listRef, justMoved, bare);
-  // At the end it stays at the end, whatever there folds, grows or comes late:
-  // the box the person writes in does not slip out of the window.
-  useLayoutEffect(() => {
-    if (stick.current) toEnd();
-  });
-  useLayoutEffect(() => {
-    const el = listRef.current;
-    if (!el) return;
-    const sizes = new ResizeObserver(() => {
-      if (stick.current) return toEnd();
-      high.current = el.scrollHeight;
-      stick.current = el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-    });
-    // By its border box, so that a step's own padding counts as it growing.
-    const watch = (step: Element) => sizes.observe(step, { box: "border-box" });
-    const steps = new MutationObserver((changes) => {
-      for (const change of changes) {
-        for (const gone of change.removedNodes) if (gone instanceof Element) sizes.unobserve(gone);
-        for (const come of change.addedNodes) if (come instanceof Element) watch(come);
-      }
-    });
-    sizes.observe(el);
-    for (const step of el.children) watch(step);
-    steps.observe(el, { childList: true });
-    return () => {
-      sizes.disconnect();
-      steps.disconnect();
-    };
-  }, [bare, toEnd]);
   // Where a file beside it changes its width, its lines break elsewhere; the
-  // step that was at the top stays there.
+  // step that was at the top stays there. The box that is written in stays in
+  // sight instead, also in a window that is made less tall. This comes before
+  // anything asks whether the list stands at its end: a shorter one is cut to
+  // its end by the browser, and would be taken there for good.
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el || !taskId) return;
-    const keep = (was: { step: number; off: number }) => {
+    const inBox = (was: ReadTo) => was.under !== null && !!el.querySelector(".tv-box")?.contains(document.activeElement);
+    const keep = (was: ReadTo) => {
       const step = el.children[was.step] as HTMLElement | undefined;
-      if (stick.current) el.scrollTop = el.scrollHeight;
+      if (stick.current) return void (el.scrollTop = el.scrollHeight);
+      if (inBox(was)) el.scrollTop = el.scrollHeight - el.clientHeight - was.under!;
       else if (step) el.scrollTop += step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
+      held.current = el.scrollTop;
     };
     // While an edge is dragged only the steps near the window break their lines
     // anew; the others keep their height until it is let go.
@@ -1195,10 +1197,11 @@ export function StepList({
     };
     const watch = new ResizeObserver(() => {
       const was = readTo.get(taskId);
-      if (!was || was.width === el.clientWidth) return;
-      was.width = el.clientWidth;
+      if (!was || (was.width === el.clientWidth && was.height === el.clientHeight)) return;
+      const rewrapped = was.width !== el.clientWidth;
+      [was.width, was.height] = [el.clientWidth, el.clientHeight];
       if (!resting.length && document.documentElement.classList.contains("is-resizing")) rest();
-      keep(was);
+      if (rewrapped || inBox(was)) keep(was);
     });
     watch.observe(el);
     window.addEventListener("pointerup", wake);
@@ -1208,7 +1211,39 @@ export function StepList({
       window.removeEventListener("pointerup", wake);
       window.removeEventListener("pointercancel", wake);
     };
-  }, [taskId]);
+  }, [bare, taskId]);
+  // At the end it stays at the end, whatever there folds, grows or comes late:
+  // the box the person writes in does not slip out of the window.
+  useLayoutEffect(() => {
+    if (stick.current) toEnd();
+  });
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const sizes = new ResizeObserver((changes) => {
+      if (stick.current) return toEnd();
+      high.current = el.scrollHeight;
+      stick.current = el.scrollTop > 0 && atEnd(el);
+      // A step that grew may have pushed the box out of the window.
+      const was = readTo.get(taskId);
+      if (was && changes.every((change) => change.target !== el)) was.under = underBox(el);
+    });
+    // By its border box, so that a step's own padding counts as it growing.
+    const watch = (step: Element) => sizes.observe(step, { box: "border-box" });
+    const steps = new MutationObserver((changes) => {
+      for (const change of changes) {
+        for (const gone of change.removedNodes) if (gone instanceof Element) sizes.unobserve(gone);
+        for (const come of change.addedNodes) if (come instanceof Element) watch(come);
+      }
+    });
+    sizes.observe(el);
+    for (const step of el.children) watch(step);
+    steps.observe(el, { childList: true });
+    return () => {
+      sizes.disconnect();
+      steps.disconnect();
+    };
+  }, [bare, toEnd, taskId]);
   const { folded } = useTalkPlan(taskId);
   const said = useMemo(() => [0, ...events.filter((e) => e.kind === "you").map((e) => e.seq)], [events]);
   const turnOf = (seq: number) => said.filter((s) => s <= seq).pop() ?? 0;
@@ -1537,7 +1572,10 @@ export function StepList({
       }}
       onScroll={(ev) => {
         const el = ev.currentTarget;
-        const end = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        // A scroll the browser made for another size is not the person's.
+        const { width, height } = readTo.get(taskId) ?? { width: el.clientWidth, height: el.clientHeight };
+        if (width !== el.clientWidth || height !== el.clientHeight) return;
+        const end = atEnd(el);
         // Steps that fold pull the list up before what follows them has grown:
         // that scroll is not the person's. Theirs counts even as steps grow.
         if (!end && stick.current && el.scrollHeight !== high.current && !justLeft()) return toEnd();
@@ -1546,13 +1584,10 @@ export function StepList({
         if (!taskId) return;
         mark();
         tellHead.current();
-        // A scroll the browser made for a new width is not the person's.
-        const width = readTo.get(taskId)?.width ?? el.clientWidth;
-        if (width !== el.clientWidth) return;
         const edge = el.getBoundingClientRect().top;
         const step = Math.max(0, [...el.children].findIndex((x) => x.getBoundingClientRect().bottom > edge));
         const off = (el.children[step]?.getBoundingClientRect().top ?? edge) - edge;
-        readTo.set(taskId, { top: el.scrollTop, end: stick.current, width, step, off });
+        readTo.set(taskId, { top: el.scrollTop, end: stick.current, width, height, step, off, under: underBox(el) });
       }}
     >
       {lead}
@@ -1843,14 +1878,21 @@ export function Checks({ checks, onAgain, repo }: { checks: NonNullable<Task["ch
 
 type DiffHunk = Hunk;
 
+/** The change of each task as it was last read: going back to one opens with it.
+ *  What is said at the end of its conversation hangs on the change, and came in a
+ *  moment later, over the box one had begun to write in. */
+const lastRead = new Map<string, { files: Changed[]; hunks: DiffHunk[]; pulled: Pulled | null }>();
+
 /** The files a task changed so far, from its worktree's diff: asked again
  *  after each edit, and now and then for what its commands changed. One that
  *  ended with `nothing` changed says so itself, whatever was read before. */
 function useChangedFiles(repo: string, base: string | null, running: boolean, nothing: boolean, turn = false, edits = 0) {
   const { call } = useStore();
-  const [files, setFiles] = useState<Changed[] | null>(null);
-  const [pulled, setPulled] = useState<Pulled | null>(null);
-  const [hunks, setHunks] = useState<DiffHunk[]>([]);
+  const asked = `${base}/diff${turn ? "?turn=1" : ""}`;
+  const key = `${repo} ${asked}`;
+  const [files, setFiles] = useState<Changed[] | null>(() => lastRead.get(key)?.files ?? null);
+  const [pulled, setPulled] = useState<Pulled | null>(() => lastRead.get(key)?.pulled ?? null);
+  const [hunks, setHunks] = useState<DiffHunk[]>(() => lastRead.get(key)?.hunks ?? []);
   useEffect(() => {
     if (!base) return;
     if (nothing) {
@@ -1863,9 +1905,8 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, no
     // An empty list from before is asked for again, not shown as the answer.
     setFiles((was) => (was?.length ? was : null));
     const load = () =>
-      call<{ hunks: DiffHunk[]; pulled?: Pulled }>(repo, "GET", `${base}/diff${turn ? "?turn=1" : ""}`)
+      call<{ hunks: DiffHunk[]; pulled?: Pulled }>(repo, "GET", asked)
         .then((r) => {
-          if (!alive) return;
           const by = new Map<string, Changed>();
           for (const h of r.hunks ?? []) {
             const f = by.get(h.path) ?? { path: h.path, added: 0, deleted: 0, pulled: h.pulled };
@@ -1873,9 +1914,12 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, no
             f.deleted += h.deleted;
             by.set(h.path, f);
           }
-          setFiles([...by.values()]);
-          setHunks(r.hunks ?? []);
-          setPulled(r.pulled ?? null);
+          const now = { files: [...by.values()], hunks: r.hunks ?? [], pulled: r.pulled ?? null };
+          keepLatest(lastRead, key, now);
+          if (!alive) return;
+          setFiles(now.files);
+          setHunks(now.hunks);
+          setPulled(now.pulled);
         })
         .catch(() => alive && setFiles((was) => was ?? []));
     void load();
@@ -1886,7 +1930,7 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, no
       window.clearInterval(timer);
     };
     // An edit just made shows at once, not at the next look.
-  }, [repo, base, running, nothing, turn, edits, call]);
+  }, [repo, base, asked, key, running, nothing, edits, call]);
   return { files, hunks, pulled };
 }
 
@@ -1898,43 +1942,13 @@ interface LeftBehind {
 }
 
 /** The documents the change made wrong, checked once the agent rests. */
-function useLeftBehind(repo: string, base: string | null, edits: number): LeftBehind[] {
-  const { call } = useStore();
-  const [docs, setDocs] = useState<LeftBehind[]>([]);
-  useEffect(() => {
-    if (!base) return setDocs([]);
-    let alive = true;
-    void call<{ docs: LeftBehind[] }>(repo, "GET", `${base}/docs`)
-      .then((r) => alive && setDocs(r.docs ?? []))
-      .catch(() => undefined); // an older service has none to give
-    return () => void (alive = false);
-  }, [repo, base, edits, call]);
-  return docs;
-}
+const useLeftBehind = (repo: string, base: string | null, edits: number): LeftBehind[] =>
+  useLookup<{ docs: LeftBehind[] }>(repo, base && `${base}/docs`, edits)?.docs ?? [];
 
 /** The code the change did not touch and may still affect, looked up again
  *  as it edits. */
-export function useReach(repo: string, base: string | null, edits: number): Reached[] {
-  const { call } = useStore();
-  const [places, setPlaces] = useState<Reached[]>([]);
-  useEffect(() => {
-    if (!base) return setPlaces([]);
-    let alive = true;
-    // Edits come in bursts: the last of them is the one worth asking about.
-    const timer = window.setTimeout(
-      () =>
-        void call<{ places: Reached[] }>(repo, "GET", `${base}/reach`)
-          .then((r) => alive && setPlaces(r.places ?? []))
-          .catch(() => undefined), // an older service has none to give
-      600,
-    );
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [repo, base, edits, call]);
-  return places;
-}
+export const useReach = (repo: string, base: string | null, edits: number): Reached[] =>
+  useLookup<{ places: Reached[] }>(repo, base && `${base}/reach`, edits, true)?.places ?? [];
 
 /** Where the agent has been, for the tree beside its conversation. */
 function trailOf(events: TaskEvent[], files: { path: string }[] | null, running: boolean): Trail {
@@ -2226,7 +2240,7 @@ export function TaskView({
   }, [taskId, here]);
   // ⌘L comes back to the box from anywhere on this screen.
   useEffect(() => {
-    const focus = () => box.current?.focus();
+    const focus = () => writeIn(box.current);
     window.addEventListener("codenib:focus-box", focus);
     return () => window.removeEventListener("codenib:focus-box", focus);
   }, []);
@@ -2480,7 +2494,7 @@ export function TaskView({
               onEdit={() => {
                 const { paths } = splitPictures(text);
                 setText(joinPictures(`/goal ${session.goal!.text}`, paths));
-                box.current?.focus();
+                writeIn(box.current);
               }}
               onClear={() => {
                 if (!running) return void say("/goal clear");
@@ -2680,7 +2694,7 @@ export function TaskView({
           !e.altKey &&
           (e.target as HTMLElement).matches(".task-view, .tv-events")
         ) {
-          box.current?.focus();
+          writeIn(box.current);
           return;
         }
         // A menu opened from this page bubbles its keys here though it is drawn
@@ -2845,7 +2859,7 @@ export function TaskView({
               task.kind === "change" && task.branch
                 ? (message) => {
                     setForkAt(message);
-                    box.current?.focus();
+                    writeIn(box.current);
                   }
                 : undefined
             }
@@ -2867,7 +2881,7 @@ export function TaskView({
                     onPoint={(held) => {
                       const said = `${held.path}:${held.line}, ${Math.round(held.share * 100)}% of the time\n${held.text}`;
                       setQuote((was) => (was ? `${was}\n${said}` : said));
-                      box.current?.focus();
+                      writeIn(box.current);
                     }}
                     onKeep={task.worktree ? keepVersion : undefined}
                     working={running}

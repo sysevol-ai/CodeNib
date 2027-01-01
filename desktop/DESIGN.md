@@ -217,6 +217,11 @@ is for.
 - **What was looked for is in sight.** The row that Enter runs stands first in
   the palette. A line that was found begins a few words before the hit, so that
   the hit is not behind the "…".
+- **What one reads and where one writes stay put** ✓. A file that opens or closes
+  beside a conversation, a window that changes its size and words that come late
+  leave the lines one reads where they were, and the box one writes in whole in
+  sight. The app scrolls by itself to the end of a conversation only for a person
+  who stands there, and elsewhere only to what they asked for.
 - **A page beside a conversation is one column.** It has some 650 px there.
   Its notes come after its words instead of beside them, and a passage written
   anew stands under the one it replaces.

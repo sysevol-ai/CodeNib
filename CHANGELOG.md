@@ -353,6 +353,11 @@ All notable user-facing changes are recorded here. CodeNib follows
   close button of the accounts, the buttons over a conversation, the readings of
   a kernel, and the last lines of what you are writing. A page beside a
   conversation uses the whole width for its text, with its notes after it.
+- The box you write in stays in sight in the Mac app when you make the window
+  smaller, under a conversation and on a line of a change, and after *Fork from
+  here*. It was cut at the foot of the window or gone below it.
+- A conversation in the Mac app stays where you read it when the window changes
+  its size, and when a file beside it is closed. It went on to its end.
 - Words that you select in a field of the Mac app can be read. They were dark on
   a dark ground.
 - What you leave out of a change stays readable in the Mac app, and so do the

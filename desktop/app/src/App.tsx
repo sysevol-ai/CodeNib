@@ -34,6 +34,7 @@ import { Toolbar, type Mode } from "@/components/app/Toolbar";
 import { WikiView } from "@/components/app/WikiView";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SidebarProvider } from "@/components/ui/sidebar";
+import { useInSight } from "@/hooks/use-box";
 import { useSidebarWidth, useWindowWidth } from "@/hooks/use-sidebar-width";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -369,6 +370,7 @@ function Shell() {
   const agentOpen = useAgent().open;
   const mainRef = useRef<HTMLElement>(null);
   const findRoot = useCallback(() => mainRef.current, []);
+  useInSight(mainRef);
   const sidebarShown = useSidebarShown();
   // The task beside a file, from the keys and the menu: show or hide it
   // without taking the cursor there (⌘L is for asking).
