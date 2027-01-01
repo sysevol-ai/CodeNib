@@ -77,7 +77,23 @@ const also = process.env.ALSO && sized(process.env.ALSO);
 // STEPS_FILE for a long list: Linux takes no more than 128 KB in one variable.
 const steps = JSON.parse(process.env.STEPS_FILE ? readFileSync(process.env.STEPS_FILE, "utf8") : process.env.STEPS || "null");
 
+/** Waits until what moves has come to rest, two looks running: on a busy machine
+ *  the arrow of a file that had just closed was still read as pointing down, and a
+ *  menu as standing where it had been before the window changed its size. What goes
+ *  on for good, as a spinner does, is not waited for. */
+const rested = (page) =>
+  page.evaluate(async () => {
+    const until = performance.now() + 1500;
+    const look = () => {
+      const moves = document.getAnimations().some((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity);
+      const floats = [...document.querySelectorAll("[data-radix-popper-content-wrapper], [role=dialog]")].map((el) => Object.values(el.getBoundingClientRect().toJSON()).join());
+      return moves ? "" : `${innerWidth} ${floats.join(" ")}`;
+    };
+    for (let was = "", now = look(); (!now || now !== was) && performance.now() < until; was = now, now = look()) await new Promise((done) => setTimeout(done, 40));
+  });
+
 async function audit(page, label) {
+  await rested(page);
   const report = await page.evaluate(() => {
     const issues = [];
     if (document.documentElement.scrollWidth > innerWidth + 1) issues.push("sideways scroll");
@@ -532,7 +548,7 @@ async function audit(page, label) {
       const cs = getComputedStyle(el);
       // Words with a line of the page's colour around them lie on that.
       if (el.ownerSVGElement && cs.paintOrder.startsWith("stroke") && cs.stroke !== "none") continue;
-      const mark = /^[›·,:;/|…–—-]$/.test(text) || el.closest(".cm-gutters, .code-n, .diff-n, .dp-no, .ade-code-no") || el.closest(offKey);
+      const mark = /^[›·,:;/|…–—-]$/.test(text) || el.closest(".cm-gutters, .code-n, .diff-n, .dp-no, .ade-code-no, .vs-line > .vs-n") || el.closest(offKey);
       const ratio = clear(el, el.ownerSVGElement ? cs.fill : cs.color, r.left + Math.min(r.width / 2, 6), (r.top + r.bottom) / 2);
       if (ratio < (mark ? 3 : 4.5) - 0.005 && !moves(el)) dim.add(`words at ${ratio.toFixed(2)}:1: ${text.slice(0, 30)} in ${(el.getAttribute("class") || el.parentElement.getAttribute("class") || el.tagName).split(" ")[0]}`);
     }
@@ -826,9 +842,22 @@ async function again(page, label, size, was, picture) {
       // grown meanwhile, and the place from before is no longer there.
       .map((e) => [e, e.scrollTop > 0 && e.scrollHeight - e.scrollTop - e.clientHeight < 24 ? Infinity : e.scrollTop, e.scrollLeft]),
   );
+  // What one writes in stays in sight: the box at the end of a conversation went
+  // out of the window with the words that were being typed.
+  const writes = await page.evaluateHandle(() => {
+    window.__inSight = (el) => {
+      const r = el.getBoundingClientRect();
+      return [r.top + 2, r.bottom - 2].every((y) => el.contains(document.elementFromPoint((r.left + r.right) / 2, y)));
+    };
+    const el = document.activeElement;
+    return el?.matches("input, textarea") && window.__inSight(el) ? el : null;
+  });
   await page.setViewportSize(size);
   await page.waitForTimeout(260);
   tell(...(await audit(page, label)));
+  const gone = await writes.evaluate((el) => (el?.isConnected && document.activeElement === el && !window.__inSight(el) ? el.value || el.placeholder : ""));
+  if (gone) tell(`${label}: the box one writes in went out of sight: ${gone.slice(0, 40)}`);
+  await writes.dispose();
   await page.screenshot({ path: picture });
   await page.setViewportSize(was);
   await page.waitForTimeout(160);

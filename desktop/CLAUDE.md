@@ -85,7 +85,17 @@ code one was commenting on (#1334).
   (`ALSO=1000x650`, `ALSO=` for none), without its expectation, and put back. A
   step that `hover`, `drag` or `hold` opened is left out. What a later step
   compares has to hold through that, as it has to on a slow machine: two steps
-  measured where a conversation stood before its last part had come.
+  measured where a conversation stood before its last part had come. The box one
+  writes in, whole in sight before, has to be in sight there too.
+- The audit waits until what moves has come to rest, 1.5 s at the most. It had
+  told of a menu on its way to its new place, and of a chevron half turned.
+- The check makes its projects at the end of a path as long as a Mac's own
+  (`/var/folders/…`). A path is what a dialog, a row and a command show, and the
+  dialog for a new worktree was whole under `/tmp` and 25 px too wide on the Mac.
+- A `run` that scrolls and then clicks tells the page of the scroll first, with a
+  `wheel` and a `scroll` event (`place()`). The browser tells of it a frame later,
+  and the file that the click opened stood beside the conversation as it had been
+  before the scroll: a step that passed here and failed on the Mac.
 - Some steps use up what they find, such as the folder without git of `15m` to
   `15o`. A second walk against the same services fails there, and only there.
 - In Chromium's pictures the hairline beside a subagent's page may stop 255 px
@@ -156,13 +166,30 @@ list free of doubles where it is made, and compare records by their id: an agent
 writes to a thread's record while the list is put together, so the same thread is
 not equal to itself a moment later.
 
+## The place one reads and the box one writes in
+
+- `focus()` brings a box into sight, and WebKit no further than to the nearest
+  edge: after *Fork from here* the reply box stood cut at the foot of the window,
+  and what then came over it pushed it out. Give the keyboard to the box of a
+  conversation with `writeIn` (`src/hooks/use-box.ts`). `useInSight` holds any
+  other box in sight as the page gets another size.
+- A list that gets smaller or shorter is cut to its end by the browser. Looked at
+  then, it stands "at its end", and the app held it there for good: a conversation
+  was thrown to its end by a window made smaller and larger again. Put the place
+  back before anything asks for the end. Observers of sizes are told in the order
+  in which they were made, and before the `scroll` event of the same change.
+- What comes late over a box or under the lines one reads moves them. What was
+  last read of a change is shown at once when its thread is opened again
+  (`lastRead`, `useLookup`), and the newer answer takes its place.
+
 ## Traps in the sheets
 
 Each of these was a fault that a person could see.
 
 - **A grid without columns is as wide as its widest child.** Give it
   `grid-template-columns: minmax(0, 1fr)`. A table that a command had printed
-  pushed a whole conversation out under the file beside it.
+  pushed a whole conversation out under the file beside it, and a long path the
+  fields of a dialog out at its side.
 - **`overflow-wrap: anywhere` is inherited and counts as room**: every table and
   row of parts in the box then takes one letter for width enough, and breaks
   "Before" in two. It is for a path or a name by itself; what may hold a table

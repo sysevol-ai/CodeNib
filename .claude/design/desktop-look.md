@@ -467,7 +467,8 @@ container the rounds were done in.
     of sight, and the open file's tab out of sight;
   - a path or a line of a file that stands by itself in the page's type.
 - Each of the first set's steps is looked at twice, at 1320×860 and then, as it
-  stands, at 1000×650.
+  stands, at 1000×650. The box one writes in has to come through that whole.
+- The projects it opens lie at the end of a path as long as a Mac's.
 - A step that says `rings` walks the keyboard through what it opened, and looks
   on each part for a ring that is there and whole.
 - `window-parts.py` opens what the stand-in agent cannot make, some 200 steps in

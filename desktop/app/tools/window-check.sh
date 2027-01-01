@@ -24,7 +24,15 @@ shift
 if [[ $# -gt 0 ]]; then CODENIB=("$@"); else CODENIB=(codenib); fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP_DIR="$(cd "$HERE/.." && pwd)"
-WORK="$(mktemp -d)"
+TOP="$(mktemp -d)"
+WORK="$TOP"
+# A Mac keeps such a folder at the end of a path of sixty letters, and a path is
+# what a dialog, a row and a command show: one that was whole under /tmp was pushed
+# out at its side there.
+if [[ ${#TOP} -lt 60 ]]; then
+  WORK="$TOP/var/folders/33/6b1b6d6x2kb7fqp1yyxsl7bm0000gn/T"
+  mkdir -p "$WORK"
+fi
 PIDS=()
 FINISHED=""
 cleanup() {
@@ -37,7 +45,7 @@ cleanup() {
     pkill -KILL -P "$pid" 2>/dev/null || true
     kill -KILL "$pid" 2>/dev/null || true
   done
-  rm -rf "$WORK"
+  rm -rf "$TOP"
   # Bash 3.2 can leave with status 0 on a script it cannot read to its end.
   if [[ -z "$FINISHED" && "$status" -eq 0 ]]; then
     echo "window-check.sh stopped before its checks ended" >&2
@@ -394,7 +402,10 @@ words = ("((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e)
 def place(name, at):
     # From its top: beside a file a thread ends sooner, without the places that
     # use what it changed, so one at its very end cannot stand where it stood.
-    return f"for (const l of document.querySelectorAll('.tv-events')) l.scrollTop = 0; window.__{name} = {words % at}"
+    # The page hears of it before the step goes on, as it does of a person's
+    # wheel: what the step clicks opened from where the thread stood before.
+    return (f"for (const l of document.querySelectorAll('.tv-events')) {{ l.dispatchEvent(new WheelEvent('wheel', {{ deltaY: -60, bubbles: true }}));"
+            f" l.scrollTop = 0; l.dispatchEvent(new Event('scroll')); }} window.__{name} = {words % at}")
 def still(name, at):
     return f"((now) => {{ window.__now = now; return now.every((x, i) => Math.abs(x - window.__{name}[i]) < 1); }})({words % at})"
 def fork(name):
@@ -1217,6 +1228,19 @@ print(json.dumps([
      "expect": "Math.abs(document.querySelector('.tv-events').scrollTop - window.__top) < 1"},
     {"name": "14t8ih-end", "run": "(() => { const l = document.querySelector('.tv-events'); document.querySelector('.tv-tail').style.paddingBottom = ''; l.scrollTop = l.scrollHeight; })()", "settle": 200,
      "expect": "window.__off() < 24"},
+    # A little way up, the box still in sight and the keyboard in it. Made
+    # smaller, the window goes on showing the box: the second look reads that.
+    {"name": "14t8ih1-near", "run": "(() => { const l = document.querySelector('.tv-events'); document.querySelector('.tv-box textarea').focus({ preventScroll: true });"
+            " l.dispatchEvent(new WheelEvent('wheel', { deltaY: -60, bubbles: true })); l.scrollTop -= 60; window.__top = l.scrollTop; })()", "settle": 200,
+     "expect": "window.__off() > 24 && document.activeElement.matches('.tv-box textarea')"},
+    # A file beside it opened and closed again leaves the lines where they were
+    # read, so close to the end too. What is said at the end is there at once: it
+    # came a moment later, and the page had gone on to its end.
+    {"name": "14t8ih1a-file", "click": ".tv-side .rt-row >> text=checkout.py", "wait": ".file-tab.is-on >> text=checkout.py", "settle": 500},
+    {"name": "14t8ih1b-closed", "click": ".file-tab.is-on .file-tab-x", "wait": ".task-view .tv-box", "settle": 800,
+     "expect": "!document.querySelector('.file-tab') && Math.abs(document.querySelector('.tv-events').scrollTop - window.__top) < 1"},
+    {"name": "14t8ih2-end", "run": "(() => { const l = document.querySelector('.tv-events'); l.scrollTop = l.scrollHeight; })()", "settle": 200,
+     "expect": "window.__off() < 24"},
     # What is unfolded at the end opens under the line that was clicked.
     {"name": "14t8ii-line", "run": "window.__head = [...document.querySelectorAll('.tv-events .tp-group-head')].pop(); window.__at = window.__head.getBoundingClientRect().top; window.__head.click()", "settle": 300,
      "expect": "window.__head.getAttribute('aria-expanded') === 'true' && window.__off() > 24 && Math.abs(window.__head.getBoundingClientRect().top - window.__at) < 1"},
@@ -1225,8 +1249,11 @@ print(json.dumps([
     # A reply can be forked: what is written then goes to a task that starts there.
     {"name": "14t8a-offer", "hover": ".tp-say:has(> .tp-fork)", "settle": 200,
      "expect": "document.querySelectorAll('.tp-fork').length >= 2"},
+    # The box that the keyboard goes to stands whole in the window: WebKit had
+    # brought its first line to the very foot, under the bar.
     {"name": "14t8b-from", "click": ".tp-fork", "wait": ".tv-fork", "settle": 200,
-     "expect": "document.activeElement.matches('.tv-box textarea') && /earlier reply/.test(document.querySelector('.tv-fork').textContent)"},
+     "expect": "document.activeElement.matches('.tv-box textarea') && /earlier reply/.test(document.querySelector('.tv-fork').textContent)"
+               " && ((b, l) => b.top >= l.top && b.bottom <= l.bottom)(document.querySelector('.tv-box').getBoundingClientRect(), document.querySelector('.tv-events').getBoundingClientRect())"},
     {"name": "14t8c-not", "click": ".tv-fork .tv-quote-x", "settle": 200, "expect": "!document.querySelector('.tv-fork')"},
     # A setting is chosen from the box: its values are listed, and nothing is sent.
     {"name": "14t8j-model", "click": ".tv-box textarea", "type": "/mo", "wait": ".ag-menu-item >> text=/model", "settle": 200,
