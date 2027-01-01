@@ -619,7 +619,7 @@ function Shell() {
               <>
                 <Toolbar parts={["Board"]} />
                 <ScrollArea className="main-scroll">
-                  <InboxView />
+                  <InboxView project={view.project} />
                 </ScrollArea>
               </>
             )}

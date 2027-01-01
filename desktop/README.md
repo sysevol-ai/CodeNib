@@ -572,8 +572,14 @@ GitHub or discarded (nothing reaches GitHub until you send it), questions it
 has for you are listed, and issues and pull requests with new posts link to
 GitHub.
 
+It opens on every project at once, and each card names its project. Pick a
+project beside the search box, or *Open its board* in the project's menu in the
+sidebar, to see that one alone. The cards of a project that is not open show as
+they were last seen; clicking one opens the project.
+
 It has four columns: To do, In progress, Review and Done. Write down work before
-you start it: **+** writes a card for one of the projects that are open.
+you start it: **+** writes a card for the project you choose, and opens that
+project if it was not open. On a project's own board the card is for that project.
 **Start** sets its agent to work at once; **Add to To do** keeps it for later.
 *List*, beside *Board*, shows the same threads as a list, with the documents
 that point at code that moved. There, each task says on which host and branch it
@@ -587,7 +593,7 @@ it in *Review*; **Done**, on the card or at the top of the thread, moves it on.
 While CodeNib runs its tests and checks its limits, the card says *Checking*. A thread dragged to *Done* opens its review, where you
 merge it or open a pull request; nothing is merged by dragging.
 
-A coloured label marks what is not a thread: *Doc update*, for
+A coloured sign in a card's corner marks what is not a thread: *Doc update*, for
 [edits to your docs](../docs/doc-updates.md) that a Claude Code or Codex session
 outside the app led to, *Wiki passage*, and *GitHub reply*, *question*, *issue*
 or *pull request*. These wait in *Review*; click one to read it. When a thread of

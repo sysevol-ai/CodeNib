@@ -1242,12 +1242,12 @@ print(json.dumps([
     {"name": "14wd1-github", "click": "text=Continue on GitHub", "settle": 200,
      "expect": "((u) => u.host === 'github.com' && u.searchParams.get('template') === 'bug_report.yml' && /no rows/.test(u.searchParams.get('error')) && /0.1.0, macOS 15.1/.test(u.searchParams.get('environment')))(new URL(window.__OPENED__))"},
     {"name": "14wd2-again", "run": "Array.prototype.flatMap = window.__flat; [...document.querySelectorAll('.report-page button')].find((b) => /Try again/.test(b.textContent)).click()", "settle": 400,
-     "expect": "!document.querySelector('.report-page') && document.querySelectorAll('.board .board-col').length === 4 && /need you/.test(document.querySelector('.inbox-title').textContent)"},
+     "expect": "!document.querySelector('.report-page') && document.querySelectorAll('.board .board-col').length === 4 && /^Board \\d+ needs? your attention$/.test(document.querySelector('.inbox-title').textContent)"},
     # Documents that point at code that is gone are one closed line in the
     # board's list, not a list of their own, and none is fixed before the person says so.
     {"name": "14wd2a-docs", "run": "window.__api = window.__TAURI__.core.invoke; window.__ASKED__ = []; const fix = (n, dir) => ({ id: 'f' + n, agent: 'claude-code', status: 'needs_review', created: n, edits: [{ path: dir + '/README.md' }], dropped: [], thread: { key: 'docs:' + n, source: 'docs', id: dir, title: dir + '/README.md', started: '', updated: new Date().toISOString(), requests: 0 } }); window.__TAURI__.core.invoke = async (cmd, args, o) => { const got = await window.__api(cmd, args, o); if (/doc-updates$/.test((args || {}).path || '')) { window.__ASKED__.push(args.method); if (args.method === 'GET') { got.proposals = [fix(1, 'experiments/results/a-very-long-experiment-name'), fix(2, 'notes'), { ...fix(3, 'docs'), thread: { ...fix(3, 'docs').thread, key: 'codex:s1', source: 'codex', id: 's1', title: 'Say how long a code lasts' } }]; got.broken = [{ path: 'docs/moved.md', title: 'Moved', references: 2 }]; } } return got; }",
-     "wait": ".board-kind.is-docs", "timeout": 20000, "settle": 200,
-     "expect": "((cards) => cards.length === 1 && !cards[0].draggable && /^Doc update/.test(cards[0].textContent) && /From Codex/.test(cards[0].textContent) && !/README.md.*README.md/.test(document.querySelector('.board').textContent))([...document.querySelectorAll('.board-col[aria-label=Review] .board-card:has(.is-docs)')])"},
+     "wait": ".board-source.is-docs", "timeout": 20000, "settle": 200,
+     "expect": "((cards) => cards.length === 1 && !cards[0].draggable && /Doc update · /.test(cards[0].textContent) && /From Codex/.test(cards[0].textContent) && !/README.md.*README.md/.test(document.querySelector('.board').textContent))([...document.querySelectorAll('.board-col[aria-label=Review] .board-card:has(.is-docs)')])"},
     {"name": "14wd2a1-list", "click": "[role=tab]:has-text('List')", "wait": ".inbox-broken", "settle": 200,
      "expect": "!document.querySelector('.inbox-broken').open && /3 documents point at code/.test(document.querySelector('.inbox-broken summary').textContent) && !window.__ASKED__.includes('POST')"},
     {"name": "14wd2b-docs-open", "click": ".inbox-broken summary", "settle": 300,
@@ -1379,8 +1379,9 @@ print(json.dumps([
      "expect": "((row) => /Say in the README/.test(row.textContent) && row.dataset.pinned === 'yes' && document.querySelectorAll('.app-sidebar .sb-task[data-pinned]').length === 1)(document.querySelector('.app-sidebar li:not(.sb-unsent) > .sb-task[data-repo$=shop]'))"},
     {"name": "16g3-unpin", "run": "window.__MENU__('pin-task')", "settle": 300, "expect": "!document.querySelector('.app-sidebar .sb-task[data-pinned]')"},
     {"name": "16g4-more", "run": "(() => { const b = document.querySelector('.app-sidebar [aria-label=\"More for example/shop\"]'); b.focus(); })()", "press": "Enter", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200,
-     "expect": "[...document.querySelectorAll('[role=menuitem]')].map((x) => x.textContent).join('|') === 'This Mac|gpu-01' && getComputedStyle(document.querySelector('.app-sidebar [aria-label=\"More for example/shop\"]').closest('li').querySelector('.sb-right')).opacity === '0'"},
-    {"name": "16g5-there", "press": "ArrowDown", "settle": 100},
+     "expect": "[...document.querySelectorAll('[role=menuitem]')].map((x) => x.textContent).join('|') === 'Open its board|This Mac|gpu-01' && getComputedStyle(document.querySelector('.app-sidebar [aria-label=\"More for example/shop\"]').closest('li').querySelector('.sb-right')).opacity === '0'"},
+    {"name": "16g5-mac", "press": "ArrowDown", "settle": 100},
+    {"name": "16g5a-there", "press": "ArrowDown", "settle": 100},
     {"name": "16g6-there", "press": "ArrowRight", "wait": "[role=menuitem] >> text=Open in Terminal on gpu-01", "settle": 200},
     {"name": "16g7-closed", "press": "Escape", "settle": 300, "expect": "!document.querySelector('[role=menuitem]')"},
     # A project is listed once, with the machines it is on; and the next thread
@@ -1682,6 +1683,11 @@ repo = sys.argv[1]
 item = "[role=menuitem] >> text="
 cards = "[...document.querySelectorAll('.board-col[aria-label=%s] .board-card')].filter((c) => /add TWICEOFF/.test(c.textContent))"
 rows = "[...document.querySelectorAll('.app-sidebar .sb-task[data-task]')].filter((r) => /add TWICEOFF/.test(r.textContent))"
+till = {"path": "/Users/me/code/till", "name": "till", "id": "till"}
+had = {"snapshot": True, "tree": {"pages": [], "docs": []},
+       "recent": [{"id": "SEEN1", "kind": "question", "title": "Which tills are open?", "need": "needs", "at": "2026-12-07T15:03:45Z"},
+                  {"id": "SEEN2", "kind": "change", "title": "Name the tills", "need": "done", "at": "2026-12-06T15:03:45Z"}],
+       "waiting": [{"id": "CARD1", "text": "Count the coins", "agent": "claude-code", "model": "", "effort": "", "mode": "auto", "limits": {}, "created": "2026-12-07T15:03:45Z"}]}
 def model(row, name):
     at = f".card-makers li >> nth={row} >> [aria-label^='Model']"
     return [{"name": f"20c-{name}", "click": at, "wait": f"{item}{name}", "settle": 200},
@@ -1756,6 +1762,21 @@ print(json.dumps([
     {"name": "20n5-more", "click": ".tv-box textarea", "type": "And for a pear?", "press": "Enter", "wait": ".tv-actions >> text=Done", "timeout": 60000, "settle": 300},
     {"name": "20n6-end", "click": ".tv-actions button:has-text('Done')", "settle": 1200,
      "expect": "document.querySelector('.task-view') && ![...document.querySelectorAll('.tv-actions button')].some((b) => b.textContent.trim() === 'Done')"},
+    # A second project, which is not open: the board shows what it had without
+    # opening it, and says whose each card is.
+    {"name": "20q-saved", "run": f"localStorage.setItem('codenib.mock-saved', {json.dumps(json.dumps([till]))}); localStorage.setItem('codenib.snapshot:{till['path']}', {json.dumps(json.dumps(had))})"},
+    {"name": "20q1-off", "local": {"kind": "inbox"}, "reload": True, "wait": ".board-card >> text=Which tills are open?", "timeout": 30000, "settle": 800,
+     "expect": "!window.__STARTED__ && [...document.querySelectorAll('.board-card')].every((c) => c.querySelector('.board-project')) && /tillCount the coins/.test(document.querySelector('.board-col[aria-label=\"To do\"]').textContent) && !document.querySelector('.board-card:not([draggable=true]) .board-start')"},
+    {"name": "20q6-list", "click": "[role=tab]:has-text('List')", "wait": ".inbox-list .task-row >> text=Name the tills", "settle": 200, "expect": "/^List/.test(document.querySelector('.inbox-title').textContent)"},
+    {"name": "20q7-back", "click": "[role=tab]:has-text('Board')", "wait": ".board-new", "settle": 200},
+    # A new card is for no project until the person says which.
+    {"name": "20r-card", "click": ".board-new", "wait": ".card-by >> text=Choose a project", "settle": 200},
+    {"name": "20r1-words", "click": ".card-dialog textarea", "type": "Count the notes", "expect": "document.querySelector('.card-foot [type=submit]').disabled"},
+    {"name": "20r2-close", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.card-dialog')"},
+    # The board of one project.
+    {"name": "20s-menu", "click": ".inbox-tags .wb-pick", "wait": item + "till", "settle": 200},
+    {"name": "20s1-till", "click": item + "till", "wait": ".inbox-tags .wb-pick >> text=till", "settle": 300,
+     "expect": "document.querySelectorAll('.board-card').length === 3 && !document.querySelector('.board-project') && !window.__STARTED__"},
 ]))
 PY
 (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS_FILE="$WORK/versions-steps.json" \

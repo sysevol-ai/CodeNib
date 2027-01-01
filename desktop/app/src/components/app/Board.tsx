@@ -1,13 +1,14 @@
 import { AlertTriangle, Check, CircleDashed, FileText, FolderGit2, Github, Layers, ListChecks, Play, Plus } from "lucide-react";
-import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { message, type WriterId } from "@/lib/backend";
+import { message, type RepoView, type WriterId } from "@/lib/backend";
 import { beyondLimits, notVerified, whatFailed } from "@/lib/failed";
 import { agentName, hasEnded, isChecking, planWaits, taskInput, threadRoot, type Annotation, type Card, type DocUpdate, type Maker, type Need, type Task } from "@/lib/model";
+import { placeName, projectKey, projectsOnce } from "@/lib/machines";
 import { worksAlone } from "@/lib/takes";
 import { repoPath, useStore } from "@/lib/store";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
@@ -40,15 +41,18 @@ export interface BoardRow {
 }
 
 /** What waits on the board and is no thread: edits to the docs from a session
- *  outside CodeNib, a better Wiki passage, a GitHub reply. It is looked at, not
- *  started, so it is not dragged. */
+ *  outside CodeNib, a better Wiki passage, a GitHub reply; or a thread whose
+ *  project is not open. It is looked at, not started, so it is not dragged. */
 export interface BoardItem {
   id: string;
-  from: "docs" | "github";
+  from?: "docs" | "github" | "versions";
   /** What it is, in a few words. */
   kind: string;
   title: string;
   detail: string;
+  repoName: string;
+  /** A thread of a project that is not open, as last seen. */
+  seen?: boolean;
   need: Need;
   /** When it came, in milliseconds. */
   at: number;
@@ -63,6 +67,8 @@ function columnOf({ task, need, docs, versions }: BoardRow): Column {
   if (task.status === "queued" || task.status === "running" || planWaits(task)) return "doing";
   return need === "done" && !docs.length ? "done" : "review";
 }
+
+const columnOfItem = ({ need }: BoardItem): Column => (need === "working" ? "doing" : need === "done" ? "done" : "review");
 
 type Held = { card: Card; repo: string } | { row: BoardRow; from: Column };
 
@@ -82,25 +88,34 @@ function dropped(held: Held | null, to: Column): "place" | "start" | "ask" | "re
 
 const SAYS = { place: "", start: "Start it", ask: "Say what to change", review: "Merge or open a pull request", resolve: "Done with it", pick: "Pick a version" };
 
-/** The threads of every project by how far they are, after what is still to
- *  do. A card is written here, starts when it is dragged to *In progress*,
+/** The threads of *repos* by how far they are, after what is still to do. A card is written here, starts when it is dragged to *In progress*,
  *  and moves on by itself from there. */
-export function Board({ rows, items, words, open }: {
+export function Board({ rows, items, words, open, repos, project }: {
   rows: BoardRow[];
   items: BoardItem[];
   words: string[];
   open: (row: BoardRow) => void;
+  /** Those whose board this is. */
+  repos: RepoView[];
+  /** The one project it is the board of: new cards are for it. */
+  project?: string;
 }) {
-  const { repos, data, call, go, refreshNotes } = useStore();
-  // A project whose CodeNib is older has no cards to write.
-  const writable = repos.filter((r) => !r.home && r.status === "ready" && data[r.path]?.notes?.cards);
-  const cards = writable
-    .flatMap((r) => data[r.path]!.notes!.cards!.map((card) => ({ card, repo: r.path, repoName: r.name })))
+  const { projects, data, call, go, refreshNotes } = useStore();
+  const workable = projects.filter((r) => !r.no_git);
+  const several = projectsOnce(workable, "").length > 1;
+  const cards = repos
+    .filter((r) => !r.home)
+    .flatMap((r) => {
+      const d = data[r.path];
+      // Of a project that is not open, those it had: opening one opens it.
+      return ((d?.notes ? d.notes.cards : d?.waiting) ?? []).map((card) => ({ card, repo: r.path, repoName: r.name, up: !!d?.notes }));
+    })
     .filter(({ card, repoName }) => {
       const hay = [card.text, repoName, agentName(card.agent)].join(" ").toLowerCase();
       return words.every((w) => hay.includes(w));
     });
-  const several = new Set([...rows.map((r) => r.repo), ...writable.map((r) => r.path)]).size > 1;
+  // On a project's own board every card is its.
+  const named = !project && projects.length > 1;
 
   const [held, setHeld] = useState<Held | null>(null);
   const [over, setOver] = useState<Column | null>(null);
@@ -178,7 +193,7 @@ export function Board({ rows, items, words, open }: {
             ? []
             : [
                 ...rows.filter((r) => columnOf(r) === key).map((row) => ({ row, at: Date.parse(row.task.created) || 0 })),
-                ...items.filter((i) => (i.need === "working" ? "doing" : "review") === key).map((item) => ({ item, at: item.at })),
+                ...items.filter((i) => columnOfItem(i) === key).map((item) => ({ item, at: item.at })),
               ]
         ).sort((a, b) => b.at - a.at);
         const does = dropped(held, key);
@@ -204,25 +219,26 @@ export function Board({ rows, items, words, open }: {
           >
             <h2 className="board-head">
               {label} <span className="inbox-n">{n}</span>
-              {key === "todo" && writable.length > 0 && (
-                <Button size="icon" variant="ghost" className="board-new" aria-label="New card" title="Write down something to do" onClick={() => setEditing({ repo: "" })}>
+              {key === "todo" && workable.length > 0 && (
+                <Button size="icon" variant="ghost" className="board-new" aria-label="New card" title="Write down something to do" onClick={() => setEditing({ repo: project ?? (several ? "" : workable[0].path) })}>
                   <Plus />
                 </Button>
               )}
               {does && does !== "place" && <span className="board-does">{SAYS[does]}</span>}
             </h2>
             {key === "todo" &&
-              cards.map(({ card, repo, repoName }) => (
+              cards.map(({ card, repo, repoName, up }) => (
                 <Item
                   key={card.id}
                   id={card.id}
                   className={cn(over === "todo" && before === card.id && "is-before", held && "card" in held && held.card.id === card.id && "is-held")}
                   onOpen={() => setEditing({ repo, card })}
-                  drags={drags({ card, repo }, card.id)}
+                  drags={up ? drags({ card, repo }, card.id) : undefined}
+                  project={named && repoName}
                   title={card.text}
-                  detail={[several && repoName, makersOf(card), card.mode === "plan" && "plans first"].filter(Boolean).join(" · ")}
+                  detail={[makersOf(card), card.mode === "plan" && "plans first"].filter(Boolean).join(" · ")}
                   end={
-                    <Button
+                    up && <Button
                       size="icon"
                       variant="ghost"
                       className="board-start"
@@ -250,10 +266,12 @@ export function Board({ rows, items, words, open }: {
                     key={item.id}
                     id={item.id}
                     onOpen={item.open}
-                    kind={<Kind from={item.from}>{item.kind}</Kind>}
-                    mark={<StatusMark status={item.need} />}
+                    kind={item.from === "versions" && <Kind from="versions">{item.kind}</Kind>}
+                    source={item.from === "docs" || item.from === "github" ? item : undefined}
+                    project={named && item.repoName}
+                    mark={<StatusMark status={item.need} still={item.seen} />}
                     title={item.title}
-                    detail={item.detail}
+                    detail={[item.from !== "versions" && item.kind, item.detail].filter(Boolean).join(" · ")}
                   />
                 );
               }
@@ -270,8 +288,9 @@ export function Board({ rows, items, words, open }: {
                   drags={key === "review" ? drags({ row, from: key }, row.task.id) : undefined}
                   kind={lone ? isChecking(row.task) && <Kind from="checks">Checking</Kind> : <Kind from="versions">{row.versions.length} versions</Kind>}
                   mark={<StatusMark status={row.need} />}
+                  project={named && row.repoName}
                   title={row.title}
-                  detail={[key !== "done" && row.what, several && row.repoName].filter(Boolean).join(" · ") || agentName(row.task.agent)}
+                  detail={(key !== "done" && row.what) || agentName(row.task.agent)}
                   end={
                     <>
                       {dropped({ row, from: key }, "done") === "resolve" && (
@@ -309,9 +328,10 @@ export function Board({ rows, items, words, open }: {
       })}
       {editing && (
         <CardDialog
-          repo={editing.repo || writable[0].path}
+          repo={editing.repo}
           card={editing.card}
-          projects={writable.map((r) => ({ path: r.path, name: r.name }))}
+          projects={workable}
+          here={project ? repos.map((r) => r.path) : undefined}
           onClose={() => setEditing(null)}
         />
       )}
@@ -342,10 +362,14 @@ function Kind({ from, children }: { from: keyof typeof ICONS; children: ReactNod
 }
 
 /** A div, as a button cannot be dragged by its words in every browser. */
-function Item({ id, className, kind, title, detail, mark, end, drags, onOpen, children }: {
+function Item({ id, className, project, kind, source, title, detail, mark, end, drags, onOpen, children }: {
   id: string;
   className?: string;
+  /** Whose it is, where the board shows several projects. */
+  project?: string | false;
   kind?: ReactNode;
+  /** Where one that is no thread is from: its sign stands in the corner. */
+  source?: { from?: keyof typeof ICONS; kind: string };
   title: string;
   detail: string;
   mark?: ReactNode;
@@ -362,7 +386,16 @@ function Item({ id, className, kind, title, detail, mark, end, drags, onOpen, ch
   return (
     <div className={cn("board-card", className)} data-card={id} {...drags}>
       <div className="board-open" role="button" tabIndex={0} onClick={onOpen} onKeyDown={onKeyDown}>
-        {kind}
+        {(project || kind) && (
+          <span className="board-top">
+            {project && (
+              <span className="board-project" title={project}>
+                {project}
+              </span>
+            )}
+            {kind}
+          </span>
+        )}
         <span className="board-title">
           {mark}
           <span>{title}</span>
@@ -370,8 +403,18 @@ function Item({ id, className, kind, title, detail, mark, end, drags, onOpen, ch
         <span className="board-detail">{detail}</span>
         {children}
       </div>
+      {source?.from && <Source from={source.from} kind={source.kind} />}
       {end}
     </div>
+  );
+}
+
+function Source({ from, kind }: { from: keyof typeof ICONS; kind: string }) {
+  const Icon = ICONS[from];
+  return (
+    <span className={`board-source is-${from}`} role="img" aria-label={kind} title={kind}>
+      <Icon />
+    </span>
   );
 }
 
@@ -397,10 +440,24 @@ function By({ repo, maker, onChange }: { repo: string; maker: Maker; onChange: (
   );
 }
 
-/** Write a card, or rewrite one. */
-function CardDialog({ repo: first, card, projects, onClose }: { repo: string; card?: Card; projects: { path: string; name: string }[]; onClose: () => void }) {
-  const { data, call, refreshNotes, taskAgent } = useStore();
+/** Write a card, or rewrite one. *repo* is "" where the person says which
+ *  project it is for: with several, none is taken for granted. */
+function CardDialog({ repo: first, card, projects, here, onClose }: { repo: string; card?: Card; projects: RepoView[]; here?: string[]; onClose: () => void }) {
+  const { data, call, open: openProject, refreshNotes, taskAgent } = useStore();
   const [repo, setRepo] = useState(first);
+  const its = projects.find((p) => p.path === repo);
+  const nameOf = (p: RepoView) => [p.name, placeName(p, projects.filter((o) => projectKey(o) === projectKey(p)))].filter(Boolean).join(" · ");
+  const notes = data[repo]?.notes;
+  // A card is kept, and started, by its project's own CodeNib.
+  const up = !!notes?.cards;
+  useEffect(() => {
+    if (repo && !up) openProject(repo);
+    // Once for each project chosen: one that fails is not tried again and again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repo]);
+  const failed = its?.status === "failed" ? its.error || "CodeNib stopped" : data[repo]?.error;
+  const waits =
+    !its || up ? "" : failed ? `${its.name} did not open: ${failed}` : notes ? `The CodeNib of ${nameOf(its)} is older and has no cards. Update it first.` : `Opening ${its.name}…`;
   const [text, setText] = useState(card?.text ?? "");
   const [only, setOnly] = useState((card?.limits.only ?? []).join(", "));
   const [command, setCommand] = useState(card?.limits.command ?? "");
@@ -422,13 +479,14 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
       // It is written down by now: one that cannot start waits in To do.
       if (start) await call(repo, "POST", `${path}/${kept.id}/start`).catch((e) => toast.error(message(e)));
       await refreshNotes(repo);
+      if (its && here && !here.includes(repo)) toast(`It is on the board of ${its.name}`);
       onClose();
     } catch (e) {
       toast.error(message(e));
       setSaving(false);
     }
   };
-  const ready = !!text.trim() && !asks && !saving;
+  const ready = !!text.trim() && up && !asks && !saving;
   /** What Return does: a new card starts, one that waits is only rewritten. */
   const save = () => void (ready && send(card ? "PUT" : "POST", !card));
   return (
@@ -436,7 +494,7 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
       <DialogContent className="add-dialog card-dialog">
         <DialogHeader>
           <DialogTitle>{card ? "Card" : "New card"}</DialogTitle>
-          <DialogDescription>{card ? "It waits in To do until you start it." : "Start it now, or keep it in To do for later."}</DialogDescription>
+          <DialogDescription>{card ? `It waits in To do${its && projects.length > 1 ? ` of ${its.name}` : ""} until you start it.` : "Start it now, or keep it in To do for later."}</DialogDescription>
         </DialogHeader>
         <form
           onSubmit={(e) => {
@@ -459,9 +517,9 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
           />
           <div className="card-by">
             {!card && projects.length > 1 && (
-              <Pick icon={<FolderGit2 />} label={projects.find((p) => p.path === repo)?.name ?? ""} title="The project it is in">
+              <Pick icon={<FolderGit2 />} label={its ? nameOf(its) : "Choose a project"} title="The project it is for">
                 {projects.map((p) => (
-                  <Choice key={p.path} on={p.path === repo} label={p.name} onPick={() => setRepo(p.path)} />
+                  <Choice key={p.path} on={p.path === repo} label={nameOf(p)} onPick={() => setRepo(p.path)} />
                 ))}
               </Pick>
             )}
@@ -490,6 +548,11 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
               ))}
             </ol>
           )}
+          {waits && (
+            <p className={cn("card-asks", !failed && !notes && "is-calm")} role="status">
+              {waits}
+            </p>
+          )}
           {asks && (
             <p className="card-asks" role="status">
               Several versions need Auto or Bypass permissions: in another mode each of them would stop to ask you.
@@ -511,7 +574,7 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
           </label>
           <DialogFooter className="card-foot">
             {card && (
-              <Button type="button" variant="ghost" className="card-delete" disabled={saving} onClick={() => void send("DELETE")}>
+              <Button type="button" variant="ghost" className="card-delete" disabled={saving || !up} onClick={() => void send("DELETE")}>
                 Delete
               </Button>
             )}
@@ -523,7 +586,7 @@ function CardDialog({ repo: first, card, projects, onClose }: { repo: string; ca
                 Add to To do
               </Button>
             )}
-            <Button type="submit" disabled={!ready} title={card ? undefined : several ? `Runs ${used.length} agents` : "Its agent starts now"}>
+            <Button type="submit" disabled={!ready} title={!its ? "Choose its project first" : card ? undefined : several ? `Runs ${used.length} agents` : "Its agent starts now"}>
               {card ? "Save" : "Start"}
             </Button>
           </DialogFooter>

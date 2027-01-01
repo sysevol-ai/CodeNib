@@ -1,4 +1,4 @@
-import { ChevronRight, Columns3, Copy, ExternalLink, FileText, List, MessageSquare, Search, Trash2 } from "lucide-react";
+import { ChevronRight, Columns3, Copy, ExternalLink, FileText, Folder, Folders, List, MessageSquare, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -20,19 +20,21 @@ import {
   type DocThread,
   type DocUpdate,
   type Need,
+  type RecentThread,
   type Task,
   type TaskPlace,
   type ThreadDraft,
 } from "@/lib/model";
-import { projectsOnce } from "@/lib/machines";
+import { byRecency, needsIn, projectKey, projectsOnce } from "@/lib/machines";
 import { checkoutOf } from "@/lib/places";
-import { repoPath, useStore, type RepoData } from "@/lib/store";
+import { repoPath, threadView, useStore, type RepoData } from "@/lib/store";
 import { StepList, useTaskEvents } from "./TaskPane";
 import { tally } from "@/lib/takes";
 import { readMarks, useMarksVersion } from "@/lib/threadMarks";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Board, type BoardItem } from "./Board";
 import { StatusMark } from "./StatusMark";
+import { Choice, Pick } from "./WhereBar";
 import { agentName } from "@/lib/model";
 
 const SHOWN = "codenib.inbox.view";
@@ -161,9 +163,27 @@ function DocRow({ repo, repoName, update }: { repo: string; repoName: string; up
   );
 }
 
-export function InboxView() {
-  const { repos, projects, data, go, checkouts, call, reload, refreshDocs, taskAgent } = useStore();
-  const several = projectsOnce(projects, "").length;
+/** A thread of a project that is not open, as it was last seen. */
+interface Seen {
+  repo: string;
+  repoName: string;
+  thread: RecentThread;
+}
+
+/** What is known of it: less than of one whose project is open. */
+function seenWords({ thread: t }: Seen): string {
+  const now = t.need === "needs" ? "Waits for you" : t.need === "working" ? "At work when last seen" : t.need === "failed" ? "Did not finish" : "Done";
+  return `${now} · ${ago(t.at)}`;
+}
+
+/** The board of every project, or of the one named. */
+export function InboxView({ project }: { project?: string }) {
+  const { repos: everyRepo, projects, data, go, checkouts, call, reload, refreshDocs, taskAgent } = useStore();
+  const once = byRecency(projectsOnce(projects, ""), data);
+  const several = once.length;
+  // One that was removed since has no board: then it is everyone's.
+  const only = once.find((p) => projectKey(p.repo) === project);
+  const repos = only ? only.all : everyRepo;
   // A running repository whose tasks have not arrived yet: say nothing
   // rather than "nothing".
   const loading = repos.some((r) => r.status === "ready" && !r.no_git && !data[r.path]?.notes);
@@ -173,7 +193,10 @@ export function InboxView() {
   const everyRow = repos
     .flatMap((r) => rowsOf(r.path, r.name, r.host, data[r.path], checkouts[r.path] ?? []))
     .sort((a, b) => (a.task.created < b.task.created ? 1 : -1));
-  const allTags = [...new Set(everyRow.flatMap(tagsOf))].sort();
+  const allSeen: Seen[] = repos.flatMap((r) =>
+    data[r.path]?.notes ? [] : (data[r.path]?.recent ?? []).map((thread) => ({ repo: r.path, repoName: r.name, thread })),
+  );
+  const allTags = [...new Set([...everyRow.map((r) => [r.repo, r.task.id]), ...allSeen.map((s) => [s.repo, s.thread.id])].flatMap(([repo, id]) => readMarks(repo).tags[id] ?? []))].sort();
   // Filtered by a tag the person chose; a tag no longer used shows all.
   const tagged = tag && allTags.includes(tag) ? everyRow.filter((r) => tagsOf(r).includes(tag)) : everyRow;
   // Every word typed must appear somewhere on the row: its title, where it
@@ -188,6 +211,13 @@ export function InboxView() {
         return words.every((w) => hay.includes(w));
       })
     : tagged;
+  const found = (s: Seen) => {
+    const tags = readMarks(s.repo).tags[s.thread.id] ?? [];
+    const hay = [s.thread.title, s.repoName, ...tags.map((x) => `#${x}`)].join(" ").toLowerCase();
+    return (!tag || !allTags.includes(tag) || tags.includes(tag)) && words.every((w) => hay.includes(w));
+  };
+  const seen = allSeen.filter(found);
+  const openSeen = (s: Seen) => go(threadView(s.repo, s.thread, s.thread.id));
   const proposals = repos
     .flatMap((r) => (data[r.path]?.revisions ?? []).map((revision) => ({ repo: r.path, repoName: r.name, revision })))
     .filter((p) => p.revision.status === "needs_review" || p.revision.status === "working" || p.revision.status === "failed")
@@ -254,7 +284,9 @@ export function InboxView() {
     .map((r) => ({ repo: r.path, repoName: r.name, inbox: data[r.path]!.threads! }));
   const threadsWaiting = threads.reduce((n, t) => n + threadNeeds(t.inbox), 0);
   const count = (need: Need) =>
-    rows.filter((r) => r.need === need).length + (need === "needs" ? waiting + threadsWaiting + docsWaiting : 0);
+    rows.filter((r) => r.need === need).length +
+    // Nothing works in a project that is not open.
+    (need === "needs" ? waiting + threadsWaiting + docsWaiting + seen.filter((s) => s.thread.need === "needs").length : 0);
   // A task opens as its own view, as the sidebar opens it (a change that
   // waits for review, its review); where it was asked, the page or the file,
   // is the second button. No page takes on a task's worktree by this.
@@ -350,8 +382,8 @@ export function InboxView() {
           update.status === "working" ? "Reading the thread" : update.status === "failed" && "Did not finish",
           `From ${threadSource(update.thread.source)}`,
           [...new Set(update.edits.map((e) => e.path))].join(", "),
-          several > 1 && repoName,
         ),
+        repoName,
         need: NEED[update.status],
         at: update.created * 1000,
         open: () => go({ kind: "docupdate", repo, id: update.id }),
@@ -364,8 +396,8 @@ export function InboxView() {
       detail: said(
         revision.status === "working" ? "Writing" : revision.status === "failed" && "Did not finish",
         revision.page_title,
-        several > 1 && repoName,
       ),
+      repoName,
       need: NEED[revision.status],
       at: revision.created * 1000,
       open: () => go({ kind: "revision", repo, id: revision.id }),
@@ -376,7 +408,8 @@ export function InboxView() {
         from: "github" as const,
         kind: draft.kind === "question" ? "GitHub question" : "GitHub reply",
         title: draft.text,
-        detail: said(draft.kind === "question" ? "Needs your answer" : "Not sent", `#${draft.thread}`, several > 1 && repoName),
+        detail: said(draft.kind === "question" ? "Needs your answer" : "Not sent", `#${draft.thread}`),
+        repoName,
         need: "needs" as const,
         at: Date.parse(draft.created) || 0,
         open: () => setReading({ repo, id: draft.id }),
@@ -388,13 +421,26 @@ export function InboxView() {
           from: "github" as const,
           kind: ticket.kind === "pull_request" ? "GitHub pull request" : "GitHub issue",
           title: ticket.title || String(ticket.thread),
-          detail: said(`${ticket.unread} new ${ticket.unread === 1 ? "post" : "posts"}`, `#${ticket.thread}`, several > 1 && repoName),
+          detail: said(`${ticket.unread} new ${ticket.unread === 1 ? "post" : "posts"}`, `#${ticket.thread}`),
+          repoName,
           need: "needs" as const,
           at: Date.parse(ticket.updated) || 0,
           open: () => ticket.url && void backend.openExternal(ticket.url),
         })),
     ]),
-  ].filter((i) => words.every((w) => [i.kind, i.title, i.detail].join(" ").toLowerCase().includes(w)));
+  ].filter((i) => words.every((w) => [i.kind, i.title, i.detail, i.repoName].join(" ").toLowerCase().includes(w)));
+  const lastSeen: BoardItem[] = seen.map((s) => ({
+    id: `${s.repo}:${s.thread.id}`,
+    from: s.thread.versions && "versions",
+    kind: s.thread.versions ? `${s.thread.versions.ids.length} versions` : "",
+    title: s.thread.title,
+    detail: seenWords(s),
+    repoName: s.repoName,
+    need: s.thread.need,
+    seen: true,
+    at: Date.parse(s.thread.at) || 0,
+    open: () => openSeen(s),
+  }));
 
   const Line = ({ row }: { row: Row }) => {
     const key = `${row.repo}:${row.task.id}`;
@@ -429,19 +475,29 @@ export function InboxView() {
     );
   };
 
+  const look = (at: string | undefined) => go({ kind: "inbox", ...(at && { project: at }) });
+  // Only where there is nothing to see.
+  const listed = rows.length + seen.length;
+  const says = listed
+    ? ""
+    : words.length
+      ? `No task matches “${find.trim()}”.`
+      : loading || count("needs")
+        ? ""
+        : "Ask about a paragraph or request a change on any page; your agent's answers and changes land here.";
+
   return (
     <div className="inbox">
       <Tabs value={shown} onValueChange={show} className="inbox-tabs">
         <div className="inbox-head">
           <h1 className="inbox-title">
-            Board.{" "}
-            <span className="two-tone">
-              {rows.length === 0 && count("needs") === 0
-                ? loading
-                  ? ""
-                  : "Nothing yet."
-                : `${count("needs")} need you, ${count("working")} working.`}
-            </span>
+            {shown === "list" ? "List" : "Board"}
+            {count("needs") > 0 && (
+              <span className="two-tone">
+                {" "}
+                {count("needs")} {count("needs") === 1 ? "needs" : "need"} your attention
+              </span>
+            )}
           </h1>
           <TabsList aria-label="View">
             <TabsTrigger value="board">
@@ -454,18 +510,27 @@ export function InboxView() {
             </TabsTrigger>
           </TabsList>
         </div>
-        <p className="inbox-sub">
-          {rows.length === 0 && words.length
-            ? `No task matches “${find.trim()}”.`
-            : rows.length === 0 && loading
-            ? ""
-            : rows.length === 0
-            ? "Ask about a paragraph or request a change on any page; your agent's answers and changes land here."
-            : `Tasks from ${several > 1 ? `your ${several} projects` : "your project"}${projects.some((r) => r.alias) ? "" : " on this Mac"}, newest first.`}
-        </p>
 
-        {(everyRow.length > 0 || find) && (
+        {(several > 1 || everyRow.length + allSeen.length > 0 || find) && (
           <div className="inbox-tags" role="group" aria-label="Find and filter tasks">
+            {several > 1 && (
+              <Pick icon={only ? <Folder /> : <Folders />} label={only ? only.repo.name : "All projects"} title="Whose board this is">
+                <Choice on={!only} icon={<Folders />} label="All projects" onPick={() => look(undefined)} />
+                {once.map((p) => {
+                  const waits = p.all.reduce((n, r) => n + needsIn(data[r.path]), 0);
+                  return (
+                    <Choice
+                      key={projectKey(p.repo)}
+                      on={p === only}
+                      icon={<Folder />}
+                      label={p.repo.name}
+                      detail={waits ? `${waits} need you` : undefined}
+                      onPick={() => look(projectKey(p.repo))}
+                    />
+                  );
+                })}
+              </Pick>
+            )}
             <label className="inbox-find">
               <Search aria-hidden="true" />
               <Input
@@ -490,6 +555,7 @@ export function InboxView() {
             ))}
           </div>
         )}
+        {says && <p className="inbox-sub">{says}</p>}
 
         <TabsContent value="list" className="inbox-list">
           {threadsWaiting > 0 && (
@@ -665,20 +731,42 @@ export function InboxView() {
           )}
           {GROUPS.map((g) => {
             const group = rows.filter((r) => r.need === g.key);
-            if (!group.length) return null;
+            const last = seen.filter((s) => s.thread.need === g.key);
+            if (!group.length && !last.length) return null;
             return (
               <section key={g.key} className="inbox-group" aria-label={g.label}>
                 <h2 className="inbox-group-head">
-                  {g.label} <span className="inbox-n">{group.length}</span>
+                  {g.label} <span className="inbox-n">{group.length + last.length}</span>
                 </h2>
                 {group.map((r) => Line({ row: r }))}
+                {last.map((s) => (
+                  <button key={`${s.repo}:${s.thread.id}`} type="button" className="task-row" title="Its project is not open; this opens it" onClick={() => openSeen(s)}>
+                    <StatusMark status={s.thread.need} still />
+                    <span className="task-main">
+                      <span className="task-title">{s.thread.title}</span>
+                      <span className="task-where">
+                        <span className="task-what">{seenWords(s).split(" · ")[0]}</span>
+                        {s.repoName}
+                      </span>
+                    </span>
+                    <span className="task-age">{ago(s.thread.at)}</span>
+                    <ChevronRight className="task-chev" aria-hidden="true" />
+                  </button>
+                ))}
               </section>
             );
           })}
         </TabsContent>
 
         <TabsContent value="board" className="board">
-          <Board rows={rows} items={items} words={words} open={open} />
+          <Board
+            rows={rows}
+            items={[...items, ...lastSeen]}
+            words={words}
+            open={open}
+            repos={repos}
+            project={only?.repo.path}
+          />
         </TabsContent>
       </Tabs>
       {reading && read && (

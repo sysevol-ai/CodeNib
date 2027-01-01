@@ -16,11 +16,13 @@ All notable user-facing changes are recorded here. CodeNib follows
 - Plan work on a board in the Mac app. It takes the Inbox's place and keeps its
   list as a second tab. Write cards, drag one to *In progress* to start its agent,
   and see each thread move to *Review* and *Done*. Edits to your docs and GitHub
-  replies wait in *Review* too, each with a coloured label. A card whose agent
+  replies wait in *Review* too, each with a coloured sign. A card whose agent
   changes no file ends as an answer.
   A card can say which files the change may touch and which command has to pass;
   CodeNib checks both and marks a change that breaks them. See
   [The board](desktop/README.md#the-board).
+- See every project on one board, or one project on its own, whether or not it is
+  open.
 - Have a card done in two or three versions, each by the agent and model you
   choose, from the same files. Compare them side by side, with those that failed
   the check folded away, and open a pull request with the one you pick, or merge

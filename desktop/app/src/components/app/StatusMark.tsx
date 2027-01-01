@@ -1,4 +1,4 @@
-import { Check, LoaderCircle, X } from "lucide-react";
+import { Check, CircleDashed, LoaderCircle, X } from "lucide-react";
 import type { Need } from "@/lib/model";
 
 const LABEL: Record<Need, string> = {
@@ -8,12 +8,13 @@ const LABEL: Record<Need, string> = {
   failed: "Failed",
 };
 
-/** The only blue dot in a list is a task that needs you. */
-export function StatusMark({ status }: { status: Need }) {
+/** The only blue dot in a list is a task that needs you. *still* is for one of a
+ *  project that is not open: nothing works there now. */
+export function StatusMark({ status, still }: { status: Need; still?: boolean }) {
   return (
-    <span className={`status-mark is-${status}`} role="img" aria-label={LABEL[status]}>
+    <span className={`status-mark is-${status}`} role="img" aria-label={still && status === "working" ? "At work when last seen" : LABEL[status]}>
       {status === "needs" && <span className="status-dot" />}
-      {status === "working" && <LoaderCircle className="status-spin" />}
+      {status === "working" && (still ? <CircleDashed /> : <LoaderCircle className="status-spin" />)}
       {status === "done" && <Check />}
       {status === "failed" && <X />}
     </span>

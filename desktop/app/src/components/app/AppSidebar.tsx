@@ -58,9 +58,9 @@ import {
 } from "@/components/ui/sidebar";
 import { backend, message, type RepoView } from "@/lib/backend";
 import { useAgent } from "@/lib/agent";
-import { ago, holdPlace, needing, placeOf, type HeldPlace, type Need, threadNeeds, type RecentThread, type Subagent, type Task } from "@/lib/model";
+import { ago, holdPlace, placeOf, type HeldPlace, type Need, threadNeeds, type RecentThread, type Subagent, type Task } from "@/lib/model";
 import { listedSubagents, subagentNeed } from "@/lib/subagents";
-import { listedId, placeName, projectsOnce, projectThreads, THIS_MAC, type ListedThread, type Once } from "@/lib/machines";
+import { listedId, needsIn, placeName, projectKey, projectsOnce, projectThreads, THIS_MAC, type ListedThread, type Once } from "@/lib/machines";
 import { forgetPlacing, isGoing, stopPlacing, usePlacing } from "@/lib/placing";
 import { comingAt, comingProject, dropThread, type NewThread, ownThread, showThread, threadTitle, useAllNewThreads } from "@/lib/newThreads";
 import { threadView, useStore } from "@/lib/store";
@@ -101,6 +101,7 @@ function CopyActions({ repo }: { repo: RepoView }) {
 /** Each acts on one folder: with the project on several machines, the person
  *  says which one first. */
 function ProjectActions({ name, all }: { name: string; all: RepoView[] }) {
+  const { go } = useStore();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -109,6 +110,8 @@ function ProjectActions({ name, all }: { name: string; all: RepoView[] }) {
         </SidebarMenuAction>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="start">
+        <DropdownMenuItem onSelect={() => go({ kind: "inbox", project: projectKey(all[0]) })}>Open its board</DropdownMenuItem>
+        <DropdownMenuSeparator />
         {all.length === 1 ? (
           <CopyActions repo={all[0]} />
         ) : (
@@ -643,7 +646,7 @@ function ProjectTree({ project: { repo, on, all } }: { project: Once }) {
   useEffect(() => {
     if (arrives) setExpanded(true);
   }, [arrives]);
-  const needs = all.reduce((n, r) => n + needing(data[r.path]?.notes), 0);
+  const needs = all.reduce((n, r) => n + needsIn(data[r.path]), 0);
   // It keeps one name, also where a machine writes that in another way.
   const { name } = all.find((r) => !r.alias) ?? all[0];
   // Its name goes to the project, where a task starts, and opens its list;
@@ -754,7 +757,7 @@ export function AppSidebar() {
       sum +
       proposals +
       threadNeeds(d?.threads) +
-      needing(d?.notes)
+      needsIn(d)
     );
   }, 0);
   const using = "repo" in view ? view.repo : "";

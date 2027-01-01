@@ -1317,6 +1317,10 @@ mark.anchor.is-focus {
   color: var(--ink);
 }
 
+.inbox-title .two-tone {
+  margin-left: 8px;
+}
+
 .two-tone {
   color: var(--muted-ink);
 }
@@ -1522,8 +1526,37 @@ mark.anchor.is-focus {
 }
 
 .board-detail,
-.board-limit {
+.board-limit,
+.board-project {
   color: var(--muted-ink);
+}
+
+/* Whose it is, and at the end what is done with it. */
+.board-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.board-top > .board-project + .board-kind {
+  flex: none;
+  margin-left: auto;
+}
+
+.board-project {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What an agent does now can be a long command. */
+.board-detail {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
 .board-kind {
@@ -1539,17 +1572,28 @@ mark.anchor.is-focus {
   height: 14px;
 }
 
+.board-source {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.board-source svg {
+  width: 14px;
+  height: 14px;
+}
+
+.board-source.is-github {
+  color: var(--github);
+}
+
+.board-source.is-docs,
 .board-kind.is-docs {
   color: var(--docs);
 }
 
-.board-kind.is-github {
-  color: var(--github);
-}
-
 /* Something is being done: it stands out from the names of kinds. */
 .board-kind.is-checks {
-  align-self: flex-start;
   padding: 0 6px;
   border-radius: 4px;
   background: var(--plate);
@@ -1594,8 +1638,8 @@ mark.anchor.is-focus {
   margin-top: 2px;
 }
 
-/* Beside the title, which makes room for it. */
-.board-card:has(.board-start) .board-title {
+/* In the corner: the card's first line makes room for it. */
+.board-card:has(:is(.board-start, .board-source)) .board-open > :first-child {
   padding-right: 20px;
 }
 
@@ -1670,6 +1714,10 @@ mark.anchor.is-focus {
   margin: 0;
   font-size: 13px;
   color: var(--warn);
+}
+
+.card-asks.is-calm {
+  color: var(--muted-ink);
 }
 
 .card-foot .card-delete {

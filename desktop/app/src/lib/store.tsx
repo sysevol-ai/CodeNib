@@ -23,7 +23,7 @@ import {
 } from "./backend";
 import { useMachines } from "./machines";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
-import { isDocPage, recentThreads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type Task, type ThreadsInbox, type Tree } from "./model";
+import { isDocPage, recentThreads, type DocUpdates, type NotesState, type Card, type RecentThread, type RepoInfo, type Revision, type Task, type ThreadsInbox, type Tree } from "./model";
 import { agentState, dropDeletedTalk, showAgent, talkTo } from "./agent";
 import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
@@ -33,7 +33,8 @@ import { moveThread, newThread } from "./newThreads";
  *  (`branch:name`), whose files are shown; absent for the Wiki source. */
 export type View =
   | { kind: "home" }
-  | { kind: "inbox" }
+  /** The board: of every project, or of the one named (by `projectKey`). */
+  | { kind: "inbox"; project?: string }
   /** A repository, before anything in it is chosen: a box to start a task. */
   | { kind: "start"; repo: string }
   | { kind: "page"; repo: string; page: string; checkout?: string }
@@ -132,11 +133,14 @@ export interface RepoData {
   snapshot?: boolean;
   /** The threads listed last time, until the service gives the live ones. */
   recent?: RecentThread[];
+  /** The cards that waited in To do last time, likewise. */
+  waiting?: Card[];
 }
 
 const SNAPSHOT = "codenib.snapshot:";
-/** How many threads a repository's snapshot keeps for the next launch. */
-const RECENT_KEPT = 12;
+/** How many threads a repository's snapshot keeps for the next launch: the
+ *  board shows those of a project that is not open. */
+const RECENT_KEPT = 200;
 
 /** What a repository's window showed last time, to open on at once. */
 function saveSnapshot(path: string, d: Partial<RepoData>) {
@@ -508,10 +512,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         patchData(path, { notes });
         // The threads, as the sidebar lists them, for the next launch.
         const recent = recentThreads(notes).slice(0, RECENT_KEPT);
-        const key = JSON.stringify(recent);
+        const waiting = notes.cards;
+        const key = JSON.stringify([recent, waiting]);
         if (savedRecent.current[path] !== key) {
           savedRecent.current[path] = key;
-          saveSnapshot(path, { recent });
+          saveSnapshot(path, { recent, waiting });
         }
         return true;
       } catch {
