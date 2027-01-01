@@ -15,7 +15,8 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { message } from "@/lib/backend";
 import { numbered } from "@/lib/lineComments";
-import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle } from "@/lib/model";
+import { agentName, isDocPage, mergedNote, taskNeed, taskTitle } from "@/lib/model";
+import { agoSaid } from "@/lib/when";
 import { checkoutOf, mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -446,7 +447,7 @@ export function ReviewView({
       <div className="review-head">
         <div className="note-who">
           {task && <StatusMark status={taskNeed(task, annotations)} />}
-          Change · you asked {asked ? (ago(asked.created) === "now" ? "just now" : `${ago(asked.created)} ago`) : ""}
+          Change · you asked {agoSaid(asked?.created)}
         </div>
         <h2 className="review-title">{task ? taskTitle(task, annotations) : "A change"}</h2>
         <p className="review-sub">
@@ -578,7 +579,7 @@ export function ReviewView({
       {hunks === null && <p className="empty-wait">Reading the change…</p>}
       {hunks?.length === 0 && !trials && <p className="empty-wait">This task changed no code.</p>}
       {pulled && (
-        <p className="rv-count">
+        <p className="rv-pulled">
           Also pulled in: {pulledWords(pulled)}, which come along when you merge.{" "}
           <button type="button" className="sb-link" aria-pressed={withPulled} onClick={() => setWithPulled(!withPulled)}>
             {withPulled ? "Hide them" : "Show them"}
@@ -614,7 +615,7 @@ export function ReviewView({
           {files.length - unseen.length} of {files.length} files seen
           {unseen.length > 0 && (
             <span>
-              <Kbd>v</Kbd> marks the next one
+              Press <Kbd>v</Kbd> to mark the next one
             </span>
           )}
         </p>

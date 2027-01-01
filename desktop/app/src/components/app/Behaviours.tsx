@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { message } from "@/lib/backend";
 import { LineField, type FieldFile, type FieldStep } from "@/lib/lineField";
 import { useStore } from "@/lib/store";
+import { Quoted } from "./markdown";
 import type { Hunk } from "./ReviewView";
 
 interface Behaviour {
@@ -146,8 +147,8 @@ export function Behaviours({
                   <button type="button" className="bh-head" aria-expanded={shown} onClick={() => flip(n)} onFocus={() => setAt(n)}>
                     <span className="bh-kind">{KIND[b.kind]}</span>
                     <span className="bh-words">
-                      <span className="bh-now">{b.now}</span>
-                      {b.before && <span className="bh-before">{b.before}</span>}
+                      <span className="bh-now"><Quoted text={b.now} /></span>
+                      {b.before && <span className="bh-before"><Quoted text={b.before} /></span>}
                       <span className="bh-meta">
                         {!b.asked && <span className="bh-besides">Not asked for</span>}
                         <span>
@@ -167,7 +168,7 @@ export function Behaviours({
                     <div className="bh-code">
                       {b.try && (
                         <p className="bh-try">
-                          <strong>See it:</strong> {b.try}
+                          <strong>See it:</strong> <Quoted text={b.try} />
                         </p>
                       )}
                       {settled && undecided.length > 0 && b.kind !== "inside" && (
@@ -182,10 +183,12 @@ export function Behaviours({
                           Leave this out
                         </Button>
                       )}
-                      {own.map((h, i) => (
-                        <div key={h.id} className="bh-part">
-                          {own[i - 1]?.path !== h.path && <p className="mono bh-path">{h.path}</p>}
-                          {draw(h, `Part ${i + 1} of ${own.length}: ${h.path}`)}
+                      {[...new Set(own.map((h) => h.path))].map((path) => (
+                        <div key={path} className="hunk rv-file">
+                          <div className="hunk-head">
+                            <span className="mono hunk-file">{path}</span>
+                          </div>
+                          {own.map((h, i) => h.path === path && draw(h, `Part ${i + 1} of ${own.length}: ${path}`))}
                         </div>
                       ))}
                     </div>

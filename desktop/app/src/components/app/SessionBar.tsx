@@ -129,7 +129,7 @@ function Panel({ repo, task, where, session, events }: { repo: string; task: Tas
       <Part title="Runs on">
         <Row name={alias ? `${alias}, over SSH` : "This Mac"}>{alias ? "a remote machine" : "not in the cloud"}</Row>
         {folder && <Row name={task.worktree ? "Its own worktree" : "Your checkout"} title={folder}><bdi className="mono ss-path">{folder}</bdi></Row>}
-        {where && <Row name="Branch"><span className="mono">{where.label}</span></Row>}
+        {where && <Row name="Branch" title={where.label}><bdi className="mono ss-path">{where.label}</bdi></Row>}
         <Row name={agent}>{[s?.model?.replace(/^claude-/, ""), s?.version].filter(Boolean).join(" · ") || "default model"}</Row>
       </Part>
       <Part title="Context" note={s?.context && s.window ? `${short(s.context)} of ${short(s.window)}` : undefined}>

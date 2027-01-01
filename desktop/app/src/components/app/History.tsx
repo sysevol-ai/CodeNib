@@ -13,17 +13,9 @@ import { cachedHistory, rememberHistory } from "@/lib/fileCache";
 import { Markdown, Quoted } from "./markdown";
 import { withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
+import { day } from "@/lib/when";
 
 const SHOWN = 4;
-
-/** "Dec 1", and "Dec 1, 2025" once it could be taken for a later one: in
- *  January last month's day needs no year. */
-function day(iso: string): string {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return "";
-  const year = Math.abs(Date.now() - at.getTime()) < 300 * 86_400_000 ? undefined : "numeric";
-  return at.toLocaleDateString(undefined, { month: "short", day: "numeric", year });
-}
 
 function folderName(path: string | null): string {
   return path ? (path.split("/").filter(Boolean).pop() ?? path) : "";

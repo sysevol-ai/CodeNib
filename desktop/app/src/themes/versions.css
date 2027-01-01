@@ -128,6 +128,8 @@
   border-left: 1px solid var(--line);
 }
 
+/* The pointer on a column shows its readings: the page says so as well. */
+button.vs-col:hover,
 .vs-col[data-on="true"] {
   background: var(--hover);
   color: var(--ink);

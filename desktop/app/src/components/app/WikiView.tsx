@@ -18,7 +18,7 @@ import { agentName, ago, taskNeed, type Anchor, type Annotation, type Page, type
 import { cachedPage, fetchPage, rememberPage } from "@/lib/pageCache";
 import { repoPath, stillWriting, useStore, viewCheckout } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { Markdown, splitBlocks, type MdBlock } from "./markdown";
+import { isProperties, Markdown, splitBlocks, type MdBlock } from "./markdown";
 import { SourceMark } from "./SourceMark";
 import { useChangedRanges } from "./Checkouts";
 import { DesignPlanCallout, DocHealthCallout, PromoteButton, RelatedDocs } from "./DocsChain";
@@ -1034,7 +1034,9 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     const badges = /^(\s*\[?!\[[^\]]*\]\([^)]*\)\]?(\([^)]*\))?\s*)+$/;
     const markdown = keepValidatedDiagrams(page?.markdown ?? "", page?.generation?.renderer === "fact_plan");
     const all = splitBlocks(markdown).filter((b) => !badges.test(b.text) || b.text.includes("](?img="));
-    return all[0]?.heading === 1 ? all.slice(1) : all;
+    // The title stands over the text already.
+    const title = isProperties(all[0]) ? 1 : 0;
+    return all[title]?.heading === 1 ? all.filter((_, i) => i !== title) : all;
   }, [page]);
   // The page's own file is named by its tab.
   const sources = (page?.citations ?? []).filter((c) => c.file !== docFile).slice(0, 24);

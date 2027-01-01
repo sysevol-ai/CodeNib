@@ -1,6 +1,7 @@
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/utils";
+import { Quoted } from "./markdown";
 
 /** What a subagent was asked, in full once wanted: it is often a page long. */
 export function SubagentAsked({ text }: { text: string }) {
@@ -8,7 +9,10 @@ export function SubagentAsked({ text }: { text: string }) {
   const long = text.length > 420 || text.split("\n").length > 6;
   return (
     <li className="sub-asked">
-      <p className={cn(long && !all && "is-cut")}>{text}</p>
+      <p className={cn(long && !all && "is-cut")}>
+        {/* The few lines it is cut to hold words, and no empty ones. */}
+        <Quoted text={long && !all ? text.replace(/\n\s*\n/g, "\n") : text} />
+      </p>
       {long && (
         <button type="button" aria-expanded={all} onClick={() => setAll((a) => !a)}>
           {all ? "Show less" : "Show all of it"}

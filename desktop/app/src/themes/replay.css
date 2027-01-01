@@ -62,7 +62,8 @@
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--sheet);
+  background: var(--raised);
+  box-shadow: var(--shadow-card);
 }
 
 .rp-title[data-whole] {
@@ -84,7 +85,6 @@
 .rp-sub > .sb-link {
   flex: none;
   padding: 0;
-  line-height: inherit;
 }
 
 .rp-sub > span:first-child {
@@ -93,6 +93,7 @@
 }
 
 .rp-count {
+  flex: none;
   font-variant-numeric: tabular-nums;
 }
 
@@ -110,7 +111,7 @@
   gap: 4px;
   padding: 2px 2px 2px 10px;
   border-radius: 6px;
-  background: var(--nib-soft);
+  background: var(--plate);
   color: var(--ink);
   font-size: 13px;
 }
@@ -235,7 +236,9 @@
   flex: none;
 }
 
-.rp-story .sb-link {
+/* A key at the end of a line that says who and when is quiet, as they are. */
+.rp-story .sb-link,
+.rp-sub > .sb-link {
   color: var(--muted-ink);
   font-size: 13px;
   font-weight: 400;
@@ -243,7 +246,8 @@
   text-decoration: none;
 }
 
-.rp-story .sb-link:hover {
+.rp-story .sb-link:hover,
+.rp-sub > .sb-link:hover {
   color: var(--ink);
 }
 
@@ -314,7 +318,6 @@
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
   min-width: 0;
   height: 100%;
   padding-right: 6px;
@@ -326,7 +329,28 @@
   flex: none;
   width: 14px;
   height: 14px;
+  margin-right: 6px;
   color: var(--muted-ink);
+}
+
+/* Of its row the name is the last to give way: first its folders, then why
+   its lines are not here. Each gives way whole before the next begins to: a
+   name a hundredth of a pixel short of its room loses two letters to "…". */
+.rp-file-head .rp-file-name > .mono {
+  display: contents;
+}
+
+.rp-file-name .rp-name {
+  flex: 1 1 auto;
+}
+
+.rp-file-name > .rp-left,
+.rp-file-name > .rp-count {
+  margin-left: 6px;
+}
+
+.rp-file-name:not(:disabled):hover svg {
+  color: var(--ink);
 }
 
 .rp-file-name:disabled svg {
@@ -346,15 +370,24 @@
   white-space: nowrap;
 }
 
-.rp-folder {
+.rp-folder,
+.rp-name {
   overflow: hidden;
-  color: var(--muted-ink);
   text-overflow: ellipsis;
 }
 
-.rp-left {
-  flex: none;
+.rp-folder {
+  flex: 0 1e12 auto;
   color: var(--muted-ink);
+}
+
+.rp-left {
+  flex: 0 1e6 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rp-story .diff {
@@ -393,12 +426,18 @@
   border-top: 1px solid var(--line-soft);
 }
 
+/* A row of a pane: its plate goes from one edge of the pane to the other. */
 .rp-change {
   display: grid;
   gap: 2px;
-  width: 100%;
-  padding: 9px 0;
+  width: calc(100% + 44px);
+  margin: 0 -24px 0 -20px;
+  padding: 9px 24px 9px 20px;
   text-align: left;
+}
+
+.rp-change:hover {
+  background: var(--hover);
 }
 
 .rp-change-words {
@@ -668,7 +707,14 @@
   color: var(--muted-ink);
 }
 
+/* The mark that turns stands before the edge its words begin on. */
+.bh-state[role="status"] {
+  gap: 9px;
+  margin-left: -23px;
+}
+
 .bh-turning {
+  flex: none;
   width: 14px;
   height: 14px;
   animation: spin 1s linear infinite; /* design: work is going on */
@@ -707,9 +753,14 @@
   display: grid;
   grid-template-columns: 76px minmax(0, 1fr) 16px;
   align-items: baseline;
-  width: 100%;
-  padding: 14px 0;
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  padding: 14px 8px;
   text-align: left;
+}
+
+.bh-head:hover {
+  background: var(--hover);
 }
 
 .bh-kind {
@@ -722,7 +773,7 @@
 }
 
 .bh-one[data-kind="changed"] .bh-kind {
-  color: var(--nib);
+  color: var(--ink-2);
 }
 
 .bh-one[data-kind="removed"] .bh-kind {
@@ -782,17 +833,12 @@
 }
 
 .bh-more {
-  align-self: center;
-  width: 16px;
-  height: 16px;
+  align-self: start;
+  width: 14px;
+  height: 14px;
+  margin-top: 5px;
   color: var(--muted-ink);
-  opacity: 0;
   transition: transform 0.12s;
-}
-
-.bh-one[data-at] .bh-more,
-.bh-head[aria-expanded="true"] .bh-more {
-  opacity: 1;
 }
 
 .bh-head[aria-expanded="true"] .bh-more {
@@ -801,20 +847,14 @@
 
 .bh-code {
   display: grid;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   justify-items: start;
-  padding: 0 0 18px 76px;
+  padding: 6px 0 18px 76px;
 }
 
-.bh-part {
+.bh-code > .rv-file {
   width: 100%;
-  min-width: 0;
-}
-
-.bh-path {
-  margin: 4px 0;
-  color: var(--ink-2);
-  font-size: 13px;
 }
 
 .bh-try {

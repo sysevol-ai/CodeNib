@@ -46,7 +46,6 @@ import { draftOf, followUp, hearsAtOnce, keepDraft, sendLater, sendNow, takeBack
 import {
   STOPPED,
   agentName,
-  ago,
   isAnswer,
   isDocPage,
   mergedNote,
@@ -124,13 +123,8 @@ import { firstLine, Folding, FoldMark, TalkContents } from "./TalkContents";
 import { PullRequest } from "./PullRequest";
 import { RunningHead } from "./RunningHead";
 import { SubagentAsked, SubagentView, WorkflowScript } from "./SubagentView";
+import { agoSaid } from "@/lib/when";
 import { soughtDone, soughtIn, stepThatWrote } from "@/lib/wrote";
-
-/** "12 h ago", "just now", "yesterday". */
-function since(iso: string): string {
-  const a = ago(iso);
-  return a === "now" ? "just now" : a === "Yesterday" ? "yesterday" : a ? `${a} ago` : "";
-}
 
 const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
   read: <BookOpen />,
@@ -680,7 +674,7 @@ function saidOf(steps: TaskEvent[], results: Map<number, TaskEvent>): string {
   const said = [
     files && `read ${plural(files, "file", "files")}`,
     searches && `searched ${plural(searches, "time", "times")}`,
-    runs.length && `ran ${plural(runs.length, "command", "commands")}${failed ? ` (${failed} failed)` : ""}`,
+    runs.length && `ran ${plural(runs.length, "command", "commands")}${failed ? ` (${failed}\u00a0failed)` : ""}`,
     handed && `used ${plural(handed, "subagent", "subagents")}`,
     flows && `ran ${plural(flows, "workflow", "workflows")}`,
   ]
@@ -2521,11 +2515,11 @@ export function TaskView({
                   {modelLabel(task.model, task.effort) ? ` · ${modelLabel(task.model, task.effort)}` : ""}
                 </dd>
                 <dt>Asked</dt>
-                <dd>{since(task.created)}</dd>
+                <dd>{agoSaid(task.created)}</dd>
                 {task.finished && task.status === "done" && (
                   <>
                     <dt>Answered</dt>
-                    <dd>{since(task.finished)}</dd>
+                    <dd>{agoSaid(task.finished)}</dd>
                   </>
                 )}
               </dl>
@@ -2733,18 +2727,6 @@ export function TaskView({
               <Elapsed since={runSince(events, task.started)} />
             </>
           )}
-          {parentTask && (
-            <>
-              {" · forked from "}
-              <button
-                type="button"
-                className="tv-parent"
-                onClick={() => go({ kind: "task", repo, task: parentTask.id })}
-              >
-                {taskTitle(parentTask, annotations)}
-              </button>
-            </>
-          )}
         </span>
         {/* What failed is said where the eye rests, not only where it happened.
             It stands beside the state and not in it: a narrow bar cuts the
@@ -2758,6 +2740,21 @@ export function TaskView({
           <span className="tv-sum" title={`${plural(ownFiles.length, "file", "files")} changed`}>
             <span className="is-add">+{ownFiles.reduce((n, f) => n + f.added, 0)}</span>{" "}
             {ownFiles.some((f) => f.deleted) && <span className="is-del">−{ownFiles.reduce((n, f) => n + f.deleted, 0)}</span>}
+          </span>
+        )}
+        {parentTask && (
+          <span className="tv-forked">
+            <span>
+              forked from
+              <button
+                type="button"
+                className="sb-link tv-parent"
+                title={taskTitle(parentTask, annotations)}
+                onClick={() => go({ kind: "task", repo, task: parentTask.id })}
+              >
+                {taskTitle(parentTask, annotations)}
+              </button>
+            </span>
           </span>
         )}
         <span className="tv-by">
@@ -2915,7 +2912,7 @@ export function TaskView({
                       : running
                       ? workingHint(task, agentName(task.agent))
                       : planWaits(task)
-                        ? "Go ahead, or say what to change in the plan"
+                        ? "Go ahead, or say what to change"
                         : canRun
                           ? "Follow up · @ file, / command, ! shell"
                           : "Follow up · @ file, / command"

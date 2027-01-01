@@ -47,8 +47,16 @@ export function FileTabs({ repo, file, checkout, tools, children }: {
     fileOpened(place, file, before.current.place === place ? before.current.file : undefined);
     return () => void (before.current = { place, file });
   }, [place, file]);
+  // The open file's tab is in sight, and stays so when the strip gets narrower:
+  // the panel beside the file takes its room a moment after the file is there.
   useEffect(() => {
-    row.current?.querySelector(".is-on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const strip = row.current;
+    if (!strip) return;
+    const show = () => strip.querySelector(".is-on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    show();
+    const sizes = new ResizeObserver(show);
+    sizes.observe(strip);
+    return () => sizes.disconnect();
   }, [place, file, tabs.length]);
   const docs = data[repo]?.tree?.docs ?? [];
   const show = (t: string) => go(viewOf(repo, t, docs, checkout));

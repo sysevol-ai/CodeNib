@@ -3,10 +3,12 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { message } from "@/lib/backend";
-import { agentName, ago, threadSource, type DocEdit, type LessonOutcome } from "@/lib/model";
+import { agentName, threadSource, type DocEdit, type LessonOutcome } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { hunksOf } from "@/lib/trials";
 import { cn } from "@/lib/utils";
+import { agoSaid, day } from "@/lib/when";
+import { Quoted } from "./markdown";
 import { HunkDiff } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
 
@@ -53,8 +55,12 @@ function LessonSince({ outcome, repo }: { outcome?: LessonOutcome; repo: string 
             onClick={() => go({ kind: "docupdate", repo, id: h.proposal })}
           >
             {threadSource(h.source)}
-            {h.ended ? ` · ${h.ended.slice(0, 10)}` : ""} · “{h.title}”
-            {h.evidence && <span className="doc-lesson-quote">{h.evidence}</span>}
+            {h.ended ? ` · ${day(h.ended)}` : ""} · “{h.title}”
+            {h.evidence && (
+              <span className="doc-lesson-quote">
+                <Quoted text={h.evidence} />
+              </span>
+            )}
           </button>
         ))}
     </div>
@@ -146,12 +152,12 @@ export function DocUpdateView({ repo, id, tools }: { repo: string; id: string; t
           {fix ? (
             <>
               {threadSource(update.thread.source)} · {refs.length} {one ? "reference" : "references"} · found{" "}
-              {ago(update.thread.updated)} ago
+              {agoSaid(update.thread.updated)}
             </>
           ) : (
             <>
               {threadSource(update.thread.source)} · {update.thread.requests}{" "}
-              {update.thread.requests === 1 ? "request" : "requests"} · ended {ago(update.thread.updated)} ago
+              {update.thread.requests === 1 ? "request" : "requests"} · ended {agoSaid(update.thread.updated)}
             </>
           )}
         </div>
@@ -237,7 +243,11 @@ export function DocUpdateView({ repo, id, tools }: { repo: string; id: string; t
                 <button type="button" className="doc-lesson-link" onClick={() => go({ kind: "docupdate", repo, id: l.proposal })}>
                   <code>{l.path}</code> · {l.why}
                 </button>
-                {quote(l.id) && <blockquote className="doc-quote">{quote(l.id)}</blockquote>}
+                {quote(l.id) && (
+                  <blockquote className="doc-quote">
+                    <Quoted text={quote(l.id)} />
+                  </blockquote>
+                )}
               </li>
             ))}
           </ul>
@@ -258,12 +268,16 @@ export function DocUpdateView({ repo, id, tools }: { repo: string; id: string; t
                 {edit.recurs!.map((r) => (
                   <span key={r.key} className="doc-edit-recur">
                     {r.agent === "transcript" ? "Transcript" : threadSource(r.agent)}
-                    {r.started ? ` · ${r.started.slice(0, 10)}` : ""} · “{r.title}”
+                    {r.started ? ` · ${day(r.started)}` : ""} · “{r.title}”
                   </span>
                 ))}
               </div>
             )}
-            {edit.evidence && <blockquote className="doc-quote">{edit.evidence}</blockquote>}
+            {edit.evidence && (
+              <blockquote className="doc-quote">
+                <Quoted text={edit.evidence} />
+              </blockquote>
+            )}
             {(edit.unverified?.length ?? 0) > 0 && (
               <p className="doc-look">
                 Not found in this checkout: <Names of={edit.unverified!} />. The agent may have taken{" "}

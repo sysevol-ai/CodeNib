@@ -231,7 +231,7 @@ export function Origin({
                       <button
                         key={n}
                         type="button"
-                        className="origin-ref"
+                        className="sb-link origin-ref"
                         title={`Open #${n} on GitHub`}
                         onClick={() => void backend.openExternal(`https://github.com/${remote}/issues/${n}`)}
                       >

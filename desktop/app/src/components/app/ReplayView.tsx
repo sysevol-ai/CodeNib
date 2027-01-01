@@ -5,6 +5,7 @@ import { ago } from "@/lib/model";
 import { message } from "@/lib/backend";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { day } from "@/lib/when";
 import { askedFor, mainAsk, rowsOf, titled, type Mark, type Step, type Story, type Talks } from "@/lib/replay";
 import { IconButton } from "./IconButton";
 import { NotOpened } from "./NotOpened";
@@ -16,8 +17,6 @@ const SPEEDS = [1, 2, 4] as const;
 const STEP_MS = 1500;
 /** The room the story beside the field is given, as dragged. */
 const WIDE = "codenib.replay-width";
-
-const day = (date: string) => new Date(date).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 /** How wide words are, in Latin letters: a Chinese character takes two. */
 const wide = (words: string) => words.length + (words.match(/[\u2e80-\uffef]/g)?.length ?? 0);

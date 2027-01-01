@@ -294,7 +294,7 @@ export function AgentPanel({ repo, wide = false }: {
             : running
               ? workingHint(task, agentName(task?.agent))
               : task && planWaits(task)
-                ? "Go ahead, or say what to change in the plan"
+                ? "Go ahead, or say what to change"
                 : task
                   ? "Follow up"
                   : "Ask, or say what to change"

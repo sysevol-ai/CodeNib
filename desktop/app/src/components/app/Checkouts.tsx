@@ -682,17 +682,27 @@ export function NewWorktreeDialog() {
   );
 }
 
-function hostState(h: HostView): { text: string; ok: boolean | null } {
-  if (!h.probed) return { text: h.added ? "Not checked yet" : "Not added", ok: null };
-  if (!h.reachable) return { text: h.error ?? "Did not answer", ok: false };
-  if (!h.version) return { text: `Reachable · CodeNib not installed${h.herdr ? " · herdr" : ""}`, ok: false };
-  if (h.outdated) return { text: `${h.version} · needs an update`, ok: false };
+/** What is known of a machine, and whether it is ready: it is not ("no") when it
+ *  does not answer, and it needs something from the person first ("look") when
+ *  CodeNib there is missing or old. */
+function hostState(h: HostView): { text: string; ok?: "yes" | "look" | "no" } {
+  if (!h.probed) return { text: h.added ? "Not checked yet" : "Not added" };
+  if (!h.reachable) return { text: h.error ?? "Did not answer", ok: "no" };
+  if (!h.version) return { text: `Reachable · CodeNib not installed${h.herdr ? " · herdr" : ""}`, ok: "look" };
+  if (h.outdated) return { text: `${h.version} · needs an update`, ok: "look" };
   const agents = h.agents.filter((a) => a.installed && a.signed_in).map((a) => agentName(a.id));
   const stale = h.agents.filter((a) => a.problem).map((a) => `${agentName(a.id)} needs an update`);
   return {
     text: `${h.version}${agents.length ? ` · ${agents.join(", ")} signed in` : " · no agent signed in"}${stale.map((t) => ` · ${t}`).join("")}${h.herdr ? " · herdr" : ""}`,
-    ok: true,
+    ok: "yes",
   };
+}
+
+/** What is said of a machine in its own row, which has its name already: the
+ *  sentence goes on from the name instead of saying it again. */
+function afterName(name: string, text: string): string {
+  if (text.startsWith(`${name} `)) return text.slice(name.length + 1);
+  return text.startsWith(`${name}'s `) ? `Its ${text.slice(name.length + 3)}` : text;
 }
 
 /** SSH hosts in the Accounts dialog: add, check, install CodeNib. */
@@ -735,10 +745,10 @@ export function HostsSection() {
             const state = hostState(h);
             return (
               <li key={h.alias} className="host-row" data-added={h.added ? "yes" : "no"}>
-                <span className="sb-dot" data-ok={state.ok === null ? undefined : state.ok ? "yes" : "no"} />
+                <span className="sb-dot" data-ok={state.ok} />
                 <span className="host-what">
                   <span className="host-name">{h.alias}</span>
-                  <span className="host-state">{state.text}</span>
+                  <span className="host-state">{afterName(h.alias, state.text)}</span>
                 </span>
                 <span className="host-actions">
                   {!h.added && (
@@ -759,6 +769,7 @@ export function HostsSection() {
                   {h.added && h.probed && h.reachable && (!h.version || h.outdated) && (
                     <Button
                       size="sm"
+                      variant="outline"
                       disabled={checking === h.alias}
                       title={
                         h.outdated
@@ -947,11 +958,11 @@ export function HostSide({
           disabled={disabled}
         />
         {state && (
-          <span className="add-sub" data-ok={state.ok === null ? undefined : state.ok ? "yes" : "no"}>
+          <span className="add-sub" data-ok={state.ok}>
             {chosen && !chosen.probed ? "Connecting…" : state.text}
             {chosen?.probed && chosen.reachable && (!chosen.version || chosen.outdated) && (
               <>
-                {" "}
+                {" · "}
                 <button type="button" className="sb-link" onClick={() => void install()} disabled={installing || disabled}>
                   {installing ? (
                     <>
@@ -967,7 +978,17 @@ export function HostSide({
             )}
           </span>
         )}
-        {installLog && <pre className="add-log">{installLog}</pre>}
+        {installLog && (
+          <>
+            <span className="add-sub" data-ok="no">
+              CodeNib did not install on {host}. What it said last:
+            </span>
+            {/* Why it stopped is at its end. */}
+            <pre className="add-log" ref={(log) => log?.scrollTo(0, log.scrollHeight)}>
+              {installLog}
+            </pre>
+          </>
+        )}
       </label>
       <div className="add-field add-path">
         <label className="add-label" htmlFor="host-path">

@@ -12,7 +12,9 @@ import { showSource, showsSource, takeWanted, wantTool, type LineTool } from "@/
 import { placeOf } from "@/lib/openFiles";
 import { useShown, withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
+import { day, longAgo } from "@/lib/when";
 import { CODE_VIEW, flipCodeView, useCodeView } from "@/lib/codeView";
+import { titleFirst } from "@/lib/markdownPlugins";
 import { seekStep } from "@/lib/wrote";
 import type { LineNote } from "./blame";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -41,26 +43,6 @@ interface Blame {
   error?: string;
   runs: { start: number; end: number; sha: string }[];
   commits: Record<string, BlameCommit>;
-}
-
-/** "Nov 28", or "Nov 28, 2025" for another year. */
-function shortDay(iso: string): string {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return "";
-  const year = at.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
-  return at.toLocaleDateString(undefined, { month: "short", day: "numeric", year });
-}
-
-/** "3 days ago", "1 month ago": how old a line's last change is. */
-function longAgo(iso: string): string {
-  const then = Date.parse(iso);
-  if (!Number.isFinite(then)) return "";
-  const days = Math.floor((Date.now() - then) / 86_400_000);
-  const say = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
-  if (days < 1) return "today";
-  if (days < 30) return say(days, "day");
-  if (days < 365) return say(Math.floor(days / 30), "month");
-  return say(Math.floor(days / 365), "year");
 }
 
 /** Who last changed each line of a file's text, as it is on disk. */
@@ -105,7 +87,7 @@ function useBlame(repo: string, file: string, at: string, text: string | null) {
           when: c.uncommitted ? "now" : ago(c.date),
           ...(c.uncommitted
             ? { text: `${who}, not committed`, title: `Not committed yet${in_}` }
-            : { text: `${who}, ${longAgo(c.date)}`, title: `${c.subject}\n${c.author} · ${shortDay(c.date)} · ${c.sha.slice(0, 10)}${in_}` }),
+            : { text: `${who}, ${longAgo(c.date)}`, title: `${c.subject}\n${c.author} · ${day(c.date)} · ${c.sha.slice(0, 10)}${in_}` }),
         };
         made.set(c.sha, note);
         return note;
@@ -198,7 +180,7 @@ function MarkdownFile({ repo, file, at, checkout }: { repo: string; file: string
   if (text === null) return <p className="empty-wait">Reading {file.split("/").pop()}…</p>;
   return (
     <article className="article md-file">
-      <Markdown whole text={text} repo={repo} at={at} onPage={(page) => go({ kind: "page", repo, page, checkout })} />
+      <Markdown whole text={titleFirst(text)} repo={repo} at={at} onPage={(page) => go({ kind: "page", repo, page, checkout })} />
     </article>
   );
 }

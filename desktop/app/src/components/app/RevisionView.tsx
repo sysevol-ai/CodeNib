@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { message } from "@/lib/backend";
-import { agentName, ago } from "@/lib/model";
+import { agentName } from "@/lib/model";
+import { agoSaid } from "@/lib/when";
 import { repoPath, useStore } from "@/lib/store";
 import { Markdown } from "./markdown";
 import { StatusMark } from "./StatusMark";
@@ -57,7 +58,7 @@ export function RevisionView({ repo, id, tools }: { repo: string; id: string; to
       <div className="review-head">
         <div className="note-who">
           <StatusMark status={need} />
-          Wiki · {revision.page_title} · you commented {ago(new Date(revision.created * 1000).toISOString())} ago
+          Wiki · {revision.page_title} · you commented {agoSaid(new Date(revision.created * 1000).toISOString())}
         </div>
         <h1 className="review-title">
           Improve this passage. <span className="two-tone">“{revision.quote.slice(0, 80)}”</span>

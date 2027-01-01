@@ -189,11 +189,32 @@ body,
   margin-top: 2px;
 }
 
-.article blockquote {
+/* Words quoted in a document or an answer stand in from the writer's own,
+   after the line every quotation has. */
+:is(.article, .note-md) blockquote {
   margin: 0;
-  padding-left: 14px;
-  border-left: 1px solid var(--line);
+  padding-left: 12px;
+  border-left: 2px solid var(--line); /* design: a quotation */
   color: var(--ink-2);
+}
+
+.note-md blockquote {
+  margin: 8px 0 12px;
+}
+
+.article blockquote > * + * {
+  margin-top: 8px;
+}
+
+/* What it is there for, as `> [!NOTE]` says: a line over its words. */
+:is(.article, .note-md) .md-alert {
+  margin-bottom: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.article .md-alert + * {
+  margin-top: 0;
 }
 
 .article strong {
@@ -244,15 +265,20 @@ body,
   text-align: left;
   font-weight: 600;
   color: var(--ink-2);
-  border-bottom: 1px solid var(--line-strong, var(--line));
+  border-bottom: 1px solid var(--line-strong);
   padding: 6px 24px 6px 0;
+  vertical-align: bottom;
 }
 
-/* A cell keeps a readable width; a wide table scrolls sideways instead of
-   wrapping every cell to a word or two. */
-.md-table th,
-.md-table td {
-  min-width: 8em;
+/* A cell that holds a sentence keeps room to read it, and a header of a few
+   words the room for two lines; the table scrolls sideways when there is not
+   enough. A word or a number takes what it needs. */
+.md-table [data-holds="sentence"] {
+  min-width: 10em;
+}
+
+.md-table th[data-holds="words"] {
+  min-width: 5em;
 }
 
 .md-table td {
@@ -724,9 +750,9 @@ button.sb-service:hover {
 
 .src-mark.cite:hover,
 .src-mark.cite[data-state="open"] {
-  border-color: var(--nib-line);
+  border-color: var(--line-strong);
   background: var(--hover);
-  color: var(--nib);
+  color: var(--ink);
 }
 
 /* ---------- a page its writer did not finish ---------- */
@@ -830,7 +856,7 @@ button.sb-service:hover {
 }
 
 .src-mark.rail-source:hover {
-  color: var(--nib);
+  color: var(--ink);
 }
 
 .rail-count {
@@ -1335,21 +1361,17 @@ button.sb-service:hover {
   flex: none;
 }
 
+/* What a row tells at its end is words, without a box around them. */
 .co-tag,
 .co-host {
   font-size: 13px;
-  line-height: 16px;
-  padding: 0 4px;
-  border-radius: 3px;
-  border: 1px solid var(--line);
-  color: var(--ink-2);
+  line-height: 20px;
+  color: var(--muted-ink);
   white-space: nowrap;
 }
 
 .co-host {
-  border-style: dashed;
-  color: var(--muted-ink);
-  max-width: 80px;
+  max-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1577,6 +1599,10 @@ button.sb-service:hover {
   color: var(--danger);
 }
 
+.add-sub[data-ok="look"] {
+  color: var(--warn);
+}
+
 .add-sub[data-ok="yes"] {
   color: var(--ok);
 }
@@ -1622,10 +1648,14 @@ button.sb-service:hover {
   margin-right: -8px;
 }
 
-.host-command {
+.host-row .host-command {
   grid-column: 2 / -1;
   display: flex;
-  gap: 6px;
+  gap: 8px;
+}
+
+.sb-dot[data-ok="look"] {
+  background: var(--warn);
 }
 
 .sb-dot[data-ok="no"] {
@@ -1850,6 +1880,10 @@ button.sb-service:hover {
 
 .tp-checks.is-bad .tp-checks-head > svg:first-child {
   color: var(--danger);
+}
+
+button.tp-checks-head:hover .tp-group-chev {
+  color: var(--ink);
 }
 
 .tp-checks-head .tp-group-chev {
@@ -2232,6 +2266,14 @@ button.sb-service:hover {
   margin-top: 2px;
 }
 
+.note-md li > :is(ul, ol) {
+  margin: 2px 0 0;
+}
+
+.note-md hr {
+  margin: 16px 0;
+}
+
 /* Sources: the name keeps its width; a long path gives way, cut at its start
    so the file name stays visible. */
 .sources li {
@@ -2326,10 +2368,14 @@ button.sb-service:hover {
 .tp-group-head:hover {
   color: var(--ink);
 }
+/* What the agent is at gives way before what the steps were, and that breaks
+   into a second line before it is cut: a failure is told at its end. */
 .tp-group-what {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .tp-group-live {
+  flex: 0 1000000 auto;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -2437,6 +2483,10 @@ button.sb-service:hover {
   min-width: 0;
   flex: 0 1 auto;
   text-align: left;
+}
+.tp-tool-command:not(:disabled):hover,
+.tp-tool-command:not(:disabled):hover ~ .tp-tool-more {
+  color: var(--ink);
 }
 .tp-tool-command .tp-command {
   display: block;
@@ -2711,18 +2761,15 @@ code.md-file:hover {
 .add-git {
   font-size: 13px;
   color: var(--muted-ink);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 0 5px;
 }
 .add-log {
   margin: 4px 0 0;
-  padding: 8px;
+  padding: 10px 12px;
   max-height: 140px;
   overflow: auto;
   font-size: 13px;
   white-space: pre-wrap;
-  background: var(--hover);
+  background: var(--code-bg);
   border-radius: 6px;
 }
 .add-sub .sb-link svg {
@@ -2824,7 +2871,7 @@ code.md-file:hover {
 }
 
 .arch-node:hover {
-  border-color: var(--nib);
+  border-color: var(--line-strong);
 }
 
 .arch-node.is-on {
@@ -2919,8 +2966,8 @@ code.md-file:hover {
 }
 
 .arch-symbol:hover {
-  border-color: var(--nib);
-  color: var(--nib);
+  border-color: var(--line-strong);
+  color: var(--ink);
 }
 
 .arch-foot {
@@ -2998,7 +3045,7 @@ code.md-file:hover {
   min-width: 0;
   padding: 4px 6px;
   border-radius: 6px;
-  background: var(--nib-soft);
+  background: var(--plate);
   font-size: 13px;
   color: var(--ink);
 }
@@ -3065,7 +3112,7 @@ code.md-file:hover {
 }
 
 .blame-who:hover .blame-subject {
-  color: var(--nib);
+  color: var(--ink);
   text-decoration: underline;
 }
 
@@ -3930,17 +3977,6 @@ code.md-file:hover {
   margin: 0 0 8px;
 }
 
-.tv-parent {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  max-width: 28ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: bottom;
-}
-
 .palette-step {
   display: grid;
   min-width: 0;
@@ -4552,12 +4588,9 @@ mark.match,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0 5px;
-  border-radius: 6px;
-  background: var(--nib-soft);
-  color: var(--nib);
+  color: var(--muted-ink);
   font-size: 13px;
-  line-height: 16px;
+  line-height: 20px;
 }
 
 .tag-foot {
@@ -4574,7 +4607,7 @@ mark.match,
 .inbox-tag {
   padding: 1px 8px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 4px;
   color: var(--ink-2);
   font-size: 13px;
   line-height: 20px;
@@ -4582,18 +4615,12 @@ mark.match,
 
 .inbox-tag:hover {
   color: var(--ink);
-  border-color: var(--muted-ink);
-}
-
-.inbox-tag[aria-pressed="true"] {
-  background: var(--nib-soft);
-  border-color: var(--nib-line);
-  color: var(--nib);
+  background: var(--hover);
 }
 
 .task-tag {
-  margin-left: 6px;
-  color: var(--nib);
+  margin-left: 8px;
+  color: var(--muted-ink);
 }
 
 /* Docs that link to the changed lines: they may now be out of date. */
@@ -5064,15 +5091,18 @@ mark.match,
   color: var(--ink);
 }
 
-/* What someone said, in a thread or about a passage: its words stand on the
-   edge and the line that marks them before it. */
-.doc-quote {
+/* What someone said, in a thread or about a passage, drawn as a quotation in a
+   document is: the line on the edge and the words after it. */
+.doc-quote,
+.doc-lesson-quote {
+  display: block;
   max-width: 720px;
-  margin: 0 0 0 -14px;
+  margin: 0;
   padding-left: 12px;
   border-left: 2px solid var(--line); /* design: a quotation */
   color: var(--ink-2);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .review-head > .doc-quote {
@@ -5130,13 +5160,6 @@ mark.match,
 .doc-lesson-link:hover {
   color: var(--ink);
   text-decoration: underline;
-}
-
-.doc-lesson-quote {
-  display: block;
-  padding-left: 10px;
-  border-left: 2px solid var(--line-soft); /* design: a quotation */
-  color: var(--muted-ink);
 }
 
 .doc-edit-recurs {

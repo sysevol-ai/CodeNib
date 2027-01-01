@@ -85,8 +85,8 @@
     .tp-head-all,
     .tp-tool-command,
     .tp-checks-again,
-    .tp-impact-row,
     .tp-handed,
+    .sub-asked > button,
     [data-slot="button"][data-variant="default"],
     [data-slot="button"][data-variant="link"]
   ):focus-visible {

@@ -379,6 +379,10 @@
   color: var(--muted-ink);
 }
 
+.ag-about:hover {
+  color: var(--ink);
+}
+
 /* Its words on the page's edge; its mark, where it has one, in the 24px
    before them. The line of its keys, seen when it is pointed at, is most of
    the room before the next. */
@@ -387,15 +391,18 @@
   padding-left: 24px;
 }
 
+/* What waits for the person, over the line they write on: a row whose words
+   stand where the thread's do, its ground 8px out. */
 .ag-diff {
   flex: none;
   display: flex;
   justify-content: space-between;
-  margin: 0 12px 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  gap: 16px;
+  margin: 0 -8px 0 16px;
+  padding: 2px 8px;
+  border-radius: 4px;
   font-size: 13px;
+  line-height: 20px;
   color: var(--ink-2);
 }
 
@@ -545,7 +552,9 @@
   color: var(--muted-ink);
 }
 
-.ag-chip-quote {
+/* The words picked give way before the name of the page they are on. */
+.ag-chip > .ag-chip-quote {
+  flex: 0 1000000 auto;
   color: var(--muted-ink);
 }
 
@@ -1029,11 +1038,6 @@
 .fork-pick:hover {
   color: var(--ink);
   background: var(--hover);
-}
-
-.fork-pick[aria-pressed="true"] {
-  color: var(--nib);
-  background: var(--nib-soft);
 }
 
 .nt-note {
