@@ -694,7 +694,7 @@ def main() -> int:
     elif "Follow the search" in prompt:
         answer = follow(say, tool, came, "just begun" in prompt)
     elif "Read them against each other" in prompt:
-        changes = "Each version is a commit" in prompt
+        changes = "A version that changed files is a commit" in prompt
         answer = COMPARED_CHANGES if changes else COMPARED
     elif "Unroll this one" in prompt:
         # Goes on with that kernel, and leaves measuring it to the person.
