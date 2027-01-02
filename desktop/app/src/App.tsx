@@ -12,6 +12,7 @@ import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { PythonDialog } from "@/components/app/PythonDialog";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
 import { TaskLine, TaskTools, TaskView } from "@/components/app/TaskPane";
+import { ArchivedThreads } from "@/lib/archive";
 import { WaitingMessages } from "@/lib/followUp";
 import { WaitingThreads } from "@/lib/sending";
 import { taskTitle, versionsOf } from "@/lib/model";
@@ -672,6 +673,7 @@ export default function App() {
           <CommandPalette />
           <OutlinePalette />
           <WaitingMessages />
+          <ArchivedThreads />
           <WaitingThreads />
           <ForkDialog />
           <ShortcutsDialog />

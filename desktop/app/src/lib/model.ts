@@ -710,9 +710,12 @@ export function laneNeed({ task, versions, compare }: Lane, annotations: Annotat
   return needs.includes("needs") ? "needs" : needs.includes("done") ? "done" : "failed";
 }
 
-/** How many of them wait for the person. */
-export function needing(notes: Pick<NotesState, "tasks" | "annotations"> | null | undefined): number {
-  return notes ? lanesOf(notes.tasks).filter((l) => laneNeed(l, notes.annotations) === "needs").length : 0;
+/** All tasks of one place in a list. */
+export const tasksIn = ({ task, versions, compare }: Lane): Task[] => [...(versions.length ? versions : [task]), ...(compare ? [compare] : [])];
+
+/** How many of them wait for the person, without those that are `away`. */
+export function needing(notes: Pick<NotesState, "tasks" | "annotations"> | null | undefined, away: (ids: string[]) => boolean = () => false): number {
+  return notes ? lanesOf(notes.tasks).filter((l) => laneNeed(l, notes.annotations) === "needs" && !away(tasksIn(l).map((t) => t.id))).length : 0;
 }
 
 /** A task's name: the one the person gave it, else its own words. */
@@ -748,6 +751,9 @@ export interface RecentThread {
    *  card, the ids of its versions, and how many have ended. */
   versions?: { card: string; ids: string[]; ended: number; compare?: string };
 }
+
+/** The ids of the threads a row stands for. */
+export const idsOf = (t: Pick<RecentThread, "id" | "versions">): string[] => t.versions?.ids ?? [t.id];
 
 const NEED_ORDER: Record<Need, number> = { working: 0, needs: 1, failed: 2, done: 3 };
 

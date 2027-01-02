@@ -4,9 +4,10 @@
 
 import { useEffect, useRef } from "react";
 import { backend, hostOf, pathOf, type AgentStatus, type HostView, type RepoView, type WriterId } from "./backend";
-import { agentName, mergeThreads, needing, recentThreads, taskTitle, type NotesState, type RecentThread, type Task } from "./model";
+import { agentName, idsOf, mergeThreads, needing, recentThreads, taskTitle, type NotesState, type RecentThread, type Task } from "./model";
 import { repoPath, useStore, type RepoData } from "./store";
 import { taskEffort, taskMode, taskModel } from "./taskModel";
+import { isArchived } from "./threadMarks";
 
 type Data = Record<string, RepoData>;
 
@@ -136,10 +137,12 @@ export function projectThreads(all: RepoView[], data: Data): ListedThread[] {
   return mergeThreads(lists, (t) => t.task);
 }
 
-/** How many of its threads wait for the person: of a project that is not open,
- *  as last seen. */
-export function needsIn(d: Data[string] | undefined): number {
-  return d?.notes ? needing(d.notes) : (d?.recent ?? []).filter((t) => t.need === "needs").length;
+/** How many threads of the project at *repo* wait for the person, without the
+ *  archived ones: of a project that is not open, as last seen. */
+export function needsIn(repo: string, data: Data): number {
+  const d = data[repo];
+  const away = (ids: string[]) => isArchived(repo, ids);
+  return d?.notes ? needing(d.notes, away) : (d?.recent ?? []).filter((t) => t.need === "needs" && !away(idsOf(t))).length;
 }
 
 /** The latest a person worked on, first; one with no thread stays in its place

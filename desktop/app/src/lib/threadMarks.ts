@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import type { Need } from "./model";
 
 /** Threads pinned to the top of a repository's list, threads archived out of
  *  it and off the board (*Archived* there lists them), those whose finished subthreads are folded away, and
@@ -48,18 +47,19 @@ export function useMarksVersion(): number {
   return useSyncExternalStore(subscribe, () => version);
 }
 
-/** Put a thread that ended out of the lists, or back. */
-export function archiveThread(repo: string, thread: string, on = true) {
+/** Put a thread out of the lists, or back; of a card with several versions,
+ *  all of them. */
+export function archiveThread(repo: string, threads: string[], on = true) {
   changeMarks(repo, (m) => {
-    const without = (ids: string[]) => ids.filter((x) => x !== thread);
-    return { ...m, pinned: on ? without(m.pinned) : m.pinned, archived: on ? [...without(m.archived), thread] : without(m.archived) };
+    const without = (ids: string[]) => ids.filter((x) => !threads.includes(x));
+    return { ...m, pinned: on ? without(m.pinned) : m.pinned, archived: on ? [...without(m.archived), ...threads] : without(m.archived) };
   });
 }
 
-/** Whether a thread is out of the lists: never one that works or waits for
- *  the person, whatever its mark says. */
-export function isArchived(repo: string, thread: string, need: Need): boolean {
-  return (need === "done" || need === "failed") && readMarks(repo).archived.includes(thread);
+/** Whether a thread, or the card these are versions of, is out of the lists. */
+export function isArchived(repo: string, threads: string[]): boolean {
+  const { archived } = readMarks(repo);
+  return threads.some((t) => archived.includes(t));
 }
 
 export function useThreadMarks(repo: string) {

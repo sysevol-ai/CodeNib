@@ -1668,6 +1668,12 @@ mark.anchor.is-focus {
   opacity: 0;
 }
 
+/* Beside the button that says one is done with an answer. */
+.board-start + .board-archive {
+  right: 33px;
+  background: var(--raised);
+}
+
 .board-card:is(:hover, :focus-within) .board-archive {
   opacity: 1;
 }

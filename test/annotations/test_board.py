@@ -26,7 +26,7 @@ from codenib.annotations import (
     versions,
     workspace,
 )
-from codenib.annotations.agents import CommandAgent
+from codenib.annotations.agents import STOPPED, CommandAgent
 from codenib.annotations.hunks import all_hunks, parse_patch
 from codenib.annotations.runner import (
     accept,
@@ -732,6 +732,10 @@ def test_a_card_has_its_versions_compared_once(git_repo: Path, fake_agent) -> No
     tasks.update(two.id, checks={"status": "failed"})
     assert takes.compare_once(git_repo, two.id) is None
     tasks.update(two.id, checks={"status": "passed"})
+    # Nor does stopping one have another agent start.
+    tasks.update(two.id, error=STOPPED)
+    assert takes.compare_once(git_repo, one.id) is None
+    tasks.update(two.id, error="")
 
     made = takes.compare_once(git_repo, two.id)
     assert made is not None and made.compares["versions"] == [one.id, two.id]

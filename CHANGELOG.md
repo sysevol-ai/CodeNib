@@ -22,7 +22,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   CodeNib checks both and marks a change that breaks them. See
   [The board](desktop/README.md#the-board).
 - See every project on one board, or one project on its own, whether or not it is
-  open. Threads you archive leave the board and can be restored from *Archived*.
+  open. Archive any thread to take it off the board and the sidebar: one that is at work
+  is stopped first. *Archived* lists them, to be restored or carried on.
 - Have a card done in two or three versions, each by the agent and model you
   choose, from the same files. Compare them side by side, with those that failed
   the check folded away, and open a pull request with the one you pick, or merge

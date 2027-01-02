@@ -35,6 +35,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, List, Optional
 
+from .agents import STOPPED
 from .model import AnnotationError, AnnotationStore, repo_lock, utc_now
 from .tasks import Task, TaskStore
 
@@ -347,6 +348,8 @@ def compare_once(
             return None
         if any(each.status in ("queued", "running") for each in every):
             return None
+        if any(each.error == STOPPED for each in every):
+            return None  # the person stopped it, and wants no other agent now
         if sum(_comparable(repo, each, state) for each in every) < 2:
             return None  # one may do better at another try
         made = compare(repo, task_id, state, **how)
