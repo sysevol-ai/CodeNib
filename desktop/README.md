@@ -658,6 +658,11 @@ them away. If none passed, open the thread of one and tell its agent what to cha
 Each version has to work without asking you, so a card with several needs *Auto* or
 *Bypass permissions*.
 
+To have more done, drag the card back to *In progress*. Write what to do next, or
+leave it empty to have the task done again, and choose which versions it goes to.
+Each goes on in its own conversation, with the changes it already made; for an
+answer that knows nothing of the last one, write a new card.
+
 ## Repository docs and the Wiki
 
 A repository's own docs are the Wiki's skeleton. The README and the docs under

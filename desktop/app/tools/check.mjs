@@ -941,6 +941,9 @@ for (const name of engines) {
       if (step.reload) await page.reload();
       if (step.hover) await page.locator(step.hover).first().hover();
       if (step.click) await page.locator(step.click).first().click();
+      // drop: the first, dragged onto the top of the second and let go. The
+      // middle of a long one is out of sight, and the page would scroll to it.
+      if (step.drop) await page.locator(step.drop[0]).first().dragTo(page.locator(step.drop[1]).first(), { targetPosition: { x: 60, y: 60 } });
       // drag: an edge, pulled sideways by so many pixels.
       if (step.drag) {
         const box = await page.locator(step.drag[0]).first().boundingBox();

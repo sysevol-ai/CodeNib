@@ -5,6 +5,7 @@
 //   node --experimental-strip-types tools/inbox-check.mts
 import {
   fileThreadRoots,
+  goesOn,
   lanesOf,
   needing,
   recentThreads,
@@ -144,6 +145,12 @@ same("one stopped part way did not pass", outcomeOf({ ...three[0], error: "stopp
 same("its time is that of its turns", [125, 59.7, 1.4, 0.2, 0].map((worked) => tookOf({ worked })), ["2 min", "1 min", "1 s", "1 s", ""]);
 same("nothing run on it is no failure", outcomeOf(unsure, wants), "unsure");
 same("and is said apart", tally([unsure, beyond, broken], wants), "1 of 3 not verified");
+// One handed to another agent goes on without a session, as the service says.
+const sentBack = { worktree: "/w/v1", session: "S" };
+same("which can be sent back", [sentBack, { worktree: "/w/v1", session: "", away: {}, heard_to: -1 }, { worktree: "/w/v1", heard_to: 0 }, { ...sentBack, diff: { accepted: ["1"] } }, { ...sentBack, diff: { accepted: [] } }, { ...sentBack, status: "running" as const }].map((more) => goesOn(version(1, more), wants)), [
+  true, false, true, false, true, false,
+]);
+same("nor does one stopped early need a session then", goesOn(version(1, { status: "failed", error: "stopped by you", diff: undefined, session: "", heard_to: 0 }), wants), true);
 same("words are an answer", outcomeOf(version(3, { status: "done", diff: undefined, checks: undefined }), wants), "answer");
 
 const merged = version(1, { status: "done", take: { card: "C", n: 1, of: 3, picked: true } });

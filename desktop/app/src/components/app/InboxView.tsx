@@ -796,6 +796,7 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
         <TabsContent value="board" className="board">
           <Board
             rows={rows}
+            every={everyRow}
             items={[...items, ...lastSeen]}
             words={words}
             open={open}

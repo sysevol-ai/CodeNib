@@ -211,6 +211,8 @@ export interface Task {
     /** The commit that merged it into the person's branch, and that branch. */
     merged?: string;
     merged_into?: string;
+    /** Hunks of it are in the files of the person already. */
+    accepted?: string[];
   };
   /** The changes it had merged before the one it works on now, oldest first. */
   landed?: { commit: string; into?: string }[];
@@ -251,6 +253,8 @@ export interface Task {
    *  chose: true for the one taken, false for those put away, of which `was`
    *  keeps the status. */
   take?: { card?: string; n?: number; of?: number; picked?: boolean; was?: Task["status"] };
+  /** What the agent of a version said last, once it was asked more. */
+  said?: string;
   /** How many seconds its agent worked and its checks ran, over all turns. */
   worked?: number;
   /** The versions it tried of code that has to be fast, each measured. */
@@ -579,6 +583,18 @@ export function planWaits(task: Task): boolean {
 /** What *Carry out the plan* sends: a go-ahead the agent need not judge. */
 export const GO_AHEAD = { text: "Go ahead: carry out the plan as you wrote it.", go: true };
 
+/** What *Try again* sends: the task once more, in the same conversation. */
+export const TRY_AGAIN = "Try again: do the task once more. Your earlier work is still here; keep what is right and put right what is not.";
+
+/** Whether a version can be sent more words, as the service sees it: one
+ *  handed to another agent has no session yet and still goes on, and one that
+ *  is applied in part does not. */
+export function goesOn(task: Task, annotations: Annotation[]): boolean {
+  if (!hasEnded(task) || task.diff?.accepted?.length || !takesMessages(task, annotations)) return false;
+  // Of one that came from no other machine, `away` is there and empty.
+  return !!task.session || Object.keys(task.away ?? {}).length > 0 || (task.heard_to ?? -1) >= 0;
+}
+
 /** Whether the person left it to the agent to see if code must change. */
 function wasRequest(task: Task, annotations: Annotation[]): boolean {
   return taskInput(task, annotations)?.kind === "request";
@@ -614,7 +630,7 @@ export function takesMessages(task: Task, annotations: Annotation[]): boolean {
   // Handed to another agent since, it has no session yet and still goes on.
   if (wasMerged(task, annotations)) return !!task.session || (task.heard_to ?? -1) >= 0;
   if (task.status === "failed" && task.error === STOPPED)
-    return !!task.session && annotations.filter((a) => task.inputs.includes(a.id)).every((a) => a.kind === "request");
+    return (!!task.session || (task.heard_to ?? -1) >= 0) && annotations.filter((a) => task.inputs.includes(a.id)).every((a) => a.kind === "request");
   return task.status === "done" && isAnswer(task, annotations);
 }
 

@@ -2,19 +2,22 @@ import { AlertTriangle, Archive, Check, CircleDashed, FileText, FolderGit2, Gith
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { message, type RepoView, type WriterId } from "@/lib/backend";
 import { beyondLimits, notVerified, whatFailed } from "@/lib/failed";
-import { agentName, hasEnded, isChecking, planWaits, taskInput, threadRoot, type Annotation, type Card, type DocUpdate, type Maker, type Need, type Task } from "@/lib/model";
+import { followUp } from "@/lib/followUp";
+import { agentName, goesOn, hasEnded, isChecking, planWaits, taskInput, threadRoot, TRY_AGAIN, type Annotation, type Card, type DocUpdate, type Maker, type Need, type Task } from "@/lib/model";
 import { placeName, projectKey, projectsOnce } from "@/lib/machines";
-import { worksAlone } from "@/lib/takes";
+import { outcomeOf, worksAlone } from "@/lib/takes";
 import { repoPath, useStore } from "@/lib/store";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { cn } from "@/lib/utils";
 import { SettingPicks, type Settings } from "./ModelPick";
 import { StatusMark } from "./StatusMark";
+import { madeBy, said } from "./TakesView";
 import { AgentPick, Choice, Pick } from "./WhereBar";
 
 type Column = "todo" | "doing" | "review" | "done";
@@ -75,24 +78,26 @@ type Held = { card: Card; repo: string } | { row: BoardRow; from: Column };
 
 /** What letting go in a column does; null where it cannot be let go. Only a
  *  person puts work in Done, and a change gets there by its review. */
-function dropped(held: Held | null, to: Column): "place" | "start" | "ask" | "review" | "resolve" | "pick" | null {
+function dropped(held: Held | null, to: Column): "place" | "start" | "ask" | "review" | "resolve" | "pick" | "again" | null {
   if (!held) return null;
   if ("card" in held) return to === "todo" ? "place" : to === "doing" ? "start" : null;
   const { row, from } = held;
   if (from !== "review") return null;
-  if (row.versions.length) return to === "done" ? "pick" : null;
+  if (row.versions.length) return to === "done" ? "pick" : to === "doing" ? "again" : null;
   if (to === "doing" && row.task.kind === "change") return "ask";
   if (to !== "done") return null;
   if (row.task.status === "needs_review") return "review";
   return row.need === "needs" ? "resolve" : null;
 }
 
-const SAYS = { place: "", start: "Start it", ask: "Say what to change", review: "Merge or open a pull request", resolve: "Done with it", pick: "Pick a version" };
+const SAYS = { place: "", start: "Start it", ask: "Say what to change", review: "Merge or open a pull request", resolve: "Done with it", pick: "Pick a version", again: "Send it back" };
 
 /** The threads of *repos* by how far they are, after what is still to do. A card is written here, starts when it is dragged to *In progress*,
  *  and moves on by itself from there. */
-export function Board({ rows, items, words, open, archive, repos, project }: {
+export function Board({ rows, every, items, words, open, archive, repos, project }: {
   rows: BoardRow[];
+  /** All of them, whatever is searched for. */
+  every: BoardRow[];
   items: BoardItem[];
   words: string[];
   open: (row: BoardRow) => void;
@@ -120,10 +125,21 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
   const named = !project && projects.length > 1;
 
   const [held, setHeld] = useState<Held | null>(null);
+  /** The same from the first moment: WebKit asks a column at once whether it
+   *  takes the card, before the board is drawn with it held, and a no ends it. */
+  const holding = useRef<Held | null>(null);
   const [over, setOver] = useState<Column | null>(null);
   /** The card the held one would stand before; "" for the end. */
   const [before, setBefore] = useState("");
   const [editing, setEditing] = useState<{ repo: string; card?: Card } | null>(null);
+  const [again, setAgain] = useState("");
+  // As it is now: its versions can go on, or one be picked, meanwhile.
+  const sentBack = every.find((r) => r.versions.length && keyOf(r) === again);
+  const gone = !!again && !sentBack;
+  // Put away meanwhile: it does not ask again once it is brought back.
+  useEffect(() => {
+    if (gone) setAgain("");
+  }, [gone]);
   const starting = useRef(new Set<string>());
 
   const act = async (repo: string, method: "POST" | "PATCH", path: string, body?: object) => {
@@ -158,6 +174,7 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
   };
 
   const drop = (to: Column) => {
+    const held = holding.current;
     const does = dropped(held, to);
     if (held && "card" in held) {
       if (does === "place") place(held.repo, held.card);
@@ -165,6 +182,7 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
     } else if (held) {
       const { repo, task } = held.row;
       if (does === "pick") open(held.row);
+      if (does === "again") setAgain(keyOf(held.row));
       if (does === "ask") go({ kind: "task", repo, task: task.id });
       if (does === "review") go({ kind: "review", repo, task: task.id });
       if (does === "resolve") resolve(held.row);
@@ -172,6 +190,7 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
     letGo();
   };
   const letGo = () => {
+    holding.current = null;
     setHeld(null);
     setOver(null);
     setBefore("");
@@ -181,8 +200,9 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
     onDragStart: (e: DragEvent) => {
       e.dataTransfer.effectAllowed = "move";
       e.dataTransfer.setData("application/x-codenib-card", id);
+      holding.current = what;
       // Safari takes the picture of the card first, and only then the change.
-      window.setTimeout(() => setHeld(what));
+      window.setTimeout(() => setHeld(holding.current));
     },
     onDragEnd: letGo,
   });
@@ -206,7 +226,7 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
             className={cn("board-col", does && "takes", does && over === key && "is-over")}
             aria-label={label}
             onDragOver={(e) => {
-              if (!does) return;
+              if (!dropped(holding.current, key)) return;
               e.preventDefault();
               e.dataTransfer.dropEffect = "move";
               setOver(key);
@@ -214,7 +234,7 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
             }}
             onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver((was) => (was === key ? null : was))}
             onDrop={(e) => {
-              if (!does) return;
+              if (!dropped(holding.current, key)) return;
               e.preventDefault();
               drop(key);
             }}
@@ -340,6 +360,7 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
           onClose={() => setEditing(null)}
         />
       )}
+      {sentBack && <AgainDialog key={again} row={sentBack} onClose={() => setAgain("")} />}
     </>
   );
 }
@@ -450,6 +471,100 @@ function By({ repo, maker, onChange }: { repo: string; maker: Maker; onChange: (
       <AgentPick repo={repo} agent={settings.agent} onPick={(agent) => onChange(usual(agent))} />
       <SettingPicks repo={repo} settings={settings} />
     </>
+  );
+}
+
+/** The card a row is of, whichever of its versions stands for it. */
+const keyOf = (row: BoardRow) => `${row.repo} ${row.task.take?.card}`;
+
+/** Send the versions of a card back to work: with words for them, or with none
+ *  to do the task once more. Each goes on in its own conversation. */
+function AgainDialog({ row: { repo, title, versions }, onClose }: { row: BoardRow; onClose: () => void }) {
+  const { data, call, refreshNotes, refreshCheckouts } = useStore();
+  const annotations = data[repo]?.notes?.annotations ?? [];
+  const all = versions.map((task) => ({ task, can: goesOn(task, annotations) }));
+  const [chosen, setTo] = useState(() => all.filter((v) => v.can).map((v) => v.task.id));
+  const to = all.filter((v) => v.can && chosen.includes(v.task.id)).map((v) => v.task.id);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const words = text.trim();
+  const ready = to.length > 0 && !sending;
+  // Closing takes nothing back of what is being sent.
+  const close = () => !sending && onClose();
+  const send = async () => {
+    if (!ready) return;
+    setSending(true);
+    const unsent: string[] = [];
+    for (const { task } of all.filter((v) => to.includes(v.task.id))) {
+      try {
+        await followUp(call, data[repo], repo, task, words || TRY_AGAIN);
+      } catch (e) {
+        unsent.push(task.id);
+        toast.error(`Version ${task.take?.n}: ${message(e)}`);
+      }
+    }
+    // First the dialog: its card moves on with what is asked for now.
+    if (!unsent.length) onClose();
+    await Promise.all([refreshNotes(repo), refreshCheckouts(repo)]);
+    if (!unsent.length) return;
+    // The words stay, for those that did not get them.
+    setTo(unsent);
+    setSending(false);
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogContent className="add-dialog card-dialog">
+        <DialogHeader>
+          <DialogTitle>Back to work</DialogTitle>
+          <DialogDescription className="again-title" title={title}>
+            {title}
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+        >
+          <Textarea
+            autoFocus
+            value={text}
+            placeholder="What to do next. Leave it empty to have the task done again."
+            aria-label="What to do next"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+          />
+          <div className="again-to" role="group" aria-label="Which versions">
+            {all.map(({ task, can }) => (
+              <label key={task.id}>
+                <Checkbox
+                  checked={to.includes(task.id)}
+                  disabled={!can || sending}
+                  onCheckedChange={(on) => setTo((was) => (on ? [...was, task.id] : was.filter((id) => id !== task.id)))}
+                />
+                <span>
+                  Version {task.take?.n}
+                  <small>{[madeBy(task), can || !hasEnded(task) ? said(task, outcomeOf(task, annotations)).words : "Its conversation cannot go on"].join(" · ")}</small>
+                </span>
+              </label>
+            ))}
+          </div>
+          <DialogFooter className="card-foot">
+            <Button type="button" variant="ghost" disabled={sending} onClick={close}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!ready} title={to.length ? `Runs ${to.length} ${to.length === 1 ? "agent" : "agents"}` : "Choose a version first"}>
+              {words ? "Send" : "Try again"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
