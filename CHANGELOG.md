@@ -213,6 +213,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Changed
 
+- In the Mac app the line at the top of a long thread no longer counts and lists
+  your messages while the side pane shows them under *In this thread*.
 - Claude Code, Codex and Antigravity show their logos wherever the Mac app names
   the agent to choose: under a new thread, at a thread's foot, when forking, in
   a reply on a Wiki page, and in Accounts.
@@ -326,6 +328,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- `codenib app read` shows how many lines a change removes from each file. It
+  always said `-0`.
 - The Wiki no longer answers "Internal Server Error" while CodeNib updates the
   index of a project whose files changed right after it was opened. It asks the
   window to try again until the new index is there. An index whose files do not
