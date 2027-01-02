@@ -1785,14 +1785,21 @@ mark.anchor.is-focus {
 
 .again-to {
   display: grid;
-  gap: 10px;
+  gap: 2px;
 }
 
 .again-to label {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  margin: 0 -8px;
+  padding: 4px 8px;
+  border-radius: 4px;
   font-size: 13px;
+}
+
+.again-to label:hover:not(:has(:disabled)) {
+  background: var(--hover);
 }
 
 .again-to label > button {
