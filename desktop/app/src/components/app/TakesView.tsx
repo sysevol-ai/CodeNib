@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, FlaskConical, GitMerge, GitPullRequest, LoaderCircle, MessageSquare, Scale, Undo2 } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Check, ChevronDown, ChevronRight, CircleDashed, FlaskConical, GitMerge, GitPullRequest, LoaderCircle, MessageSquare, Undo2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -216,7 +216,7 @@ function CompareBy({ repo, versions, again, disabled, onPick }: { repo: string; 
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button size="sm" variant="outline" disabled={disabled || !ordered.length} title="Another agent reads the answers and checks where they differ">
-          <Scale />
+          <ArrowLeftRight />
           {again ? "Compare again" : "Compare"}
           <ChevronDown />
         </Button>
