@@ -236,7 +236,7 @@ function Compared({ repo, task, versions, annotations }: { repo: string; task: T
   const { go } = useStore();
   const found = annotations.filter((a) => a.task === task.id && (a.kind === "answer" || a.kind === "summary")).pop();
   const works = !hasEnded(task);
-  const since = versions.some((v) => task.compares?.versions?.includes(v.id) && (v.finished ?? "") > task.created);
+  const since = versions.some((v) => v.status !== "rejected" && (v.finished ?? "") > task.created);
   return (
     <article className="take take-compared" aria-label="Comparison">
       <h3 className="take-head">

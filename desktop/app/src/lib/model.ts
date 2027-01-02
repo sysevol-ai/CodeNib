@@ -693,7 +693,8 @@ export function laneNeed({ task, versions, compare }: Lane, annotations: Annotat
   if (!all.every(hasEnded)) return "working";
   // A comparison that failed takes nothing from the versions.
   const needs = all.map((v) => taskNeed(v, annotations)).filter((n, i) => i < versions.length || n === "needs");
-  return needs.includes("needs") ? "needs" : needs.includes("failed") ? "failed" : "done";
+  // Nor does a version that failed, once the person is done with the others.
+  return needs.includes("needs") ? "needs" : needs.includes("done") ? "done" : "failed";
 }
 
 /** How many of them wait for the person. */
@@ -741,8 +742,9 @@ const NEED_ORDER: Record<Need, number> = { working: 0, needs: 1, failed: 2, done
  *  and waiting for you first, then the latest. Versions of one card are one
  *  thread, unless `each` is asked for. */
 export function recentThreads(notes: Pick<NotesState, "tasks" | "annotations">, each = false): RecentThread[] {
+  // What compares versions that were all put away is theirs all the same.
   const open = notes.tasks.filter((t) => t.status !== "rejected");
-  const lanes: Lane[] = each ? open.map((task) => ({ task, versions: [] })) : lanesOf(open);
+  const lanes: Lane[] = each ? open.map((task) => ({ task, versions: [] })) : lanesOf(notes.tasks).filter((l) => l.task.status !== "rejected");
   // A fork of a version stands under the row that version is in.
   const rowOf = new Map(lanes.flatMap((l) => l.versions.map((v) => [v.id, l.task.id] as const)));
   return lanes

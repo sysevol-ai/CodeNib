@@ -252,7 +252,7 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
                       variant="ghost"
                       className="board-start"
                       aria-label={`Start: ${card.text.split("\n")[0].slice(0, 80)}`}
-                      title={card.takes?.length ? `Start it: runs ${card.takes.length + 1} agents` : "Start it"}
+                      title={card.takes?.length ? `Start it: runs ${card.takes.length + 1} agents${card.compare?.agent ? ", then one that compares" : ""}` : "Start it"}
                       onClick={(e) => {
                         e.stopPropagation();
                         void start(repo, card);

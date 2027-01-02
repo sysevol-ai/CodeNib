@@ -468,7 +468,8 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
     if active is not None and active not in shown:
         shown.append(active)
     # The versions of one card are compared, so they come together.
-    cards = {t.take.get("card") for t in shown if t.take}
+    # They are older than what compares them, and can be out of the last ones.
+    cards = {(t.take or t.compares).get("card") for t in shown} - {None}
     if cards:
         known = {t.id for t in shown}
         shown = [

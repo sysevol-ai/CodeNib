@@ -266,6 +266,14 @@ def test_answers_are_compared_as_part_of_their_card(client: TestClient) -> None:
     assert (done["status"], done["take"]) == ("done", {})
     assert set(done["compares"]["versions"]) == {one["id"], two["id"]}
 
+    # Its versions come with it, however many threads began in between.
+    tasks, last = TaskStore(client.repo), done["id"]
+    for _ in range(25):
+        tasks.save(replace(tasks.get(last), id=new_id(), compares={}))
+    tasks.save(replace(tasks.get(last), id=new_id()))
+    shown = client.get(f"{URL}/annotations").json()["tasks"]
+    assert {one["id"], two["id"]} <= {t["id"] for t in shown}
+
     # It is no version: nothing is refused or put away for it.
     none = client.post(f"{URL}/board/takes/{one['id']}/none")
     assert none.status_code == 200, none.text

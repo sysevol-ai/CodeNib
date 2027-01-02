@@ -606,6 +606,59 @@ def test_a_long_change_is_left_to_be_read_with_git(git_repo: Path, fake_agent) -
     assert told.count("+++ b/calc.py") == 1
 
 
+def test_what_compares_them_reads_what_each_said_last(
+    git_repo: Path, fake_agent
+) -> None:
+    (git_repo / ".gitignore").write_text("*.secret\n")
+    one, two = _pair(git_repo, fake_agent)
+    store, tasks = AnnotationStore(git_repo), TaskStore(git_repo)
+    # A page that cites what it changed has a note of that: not its words.
+    note = store.create(kind="summary", text="A page cites it", on={"page": "p"})
+    tasks.update(one.id, results=[*one.results, note.id], said="And now this")
+    # It left an ignored file, which the person's review shows, and a byte that
+    # is no UTF-8.
+    outside = tasks.run_dir(two.id) / runner.OUTSIDE_PATCH
+    made = subprocess.run(
+        ["git", "diff", "--no-index", "/dev/null", "my.secret"],
+        cwd=_written(git_repo / "my.secret", b"KEY=hunter2\n").parent,
+        capture_output=True,
+    )
+    outside.write_bytes(made.stdout)
+    folder = Path(two.worktree)
+    _written(folder / "calc.py", b"# caf\xe9\n")
+    _git(folder, "commit", "-qam", "More")
+
+    compared = takes.compare(git_repo, one.id)
+    told = takes.to_compare(git_repo, compared)
+    told.encode("utf-8")
+    assert "A page cites it" not in told and store.get(one.results[0]).text in told
+    assert told.count("it said last:\n\nAnd now this") == 1
+    assert "not given here: my.secret" in told and "hunter2" not in told
+
+    # Nor does its agent hear from the board of threads who made which.
+    _run(git_repo, compared, fake_agent)
+    folder = Path(tasks.get(compared.id).worktree or "")
+    assert {p.name for p in takes.others(git_repo, compared) and apart_from(folder)} == {
+        one.id.lower(),
+        two.id.lower(),
+    }
+
+
+def test_what_compares_them_says_which_it_read(git_repo: Path) -> None:
+    one, two, three = _answers(git_repo, 3)
+    made = takes.compare(git_repo, one.id)
+    assert len(made.compares["versions"]) == 3
+    tasks = TaskStore(git_repo)
+    tasks.update(three.id, status="running")  # asked more since
+    takes.to_compare(git_repo, made)
+    assert tasks.get(made.id).compares["versions"] == [one.id, two.id]
+
+
+def _written(path: Path, data: bytes) -> Path:
+    path.write_bytes(data)
+    return path
+
+
 def test_a_card_has_its_versions_compared_once(git_repo: Path, fake_agent) -> None:
     how = {"agent": "codex", "model": "m", "effort": "high", "mode": ""}
     card = board.add(git_repo, "Fix add", takes=[{}], compare=how)

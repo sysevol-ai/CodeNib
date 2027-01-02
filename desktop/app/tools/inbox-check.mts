@@ -154,6 +154,8 @@ const needOf = (tasks: Task[], status = "resolved") => lanesOf(tasks).map((l) =>
 same("a comparison is part of its card", needOf([...said, reads({ status: "running" })]), [["V1", "X1", "working"]]);
 same("its answer waits for the person", needOf([...said, reads({})], "answered"), [["V1", "X1", "needs"]]);
 same("one that failed does not", needOf([...said, reads({ status: "failed" })]), [["V1", "X1", "done"]]);
+same("nor does a version that failed, once the others were read", needOf([...said, version(3, { status: "failed", diff: undefined })]).map((l) => l[2]), ["done"]);
+same("put away, they take it along", recentThreads({ tasks: [...said.map((t) => ({ ...t, status: "rejected" as const })), reads({})], annotations: heard("answered") }), []);
 same("without its card it is a thread", ids([reads({})]), [["X1", 0]]);
 same("the page of answers asks for no pick", [pageName(said, heard("answered")), pageName(three, wants)], ["2 answers", "Pick a version"]);
 
