@@ -154,7 +154,7 @@ def test_the_check_says_who_ran_the_tests(tree: Path, monkeypatch) -> None:
     def never(*args, **kwargs):
         raise AssertionError("the tests ran again")
 
-    monkeypatch.setattr(checks.subprocess, "run", never)
+    monkeypatch.setattr(checks, "run_whole", never)
     found = checks.run_checks(
         tree, tree, tree / "run", base="x", events=_ran(GOOD), by="Claude Code"
     )

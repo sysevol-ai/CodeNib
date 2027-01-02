@@ -34,6 +34,8 @@ PAPER = dict(
     danger="#f77172",  # 6.77
     ok="#5dd68f",  # 10.28
     warn="#f4be4f",  # 11.03
+    docs="#5dcaa5",
+    github="#afa9ec",
     mark="#f4be4f",
     markline="#ad8532",
     addbg="#132a1c",
@@ -106,6 +108,8 @@ def block(t: dict) -> str:
         "--danger": t["danger"],
         "--ok": t["ok"],
         "--warn": t["warn"],
+        "--docs": t["docs"],
+        "--github": t["github"],
         "--mark": t["mark"],
         "--mark-line": t["markline"],
         "--add-bg": t["addbg"],

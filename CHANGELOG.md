@@ -13,6 +13,23 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- Plan work on a board in the Mac app. It takes the Inbox's place and keeps its
+  list as a second tab. Write cards, drag one to *In progress* to start its agent,
+  and see each thread move to *Review* and *Done*. Edits to your docs and GitHub
+  replies wait in *Review* too, each with a coloured sign. A card whose agent
+  changes no file ends as an answer.
+  A card can say which files the change may touch and which command has to pass;
+  CodeNib checks both and marks a change that breaks them. See
+  [The board](desktop/README.md#the-board).
+- See every project on one board, or one project on its own, whether or not it is
+  open. Threads you archive leave the board and can be restored from *Archived*.
+- Have a card done in two or three versions, each by the agent and model you
+  choose, from the same files. Compare them side by side, with those that failed
+  the check folded away, and open a pull request with the one you pick, or merge
+  it; the others can be brought back.
+- CodeNib runs the `test` script of `package.json` after a change to a JavaScript
+  or TypeScript project, as it runs pytest, `go test` and `cargo test`. A change
+  that no test was run on says *Not verified* in its review.
 - Threads in the Mac app can run on Google's Antigravity (`agy`), beside Claude
   Code and Codex: pick it under a new thread, or hand a thread over to it. It
   uses your own sign-in, takes messages while it works, and can plan first or
@@ -289,7 +306,7 @@ All notable user-facing changes are recorded here. CodeNib follows
   now goes on in the same task and session instead of starting a new one.
 - In the Mac app ⌘T lists the tasks of every open repository, ⇧⌘[ and ⇧⌘] step
   through them, ↩ sends a message and ⇧↩ starts a line. An answer you have read
-  leaves *Needs you* by itself, and its row stays where it is while you read.
+  stays in *Review* until you press *Done*.
 - A stale Python graph is now patched by default: `codenib index` and a
   running Wiki rebuild only the changed files with the graph's own builder
   instead of the whole graph. `CODENIB_GRAPH_INCREMENTAL=off` rebuilds in
