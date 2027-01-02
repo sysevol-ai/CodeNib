@@ -23,6 +23,9 @@ PAPER = dict(
     nib="#3db8f0",  # 8.34
     nibsoft="rgba(61, 184, 240, 0.14)",
     nibline="#3db8f0",
+    # Words that are selected, in a file, on a page and in a field: 1.71 on the
+    # page, and ink on it is 9.19.
+    select="#1c4052",
     nibink="#02111a",  # 8.48 on the nib: what stands on something lit
     # A key is neutral, as on an instrument: the one filled key of a page is
     # ink with the page's colour for its word. Colour is for readings and for
@@ -38,6 +41,7 @@ PAPER = dict(
     github="#afa9ec",
     mark="#f4be4f",
     markline="#ad8532",
+    markbg="#2d2617",  # under a word found or noted: a comment on it is 4.62
     addbg="#132a1c",
     addfg="#75da9c",
     delbg="#371819",
@@ -105,6 +109,7 @@ def block(t: dict) -> str:
         "--nib-soft": t["nibsoft"],
         "--nib-line": t["nibline"],
         "--nib-ink": t["nibink"],
+        "--select": t["select"],
         "--danger": t["danger"],
         "--ok": t["ok"],
         "--warn": t["warn"],
@@ -112,6 +117,7 @@ def block(t: dict) -> str:
         "--github": t["github"],
         "--mark": t["mark"],
         "--mark-line": t["markline"],
+        "--mark-bg": t["markbg"],
         "--add-bg": t["addbg"],
         "--add-fg": t["addfg"],
         "--del-bg": t["delbg"],

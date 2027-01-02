@@ -44,6 +44,10 @@ changed unit test alone and with `-n auto` before pushing.
   under load can come after the next request. Gate the canned agent instead
   (`CODENIB_TASK_GATE` in `test/web/test_task_routes.py`), or wait for the
   state with a deadline.
+- **A file that is there is not work that is done.** The review controller
+  writes `status.json` when a review begins. A test that took it for the end
+  stopped the controller while its git commands still ran, and failed twice on
+  main within a day. Wait for the work itself, or for what the file says.
 - **Give every wait one generous limit** (60 s in the route tests), not a
   short one per step: a run that takes a few seconds alone took half a minute
   under load (#1304). The wait for an agent to end after a stop is one too. Let

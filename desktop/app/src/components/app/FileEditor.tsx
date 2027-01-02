@@ -33,12 +33,15 @@ import {
   keymap,
   lineNumbers,
   rectangularSelection,
+  ViewPlugin,
+  type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { toast } from "sonner";
 import { Kbd } from "@/components/ui/kbd";
+import { fitHeight, onWidth } from "@/hooks/use-box";
 import { languageFor as grammarFor } from "@/lib/highlight";
 import { askAgent, useAgent } from "@/lib/agent";
 import { message } from "@/lib/backend";
@@ -51,7 +54,7 @@ import { repoPath, useStore } from "@/lib/store";
 import { useCodeView } from "@/lib/codeView";
 import { blameView, type LineNote } from "./blame";
 import { CodeNav, editorSurface, type Surface } from "./CodeNav";
-import { findAndReplace, findLine } from "./editorFind";
+import { cross, findAndReplace, findLine } from "./editorFind";
 import { Origin, type Asking } from "./Origin";
 
 /** The line a third of the way down what is in sight: the one being read. */
@@ -83,6 +86,7 @@ export type LineComment = { line: number; quote: string; text: string };
  * DOM inside the editor; their text is mirrored out through `hooks`. */
 
 type CommentHooks = {
+  words: (line: number) => string;
   typed: (line: number, text: string) => void;
   remove: (line: number) => void;
   send: () => void;
@@ -90,6 +94,10 @@ type CommentHooks = {
 const addComment = StateEffect.define<number>();
 const dropComment = StateEffect.define<number>();
 const clearComments = StateEffect.define<null>();
+
+/** What follows a comment box's width, by the box: another widget for the same
+ *  line may hold it by the time it is taken out. */
+const followed = new WeakMap<HTMLElement, () => void>();
 
 class CommentBox extends WidgetType {
   constructor(
@@ -101,26 +109,34 @@ class CommentBox extends WidgetType {
   eq(other: CommentBox) {
     return other.line === this.line;
   }
-  toDOM() {
+  toDOM(view: EditorView) {
     const box = document.createElement("div");
     box.className = "fe-comment";
     box.contentEditable = "false";
-    const head = document.createElement("div");
-    head.className = "fe-comment-head";
-    head.textContent = `Line ${this.line}`;
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "fe-comment-x";
     remove.title = "Remove this comment";
     remove.setAttribute("aria-label", `Remove the comment on line ${this.line}`);
-    remove.textContent = "×";
+    remove.append(cross());
     remove.onclick = () => this.hooks.remove(this.line);
-    head.append(remove);
     const area = document.createElement("textarea");
-    area.rows = 2;
-    area.placeholder = "Comment on this line… ⌘↩ sends them all";
+    area.rows = 1;
+    area.placeholder = "Say what to change here";
     area.setAttribute("aria-label", `Comment on line ${this.line}`);
-    area.oninput = () => this.hooks.typed(this.line, area.value);
+    // As tall as its words, and the lines under it make room.
+    const fit = () => {
+      fitHeight(area);
+      view.requestMeasure();
+    };
+    area.oninput = () => {
+      this.hooks.typed(this.line, area.value);
+      fit();
+    };
+    // Scrolled far out of sight the box is taken out of the page, and it is
+    // made again on the way back: with the words that were typed in it.
+    area.value = this.hooks.words(this.line);
+    if (area.value) requestAnimationFrame(fit);
     area.onkeydown = (e) => {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
@@ -131,9 +147,12 @@ class CommentBox extends WidgetType {
       }
       e.stopPropagation();
     };
-    box.append(head, area);
-    window.setTimeout(() => area.focus({ preventScroll: true }), 0);
+    box.append(area, remove);
+    followed.set(box, onWidth(area, fit));
     return box;
+  }
+  destroy(box: HTMLElement) {
+    followed.get(box)?.();
   }
   ignoreEvent() {
     return true;
@@ -165,8 +184,34 @@ function commentField(hooks: CommentHooks) {
   });
 }
 
+/** The room a comment has: from the end of the line numbers to the edge of
+ *  the pane, wherever the code is scrolled to. A box with a width of its own
+ *  was wider than a narrow pane, and the code went out of sight on the left
+ *  as soon as someone wrote in it. */
+const commentRoom = ViewPlugin.fromClass(
+  class {
+    constructor(view: EditorView) {
+      this.measure(view);
+    }
+    update(u: ViewUpdate) {
+      if (u.geometryChanged) this.measure(u.view);
+    }
+    measure(view: EditorView) {
+      view.requestMeasure({
+        key: "codenib.comment-room",
+        read: (v) => [v.contentDOM.offsetLeft, v.scrollDOM.clientWidth - v.contentDOM.offsetLeft],
+        write: ([from, room], v) => {
+          v.dom.style.setProperty("--fe-from", `${from}px`);
+          v.dom.style.setProperty("--fe-room", `${room}px`);
+        },
+      });
+    }
+  },
+);
+
 /** In comment mode the file is read-only and a click on a line comments on it. */
 const commentClicks = [
+  commentRoom,
   EditorState.readOnly.of(true),
   EditorView.domEventHandlers({
     mousedown(e, v) {
@@ -177,7 +222,7 @@ const commentClicks = [
       if (pos == null) return false;
       const line = v.state.doc.lineAt(pos).number;
       v.dispatch({ effects: addComment.of(line) });
-      // A line already commented on: back to its box.
+      // Into its box, a new one or the one the line had.
       window.setTimeout(
         () =>
           v.dom
@@ -233,9 +278,9 @@ const look = EditorView.theme({
   ".cm-gutters:hover .cm-foldGutter .cm-gutterElement": { opacity: "1" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink)", borderLeftWidth: "2px" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
-    backgroundColor: "color-mix(in oklab, var(--nib) 28%, transparent) !important",
+    backgroundColor: "var(--select) !important",
   },
-  ".cm-selectionMatch": { backgroundColor: "color-mix(in oklab, var(--mark) 22%, transparent)" },
+  ".cm-selectionMatch": { backgroundColor: "var(--mark-bg)" },
   ".cm-matchingBracket": { backgroundColor: "color-mix(in oklab, var(--nib) 20%, transparent)", outline: "none" },
   ".cm-panels": { backgroundColor: "var(--sheet)", color: "var(--ink)", borderColor: "var(--line-soft)" },
   // The find line (editorFind.ts) draws its own hairline.
@@ -260,13 +305,15 @@ const look = EditorView.theme({
     color: "var(--ink)",
   },
   ".cm-button:hover": { backgroundColor: "var(--hover)" },
-  // What find has found is marked as on a page: the one it is on in full,
-  // with dark words that read on it whatever colour the code gave them.
-  ".cm-searchMatch": { backgroundColor: "color-mix(in oklab, var(--mark) 34%, transparent)" },
-  ".cm-searchMatch-selected": { backgroundColor: "var(--mark)" },
+  // What find has found is marked as on a page: a ground its colours read on
+  // and a line under it. The one it is on is in full, with dark words that
+  // read on it whatever colour the code gave them.
+  ".cm-searchMatch": { backgroundColor: "var(--mark-bg)", boxShadow: "inset 0 -1px var(--mark-line)" },
+  ".cm-searchMatch-selected": { backgroundColor: "var(--mark)", boxShadow: "none" },
   ".cm-searchMatch-selected, .cm-searchMatch-selected *": { color: "var(--desk) !important" },
+  // Its room is inside it: on an empty line the cursor stands where it begins.
   ".cm-blame": {
-    marginLeft: "5em",
+    paddingLeft: "5em",
     color: "color-mix(in oklab, var(--hl-str) 55%, var(--muted-ink))",
     opacity: "0.8",
     whiteSpace: "pre",
@@ -545,8 +592,8 @@ export function FileEditor({
     const box = host.current?.getBoundingClientRect();
     if (!head || !box) return setChosen(null);
     setChosen({
-      left: Math.min(Math.max(head.left - box.left, 56), box.width - 90),
-      top: Math.min(head.bottom - box.top + 6, box.height - 34),
+      left: Math.max(head.left - box.left, 56),
+      top: head.bottom - box.top + 6,
     });
   };
 
@@ -605,6 +652,7 @@ export function FileEditor({
     base.current = draft?.base ?? disk;
     const language = new Compartment();
     const field = commentField({
+      words: (n) => commentText.current.get(n) ?? "",
       typed: (n, words) => commentText.current.set(n, words),
       remove: (n) => {
         commentText.current.delete(n);
@@ -912,15 +960,18 @@ export function FileEditor({
       )}
       <div className="fe-body" ref={host}>
         {chosen && !asking && !commenting && (
-          <div className="fe-ask" style={chosen} onMouseDown={(e) => e.preventDefault()}>
-            <button type="button" title="Why these lines are here: what they were written for, what uses them, which docs describe them" onClick={askWhy}>
-              Why <Kbd>⌘Y</Kbd>
-            </button>
-            {!agentOpen && (
-              <button type="button" aria-label="Ask about the selected lines" onClick={() => askAgent()}>
-                Ask <Kbd>⌘L</Kbd>
+          <div className="fe-ask-at" style={{ top: `min(${chosen.top}px, 100% - 38px)` }}>
+            <span style={{ flexBasis: chosen.left }} />
+            <div className="fe-ask" onMouseDown={(e) => e.preventDefault()}>
+              <button type="button" title="Why these lines are here: what they were written for, what uses them, which docs describe them" onClick={askWhy}>
+                Why <Kbd>⌘Y</Kbd>
               </button>
-            )}
+              {!agentOpen && (
+                <button type="button" aria-label="Ask about the selected lines" onClick={() => askAgent()}>
+                  Ask <Kbd>⌘L</Kbd>
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

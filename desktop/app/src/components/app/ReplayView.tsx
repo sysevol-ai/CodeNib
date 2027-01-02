@@ -1,12 +1,15 @@
 import { Pause, Play, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCut } from "@/hooks/use-box";
 import { FEW, LineField, type Spot } from "@/lib/lineField";
 import { ago } from "@/lib/model";
 import { message } from "@/lib/backend";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { day } from "@/lib/when";
 import { askedFor, mainAsk, rowsOf, titled, type Mark, type Step, type Story, type Talks } from "@/lib/replay";
 import { IconButton } from "./IconButton";
+import { NotOpened } from "./NotOpened";
 import { CommitStory, Counts, FileStory } from "./ReplayStory";
 
 /** Commits played, and how long one takes at each speed. */
@@ -16,8 +19,6 @@ const STEP_MS = 1500;
 /** The room the story beside the field is given, as dragged. */
 const WIDE = "codenib.replay-width";
 
-const day = (date: string) => new Date(date).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-
 /** How wide words are, in Latin letters: a Chinese character takes two. */
 const wide = (words: string) => words.length + (words.match(/[\u2e80-\uffef]/g)?.length ?? 0);
 
@@ -25,17 +26,8 @@ const wide = (words: string) => words.length + (words.match(/[\u2e80-\uffef]/g)?
  *  that still do not fit open over the field, which stays where it is. */
 function Title({ words, said, children }: { words: string; said: boolean; children: ReactNode }) {
   const el = useRef<HTMLHeadingElement>(null);
-  const [cut, setCut] = useState(false);
   const [whole, setWhole] = useState(false);
-  useLayoutEffect(() => {
-    const h = el.current;
-    if (!h) return;
-    const look = () => setCut((was) => (h.dataset.whole ? was : h.scrollHeight > h.clientHeight + 1));
-    const sizes = new ResizeObserver(look);
-    sizes.observe(h);
-    look();
-    return () => sizes.disconnect();
-  }, [words]);
+  const cut = useCut(el, words, whole);
   const open = whole && cut;
   return (
     <div className="rp-told" data-whole={open || undefined}>
@@ -65,6 +57,7 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
   const [story, setStory] = useState<Story | null>(null);
   const [talks, setTalks] = useState<Talks | null>(null);
   const [error, setError] = useState("");
+  const [tries, setTries] = useState(0);
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
@@ -95,7 +88,7 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
     return () => {
       live = false;
     };
-  }, [base, call, repo, file]);
+  }, [base, call, repo, file, tries]);
 
   const field = useMemo(() => (story ? Object.assign(new LineField(story.files, story.steps), story.files.length <= FEW ? { widest: 180 } : {}) : null), [story]);
   const last = (story?.steps.length ?? 1) - 1;
@@ -187,10 +180,14 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
 
   if (error)
     return (
-      <div className="empty-state">
-        <h2>The history did not open</h2>
-        <p>{error}</p>
-      </div>
+      <NotOpened
+        what="The history"
+        why={error}
+        onAgain={() => {
+          setError("");
+          setTries((n) => n + 1);
+        }}
+      />
     );
   if (!story || !field) return <p className="empty-wait rp-wait">Reading the history…</p>;
   const shown = story.steps[step];

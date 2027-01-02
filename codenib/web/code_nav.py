@@ -711,6 +711,9 @@ def _grep(
     if place.folder is None:
         command.append(place.commit)
     command += ["--", *(f"*{suffix}" for suffix in suffixes)]
+    # The notes that CodeNib keeps in the project are no part of it: they were
+    # listed, by their random names, among the documents that describe a line.
+    command.append(":(exclude).codenib")
     try:
         process = subprocess.Popen(
             command,

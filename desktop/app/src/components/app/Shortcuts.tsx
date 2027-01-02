@@ -31,6 +31,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
     items: [
       { keys: ["⌘", "Click"], what: "Go to a name's definition; on the definition, its uses" },
       { keys: ["Hover"], what: "What a name is, and where it is used" },
+      { keys: ["⌘", "F"], what: "Find in the file or page shown (⌥⌘F replaces, in a file)" },
       { keys: ["⌘", "Y"], what: "Why the selected lines are there: who asked for them, what uses them, which docs describe them" },
       { keys: ["⇧", "⌘", "B"], what: "Show or hide who last changed each line" },
       { keys: ["⌘", ";"], what: "Show or hide line numbers" },
@@ -71,7 +72,14 @@ export function ShortcutsDialog() {
   const { shortcutsOpen, setShortcutsOpen } = useStore();
   return (
     <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
-      <DialogContent className="shortcuts">
+      <DialogContent
+        className="shortcuts"
+        // To be read: the arrows scroll it, and no key of it is lit.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>Everything here also works from ⌘K.</DialogDescription>

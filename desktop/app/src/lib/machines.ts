@@ -86,6 +86,17 @@ export interface Once {
   all: RepoView[];
 }
 
+/** A project keeps one name, also where a machine writes that in another way. */
+export const projectName = ({ all }: Once) => (all.find((r) => !r.alias) ?? all[0]).name;
+
+/** What tells a project from another of its name: the machine, if that is not
+ *  this Mac, or the folder it is in where both are on one machine. */
+export function nameAside(project: Once, projects: Once[]): string {
+  const at = ({ repo }: Once) => repo.alias ?? "";
+  const like = projects.filter((p) => p !== project && projectName(p) === projectName(project));
+  return like.some((p) => at(p) === at(project)) ? pathOf(project.repo.path).split("/").slice(-2)[0] : like.length ? at(project) : "";
+}
+
 /** What tells one copy of a project from its others: the machine, if that is
  *  not this Mac, and the folder, if the machine has more than one. */
 export function placeName(repo: RepoView, all: RepoView[]): string {

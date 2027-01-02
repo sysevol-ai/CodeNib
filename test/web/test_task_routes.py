@@ -193,6 +193,34 @@ def test_tasks_of_one_repository_run_side_by_side(
     assert [_wait(client, task_id)["status"] for task_id in sent] == ["done", "done"]
 
 
+def test_a_thread_at_work_is_listed_once(
+    client: TestClient, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Its record is written all the time while its agent works, and so between
+    # the two looks at the threads that one answer takes as well.
+    gate = tmp_path / "gate"
+    monkeypatch.setenv("CODENIB_TASK_GATE", str(gate))
+    annotation = client.post(
+        "/api/repos/calc/annotations",
+        json={"kind": "question", "text": "Why?", "on": {"page": "math"}},
+    ).json()
+    task = client.post(
+        "/api/repos/calc/tasks", json={"annotations": [annotation["id"]]}
+    ).json()["id"]
+    follow = routes.follow
+
+    def meanwhile(*args):
+        routes.TaskStore(repo).update(task, progress="Reading calc.py")
+        return follow(*args)
+
+    monkeypatch.setattr(routes, "follow", meanwhile)
+    answer = client.get("/api/repos/calc/annotations").json()
+    gate.touch()
+
+    assert [t["id"] for t in answer["tasks"]] == [task]
+    assert _wait(client, task)["status"] == "done"
+
+
 def test_a_task_sent_while_another_runs_waits_and_runs_next(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

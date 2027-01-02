@@ -49,7 +49,8 @@ export function Opening({ repo }: { repo: RepoView }) {
   return (
     <div className="opening late-in" aria-live="polite">
       <p className="opening-quiet">
-        <LoaderCircle className="status-spin" /> Opening {repo.name}
+        <LoaderCircle className="status-spin" />
+        <span>Opening {repo.name}</span>
       </p>
     </div>
   );

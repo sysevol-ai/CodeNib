@@ -148,7 +148,8 @@ function startedAt(id: string): number {
 
 /** "FileEditor.tsx:12–30", as the panel names what goes along. */
 export function screenLabel(screen: OnScreen, picked: Picked | null): string {
-  if (!screen.file) return screen.title ?? "This page";
+  // A page that did not open has no title to go by.
+  if (!screen.file) return screen.title || "This page";
   const name = screen.file.split("/").pop() ?? screen.file;
   if (!picked?.start) return name;
   return picked.end && picked.end !== picked.start ? `${name}:${picked.start}–${picked.end}` : `${name}:${picked.start}`;

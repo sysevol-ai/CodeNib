@@ -6,19 +6,19 @@
   grid-template-rows: auto minmax(0, 1fr) auto;
   flex: 1;
   min-height: 0;
-  background: var(--desk);
+  background: var(--sheet);
 }
 
 .rp-wait {
-  padding: 40px;
+  padding: 28px 24px 28px 48px;
 }
 
 .rp-head {
   display: flex;
   align-items: flex-start;
   gap: 24px;
-  height: 104px;
-  padding: 18px 28px 0;
+  height: 116px;
+  padding: 18px 24px 0 48px;
 }
 
 .rp-words {
@@ -62,7 +62,8 @@
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--sheet);
+  background: var(--raised);
+  box-shadow: var(--shadow-card);
 }
 
 .rp-title[data-whole] {
@@ -84,7 +85,6 @@
 .rp-sub > .sb-link {
   flex: none;
   padding: 0;
-  line-height: inherit;
 }
 
 .rp-sub > span:first-child {
@@ -93,6 +93,7 @@
 }
 
 .rp-count {
+  flex: none;
   font-variant-numeric: tabular-nums;
 }
 
@@ -110,7 +111,7 @@
   gap: 4px;
   padding: 2px 2px 2px 10px;
   border-radius: 6px;
-  background: var(--nib-soft);
+  background: var(--plate);
   color: var(--ink);
   font-size: 13px;
 }
@@ -125,7 +126,7 @@
 .rp-field {
   position: relative;
   min-width: 0;
-  margin: 0 20px 0 28px;
+  margin: 0 20px 0 48px;
 }
 
 .rp-field canvas {
@@ -204,7 +205,10 @@
 .rp-story {
   overflow: auto;
   min-width: 0;
-  padding: 0 28px 28px 20px;
+  /* Its first line begins level with the field; the room above is the
+     keyboard's ring's. */
+  margin-top: -4px;
+  padding: 4px 24px 28px 20px;
   overscroll-behavior: contain;
 }
 
@@ -232,8 +236,9 @@
   flex: none;
 }
 
-.rp-story .sb-link {
-  margin-top: 0;
+/* A key at the end of a line that says who and when is quiet, as they are. */
+.rp-story .sb-link,
+.rp-sub > .sb-link {
   color: var(--muted-ink);
   font-size: 13px;
   font-weight: 400;
@@ -241,7 +246,8 @@
   text-decoration: none;
 }
 
-.rp-story .sb-link:hover {
+.rp-story .sb-link:hover,
+.rp-sub > .sb-link:hover {
   color: var(--ink);
 }
 
@@ -305,16 +311,16 @@
   display: flex;
   align-items: center;
   height: var(--bar);
-  background: var(--desk);
+  background: var(--sheet);
 }
 
 .rp-file-name {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
   min-width: 0;
   height: 100%;
+  padding-right: 6px;
   font-size: 13px;
   text-align: left;
 }
@@ -323,7 +329,28 @@
   flex: none;
   width: 14px;
   height: 14px;
+  margin-right: 6px;
   color: var(--muted-ink);
+}
+
+/* Of its row the name is the last to give way: first its folders, then why
+   its lines are not here. Each gives way whole before the next begins to: a
+   name a hundredth of a pixel short of its room loses two letters to "…". */
+.rp-file-head .rp-file-name > .mono {
+  display: contents;
+}
+
+.rp-file-name .rp-name {
+  flex: 1 1 auto;
+}
+
+.rp-file-name > .rp-left,
+.rp-file-name > .rp-count {
+  margin-left: 6px;
+}
+
+.rp-file-name:not(:disabled):hover svg {
+  color: var(--ink);
 }
 
 .rp-file-name:disabled svg {
@@ -343,15 +370,24 @@
   white-space: nowrap;
 }
 
-.rp-folder {
+.rp-folder,
+.rp-name {
   overflow: hidden;
-  color: var(--muted-ink);
   text-overflow: ellipsis;
 }
 
-.rp-left {
-  flex: none;
+.rp-folder {
+  flex: 0 1e12 auto;
   color: var(--muted-ink);
+}
+
+.rp-left {
+  flex: 0 1e6 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rp-story .diff {
@@ -390,12 +426,18 @@
   border-top: 1px solid var(--line-soft);
 }
 
+/* A row of a pane: its plate goes from one edge of the pane to the other. */
 .rp-change {
   display: grid;
   gap: 2px;
-  width: 100%;
-  padding: 9px 0;
+  width: calc(100% + 44px);
+  margin: 0 -24px 0 -20px;
+  padding: 9px 24px 9px 20px;
   text-align: left;
+}
+
+.rp-change:hover {
+  background: var(--hover);
 }
 
 .rp-change-words {
@@ -429,21 +471,23 @@
   font-size: 13px;
 }
 
+/* The commits run from the page's edge, under the code they wrote. The key
+   that plays them stands in the 24px before, in the middle of their bars. */
 .rp-foot {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
-  padding: 14px 28px 12px;
+  gap: 4px;
+  padding: 14px 24px 12px 20px;
 }
 
-.rp-play {
-  margin-top: 9px;
+.rp-foot > .rp-play {
+  margin: 11px 0 0;
 }
 
 .rp-speed {
   width: 34px;
-  height: 28px;
-  margin-top: 9px;
+  height: 24px;
+  margin: 11px 0 0 12px;
   border-radius: 4px;
   color: var(--muted-ink);
   font-size: 13px;
@@ -529,8 +573,8 @@
 }
 
 .rp-line:has(input:focus-visible) .rp-bars {
-  border-radius: 3px;
-  outline: 1px solid var(--line);
+  border-radius: 4px;
+  outline: 1.5px solid var(--ink); /* design: the slider lies unseen over the bars it moves through */
   outline-offset: 4px;
 }
 
@@ -564,7 +608,7 @@
   margin-left: -2.5px;
   border: 1px solid var(--muted-ink);
   border-radius: 50%;
-  background: var(--desk);
+  background: var(--sheet);
 }
 
 /* Filled where code came of the words. */
@@ -663,7 +707,14 @@
   color: var(--muted-ink);
 }
 
+/* The mark that turns stands before the edge its words begin on. */
+.bh-state[role="status"] {
+  gap: 9px;
+  margin-left: -23px;
+}
+
 .bh-turning {
+  flex: none;
   width: 14px;
   height: 14px;
   animation: spin 1s linear infinite; /* design: work is going on */
@@ -694,17 +745,18 @@
   border-bottom: 1px solid var(--line-soft);
 }
 
-.bh-one[data-out] {
-  opacity: 0.45;
-}
-
 .bh-head {
   display: grid;
   grid-template-columns: 76px minmax(0, 1fr) 16px;
   align-items: baseline;
-  width: 100%;
-  padding: 14px 0;
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  padding: 14px 8px;
   text-align: left;
+}
+
+.bh-head:hover {
+  background: var(--hover);
 }
 
 .bh-kind {
@@ -717,7 +769,7 @@
 }
 
 .bh-one[data-kind="changed"] .bh-kind {
-  color: var(--nib);
+  color: var(--ink-2);
 }
 
 .bh-one[data-kind="removed"] .bh-kind {
@@ -777,39 +829,32 @@
 }
 
 .bh-more {
-  align-self: center;
-  width: 16px;
-  height: 16px;
+  align-self: start;
+  width: 14px;
+  height: 14px;
+  margin-top: 5px;
   color: var(--muted-ink);
-  opacity: 0;
   transition: transform 0.12s;
-}
-
-.bh-one[data-at] .bh-more,
-.bh-head[aria-expanded="true"] .bh-more {
-  opacity: 1;
 }
 
 .bh-head[aria-expanded="true"] .bh-more {
   transform: rotate(90deg);
 }
 
+.bh-one[data-out] :is(.bh-kind, .bh-now) {
+  color: var(--muted-ink);
+}
+
 .bh-code {
   display: grid;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
   justify-items: start;
-  padding: 0 0 18px 76px;
+  padding: 6px 0 18px 76px;
 }
 
-.bh-part {
+.bh-code > .rv-file {
   width: 100%;
-  min-width: 0;
-}
-
-.bh-path {
-  margin: 4px 0;
-  color: var(--ink-2);
-  font-size: 13px;
 }
 
 .bh-try {

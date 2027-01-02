@@ -486,6 +486,11 @@ def test_lines_say_what_was_asked_what_uses_them_and_which_docs_describe_them(
     (repo / "docs" / "sale.md").write_text("# Sale\n\nEvery discount ends in May.\n")
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "cart", "--date", "2026-01-01T00:00:00Z")
+    # What CodeNib keeps in the project about the code is no document of it.
+    (repo / ".codenib" / "notes").mkdir(parents=True)
+    (repo / ".codenib" / "notes" / "01MB7VZGV3XDREZE6SCV46A3XC.md").write_text(
+        "---\ncreated: '2027-01-01T05:36:20Z'\n---\nWhy is `discount(total)` here?\n"
+    )
 
     def origin(start: int, end: int) -> dict:
         answer = client.get(

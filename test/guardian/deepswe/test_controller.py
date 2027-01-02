@@ -11,7 +11,6 @@ import hashlib
 import json
 import subprocess
 import threading
-import time
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -338,29 +337,38 @@ def test_blocking_controller_serves_while_caller_thread_is_blocked(
 ) -> None:
     exchange, base, candidate = _publish(tmp_path)
     requests = []
+    reviewed = threading.Event()
+
+    class SignallingReviewer(FakeReviewer):
+        async def review(self, request):
+            result = await super().review(request)
+            reviewed.set()
+            return result
+
     controller = GuardianHostController(
         exchange_root=exchange,
         episodes_root=tmp_path / "episodes",
         config=GuardianConfig(explorer_model="luna", aggregator_model="terra"),
-        reviewer_factory=lambda _workspace: FakeReviewer(requests),
+        reviewer_factory=lambda _workspace: SignallingReviewer(requests),
         initial_base_commit=base,
         poll_interval_seconds=0.01,
     )
     stop = threading.Event()
     worker = threading.Thread(target=controller.serve_blocking, args=(stop,))
     worker.start()
-    status = exchange / "responses" / candidate / "status.json"
-    deadline = time.monotonic() + 5
 
     # Deliberately block this thread rather than yield an asyncio event loop.
-    while not status.is_file() and time.monotonic() < deadline:
-        time.sleep(0.01)
+    # Wait for the review itself: status.json is there as soon as one begins,
+    # before the git commands that prepare its checkout.
+    reached = reviewed.wait(timeout=60)
     stop.set()
-    worker.join(timeout=5)
+    worker.join(timeout=60)
 
-    assert status.is_file()
+    assert reached
     assert requests
     assert not worker.is_alive()
+    status = exchange / "responses" / candidate / "status.json"
+    assert json.loads(status.read_text(encoding="utf-8"))["running"] is False
 
 
 def test_host_controller_waits_for_inflight_review(tmp_path: Path) -> None:

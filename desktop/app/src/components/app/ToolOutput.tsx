@@ -40,8 +40,10 @@ export function ToolOutput({ output }: { output: string }) {
           <table className="to-table">
             <thead>
               <tr>
-                {shaped.columns.map((c) => (
-                  <th key={c}>{c}</th>
+                {shaped.columns.map((c, j) => (
+                  <th key={c} className={shaped.numbers[j] ? "is-n" : undefined}>
+                    {c}
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -49,7 +51,9 @@ export function ToolOutput({ output }: { output: string }) {
               {shaped.rows.map((row, i) => (
                 <tr key={i}>
                   {row.map((v, j) => (
-                    <td key={j}>{v}</td>
+                    <td key={j} className={shaped.numbers[j] ? "is-n" : undefined}>
+                      {v}
+                    </td>
                   ))}
                 </tr>
               ))}
