@@ -183,7 +183,7 @@ def _shown(service: Service, t: Dict[str, Any]) -> str:
         parts.append(
             "Changed files:\n"
             + "\n".join(
-                f"  {f['path']} +{f.get('added') or 0} -{f.get('removed') or 0}"
+                f"  {f['path']} +{f.get('added') or 0} -{f.get('deleted') or 0}"
                 for f in t["files"]
             )
         )
