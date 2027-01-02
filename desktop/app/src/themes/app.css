@@ -259,7 +259,16 @@
 
 /* A project held to be put elsewhere, and a line where it would go. */
 [data-row].is-held {
-  opacity: 0.45;
+  background: var(--plate);
+  box-shadow:
+    -8px 0 var(--plate),
+    8px 0 var(--plate);
+}
+
+/* One ground for all of it, its name under the pointer as well. */
+.app-sidebar [data-row].is-held > .sb-repo[data-sidebar="menu-button"] {
+  background: none;
+  box-shadow: none;
 }
 
 [data-row].is-before::before,
