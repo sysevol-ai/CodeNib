@@ -594,9 +594,12 @@ project if it was not open. On a project's own board the card is for that projec
 that point at code that moved. There, each task says on which host and branch it
 runs, and a change still at work opens on its worktree.
 
-Archive a thread that has ended from the corner of its card, or with a right click
-in the sidebar. It leaves both. *Archived*, beside the search box, lists such threads, and
-**Restore** puts one back. Its conversation and branch are kept.
+Archive a thread from the corner of its card, or with a right click in the sidebar.
+It leaves both, and no longer counts as needing you. If its agent is at work, the
+menu says *Stop and archive*: the agent is stopped first, and so is every version of
+the card. What it changed so far stays in its worktree. *Archived*, beside the search
+box, lists such threads, and **Restore** puts one back as it was, without starting its
+agent again. To carry a thread on, open it and send a message; that puts it back too.
 
 Drag a card to *In progress*, or press its play button, and its agent starts.
 The thread then moves by itself: to *Review* when it needs you, and to *Done*

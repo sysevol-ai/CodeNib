@@ -58,14 +58,15 @@ import {
 } from "@/components/ui/sidebar";
 import { backend, message, type RepoView } from "@/lib/backend";
 import { useAgent } from "@/lib/agent";
-import { ago, holdPlace, placeOf, type HeldPlace, type Need, threadNeeds, type RecentThread, type Subagent, type Task } from "@/lib/model";
+import { stopsAny, useArchive } from "@/lib/archive";
+import { ago, holdPlace, idsOf, placeOf, type HeldPlace, type Need, threadNeeds, type Subagent, type Task } from "@/lib/model";
 import { listedSubagents, subagentNeed } from "@/lib/subagents";
 import { listedId, nameAside, needsIn, placeName, projectKey, projectName, projectsOnce, projectThreads, THIS_MAC, type ListedThread, type Once } from "@/lib/machines";
 import { forgetPlacing, isGoing, stopPlacing, usePlacing } from "@/lib/placing";
 import { comingAt, comingProject, dropThread, type NewThread, ownThread, showThread, threadTitle, useAllNewThreads } from "@/lib/newThreads";
 import { threadView, useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
-import { archiveThread, changeMarks, cleanTag, readMarks, tagsIn, toggleTag, useMarksVersion } from "@/lib/threadMarks";
+import { archiveThread, changeMarks, cleanTag, isArchived, readMarks, tagsIn, toggleTag, useMarksVersion } from "@/lib/threadMarks";
 import { onTreeKey } from "@/lib/treeKeys";
 import { NibMark } from "./NibMark";
 import { RenameTask } from "./RenameTask";
@@ -193,9 +194,21 @@ function NewTag({ thread, onClose }: { thread: ListedThread; onClose: () => void
   );
 }
 
-/** A thread that ended: only these leave the list when archived, so nothing
- *  working or waiting for you is ever hidden. */
-const ended = (t: RecentThread) => t.need === "done" || t.need === "failed";
+/** One that neither works nor waits for the person. */
+const ended = (t: ListedThread) => t.need === "done" || t.need === "failed";
+
+/** The threads a row of the list stands for, in their own copy. */
+const threadsOf = (t: ListedThread) => idsOf({ ...t, id: t.task });
+
+/** Archive a thread, which stops what works in it, or bring it back: one that
+ *  is archived is listed for as long as it is in view. */
+function ArchiveItem({ thread: t }: { thread: ListedThread }) {
+  const { data } = useStore();
+  const archive = useArchive();
+  const [repo, ids] = [t.repo.path, threadsOf(t)];
+  if (isArchived(repo, ids)) return <ContextMenuItem onSelect={() => archiveThread(repo, ids, false)}>Restore</ContextMenuItem>;
+  return <ContextMenuItem onSelect={() => void archive(repo, ids)}>{stopsAny(data[repo]?.notes, ids) ? "Stop and archive" : "Archive"}</ContextMenuItem>;
+}
 
 /** How far in a row can stand. What comes further down stands level with it, so
  *  a long chain of forks is all there. */
@@ -340,14 +353,14 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
   const all = holdPlace(listed, held);
   // The person's marks are kept for each copy, as the board reads them.
   useMarksVersion();
-  const marked = (t: ListedThread, as: "pinned" | "archived" | "folded") => readMarks(t.repo.path)[as].includes(t.task);
-  const mark = (t: ListedThread, as: "pinned" | "archived" | "folded", on: boolean) =>
+  const marked = (t: ListedThread, as: "pinned" | "folded") => readMarks(t.repo.path)[as].includes(t.task);
+  const mark = (t: ListedThread, as: "pinned" | "folded", on: boolean) =>
     changeMarks(t.repo.path, (m) => ({ ...m, [as]: on ? [...m[as], t.task] : m[as].filter((x) => x !== t.task) }));
   const tagsOf = (t: ListedThread) => readMarks(t.repo.path).tags[t.task] ?? [];
   const tags = tagsIn(copies.map((r) => readMarks(r.path)));
   const [tagging, setTagging] = useState<ListedThread | null>(null);
   const [renaming, setRenaming] = useState<ListedThread | null>(null);
-  const kept = all.filter((t) => t.id === current || !(ended(t) && marked(t, "archived")));
+  const kept = all.filter((t) => t.id === current || !isArchived(t.repo.path, threadsOf(t)));
   // A fork is a subthread: listed under the thread it came from, as long as
   // that one is listed; otherwise, or once pinned, on its own.
   const keptIds = new Set(kept.map((t) => t.id));
@@ -400,10 +413,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
   };
   for (const t of firsts) add(t, 0);
   const lines = treeLines(rows.map((r) => r.depth));
-  const archive = (t: ListedThread) => {
-    archiveThread(t.repo.path, t.task);
-    toast("Archived; the board lists it under Archived", { action: { label: "Undo", onClick: () => archiveThread(t.repo.path, t.task, false) } });
-  };
+  const archive = useArchive();
   // Go ▸ Pin, Rename, Tag and Archive Task act on the task in view,
   // as Delta's thread commands do.
   const actOn = useRef({ all, current, marked, mark, archive, setTagging });
@@ -419,8 +429,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
         mark(t, "pinned", !pinned);
         toast(pinned ? "Unpinned" : "Pinned to the top", { id: "pin", duration: 1500 });
       } else if (id === "archive-task") {
-        if (ended(t)) archive(t);
-        else toast(t.need === "needs" ? "It still waits for you; it can be archived once you are done with it" : "A task can be archived once it ends", { id: "archive", duration: 2000 });
+        void archive(t.repo.path, threadsOf(t));
       } else if (id === "tag-task") setTagging(t);
       else if (id === "rename-task") {
         // The name is kept with the task, by the repository's service.
@@ -524,9 +533,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
                 <ContextMenuItem disabled={!t.live} onSelect={() => setRenaming(t)}>
                   Rename…
                 </ContextMenuItem>
-                <ContextMenuItem disabled={!ended(t)} onSelect={() => archive(t)}>
-                  {ended(t) ? "Archive" : t.need === "needs" ? "Archive once you are done with it" : "Archive once it ends"}
-                </ContextMenuItem>
+                <ArchiveItem thread={t} />
                 <ContextMenuSeparator />
                 <ContextMenuSub>
                   <ContextMenuSubTrigger>Tags</ContextMenuSubTrigger>
@@ -651,7 +658,7 @@ function ProjectTree({ project, aside }: { project: Once; aside: string }) {
   useEffect(() => {
     if (arrives) setExpanded(true);
   }, [arrives]);
-  const needs = all.reduce((n, r) => n + needsIn(data[r.path]), 0);
+  const needs = all.reduce((n, r) => n + needsIn(r.path, data), 0);
   const name = projectName(project);
   // Its name goes to the project, where a task starts, and opens its list;
   // named again there, or by the arrow, the list folds.
@@ -762,7 +769,7 @@ export function AppSidebar() {
       sum +
       proposals +
       threadNeeds(d?.threads) +
-      needsIn(d)
+      needsIn(repo.path, data)
     );
   }, 0);
   const using = "repo" in view ? view.repo : "";

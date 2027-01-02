@@ -43,6 +43,10 @@ export interface BoardRow {
   docs: DocUpdate[];
   /** All versions of its card, while the person has not picked one. */
   versions: Task[];
+  /** All its threads: these versions and what compares them, or the one. */
+  ids: string[];
+  /** An agent works in it that archiving it stops. */
+  stops: boolean;
 }
 
 /** What waits on the board and is no thread: edits to the docs from a session
@@ -318,13 +322,12 @@ export function Board({ rows, every, items, words, open, archive, repos, project
                   detail={(key !== "done" && row.what) || agentName(row.task.agent)}
                   end={
                     <>
-                      {dropped({ row, from: key }, "done") === "resolve" ? (
+                      {dropped({ row, from: key }, "done") === "resolve" && (
                         <Button size="icon" variant="ghost" className="board-start" aria-label={`Done: ${row.title}`} title="Done with this answer" onClick={() => resolve(row)}>
                           <Check />
                         </Button>
-                      ) : (
-                        (row.need === "done" || row.need === "failed") && <ArchiveIt title={row.title} onClick={() => archive(row)} />
                       )}
+                      <ArchiveIt title={row.title} stops={row.stops} onClick={() => archive(row)} />
                       {row.docs.length > 0 && (
                         <button type="button" className="board-docs" onClick={() => go({ kind: "docupdate", repo: row.repo, id: row.docs[0].id })}>
                           <Kind from="docs">
@@ -446,9 +449,9 @@ function Source({ from, kind }: { from: keyof typeof ICONS; kind: string }) {
   );
 }
 
-function ArchiveIt({ title, onClick }: { title: string; onClick: () => void }) {
+function ArchiveIt({ title, stops, onClick }: { title: string; stops?: boolean; onClick: () => void }) {
   return (
-    <Button size="icon" variant="ghost" className="board-start board-archive" aria-label={`Archive: ${title.slice(0, 80)}`} title="Archive it" onClick={onClick}>
+    <Button size="icon" variant="ghost" className="board-start board-archive" aria-label={`${stops ? "Stop and archive" : "Archive"}: ${title.slice(0, 80)}`} title={stops ? "Stop and archive it" : "Archive it"} onClick={onClick}>
       <Archive />
     </Button>
   );

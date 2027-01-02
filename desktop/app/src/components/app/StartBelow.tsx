@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { ago, latelySays, recentThreads } from "@/lib/model";
+import { ago, idsOf, latelySays, recentThreads } from "@/lib/model";
 import { threadView, useStore } from "@/lib/store";
+import { isArchived, useMarksVersion } from "@/lib/threadMarks";
 import { StatusMark } from "./StatusMark";
 
 /** Threads listed under the box before the rest are left to the sidebar. */
@@ -13,7 +14,12 @@ const FEW = 4;
 export function StartBelow({ repo }: { repo: string }) {
   const { data, go } = useStore();
   const notes = data[repo]?.notes;
-  const threads = useMemo(() => (notes ? recentThreads(notes).filter((t) => t.need === "needs" || t.need === "failed") : []), [notes]);
+  const marks = useMarksVersion();
+  const threads = useMemo(
+    () => (notes ? recentThreads(notes).filter((t) => (t.need === "needs" || t.need === "failed") && !isArchived(repo, idsOf(t))) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [notes, repo, marks],
+  );
   const lately = notes ? latelySays(notes, Date.now()) : "";
   if (!threads.length && !lately) return null;
   return (

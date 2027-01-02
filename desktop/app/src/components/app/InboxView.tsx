@@ -11,7 +11,9 @@ import {
   isAnswer,
   hasEnded,
   laneNeed,
+  idsOf,
   lanesOf,
+  tasksIn,
   planWaits,
   taskPlace,
   taskTitle,
@@ -33,6 +35,7 @@ import { repoPath, threadView, useStore, type RepoData } from "@/lib/store";
 import { Markdown } from "./markdown";
 import { StepList, useTaskEvents } from "./TaskPane";
 import { tally } from "@/lib/takes";
+import { canStop, useArchive } from "@/lib/archive";
 import { archiveThread, isArchived, readMarks, useMarksVersion } from "@/lib/threadMarks";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Board, type BoardItem } from "./Board";
@@ -77,6 +80,10 @@ interface Row {
   docs: DocUpdate[];
   /** All versions of its card, while the person has not picked one. */
   versions: Task[];
+  /** All its threads: these versions and what compares them, or the one. */
+  ids: string[];
+  /** An agent works in it that archiving it stops. */
+  stops: boolean;
 }
 
 function what(task: Task, need: Need, annotations: Annotation[]): string {
@@ -120,6 +127,8 @@ function rowsOf(
         place.kind === "file" ? place.file : place.kind === "page" ? (titles.get(place.page) ?? place.page) : "",
       what: compare && !hasEnded(compare) ? "Comparing the versions" : versions.length ? tally(versions, annotations) : what(task, need, annotations),
       versions,
+      ids: tasksIn({ task, versions, compare }).map((t) => t.id),
+      stops: tasksIn({ task, versions, compare }).some(canStop),
       age: ago(task.finished || task.created),
       docs: (d?.docUpdates?.proposals ?? []).filter(
         (u) => u.status === "needs_review" && u.thread.source === "codenib" && (u.thread.id === task.id || versions.some((v) => v.id === u.thread.id)),
@@ -174,10 +183,9 @@ interface Seen {
 }
 
 /** What is known of it: less than of one whose project is open. */
-function seenWords({ thread: t }: Seen): string {
-  const now = t.need === "needs" ? "Waits for you" : t.need === "working" ? "At work when last seen" : t.need === "failed" ? "Did not finish" : "Done";
-  return `${now} · ${ago(t.at)}`;
-}
+const seenSays = (t: RecentThread) =>
+  t.need === "needs" ? "Waits for you" : t.need === "working" ? "At work when last seen" : t.need === "failed" ? "Did not finish" : "Done";
+const seenWords = ({ thread: t }: Seen) => `${seenSays(t)} · ${ago(t.at)}`;
 
 /** The board of every project, or of the one named; with *away*, the threads
  *  archived from it instead. */
@@ -197,13 +205,12 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
   const allRows = repos
     .flatMap((r) => rowsOf(r.path, r.name, r.host, data[r.path], checkouts[r.path] ?? []))
     .sort((a, b) => (a.task.created < b.task.created ? 1 : -1));
-  // One that taught something the docs lack stays until that is settled.
-  const away = (r: Row) => !r.docs.length && isArchived(r.repo, r.task.id, r.need);
+  const away = (r: Row) => isArchived(r.repo, r.ids);
   const everyRow = allRows.filter((r) => !away(r));
   const allSeen: Seen[] = repos.flatMap((r) =>
     data[r.path]?.notes ? [] : (data[r.path]?.recent ?? []).map((thread) => ({ repo: r.path, repoName: r.name, thread })),
   );
-  const seenAway = (s: Seen) => isArchived(s.repo, s.thread.id, s.thread.need);
+  const seenAway = (s: Seen) => isArchived(s.repo, idsOf(s.thread));
   const allTags = [...new Set([...allRows.map((r) => [r.repo, r.task.id]), ...allSeen.map((s) => [s.repo, s.thread.id])].flatMap(([repo, id]) => readMarks(repo).tags[id] ?? []))].sort();
   // Filtered by a tag the person chose; a tag no longer used shows all.
   const tagged = tag && allTags.includes(tag) ? everyRow.filter((r) => tagsOf(r).includes(tag)) : everyRow;
@@ -228,15 +235,12 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
   const openSeen = (s: Seen) => go(threadView(s.repo, s.thread, s.thread.id));
   // What was put away, from every project, the latest first.
   const archived = [
-    ...allRows.filter(away).map((r) => ({ repo: r.repo, repoName: r.repoName, id: r.task.id, title: r.title, need: r.need, what: r.what, at: r.task.finished || r.task.created, open: () => open(r), show: found({ repo: r.repo, repoName: r.repoName, thread: { id: r.task.id, title: r.title } as RecentThread }) })),
-    ...allSeen.filter(seenAway).map((s) => ({ repo: s.repo, repoName: s.repoName, id: s.thread.id, title: s.thread.title, need: s.thread.need, what: s.thread.need === "failed" ? "Did not finish" : "Done", at: s.thread.at, open: () => openSeen(s), show: found(s) })),
+    ...allRows.filter(away).map((r) => ({ repo: r.repo, repoName: r.repoName, ids: r.ids, title: r.title, need: r.need, what: r.what, at: r.task.finished || r.task.created, open: () => open(r), show: found({ repo: r.repo, repoName: r.repoName, thread: { id: r.task.id, title: r.title } as RecentThread }) })),
+    ...allSeen.filter(seenAway).map((s) => ({ repo: s.repo, repoName: s.repoName, ids: idsOf(s.thread), title: s.thread.title, need: s.thread.need, what: seenSays(s.thread), at: s.thread.at, open: () => openSeen(s), show: found(s) })),
   ]
     .filter((a) => a.show)
     .sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
-  const archive = (repo: string, id: string) => {
-    archiveThread(repo, id);
-    toast("Archived", { action: { label: "Undo", onClick: () => archiveThread(repo, id, false) } });
-  };
+  const archive = useArchive();
   const proposals = repos
     .flatMap((r) => (data[r.path]?.revisions ?? []).map((revision) => ({ repo: r.path, repoName: r.name, revision })))
     .filter((p) => p.revision.status === "needs_review" || p.revision.status === "working" || p.revision.status === "failed")
@@ -460,7 +464,7 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
     seen: true,
     at: Date.parse(s.thread.at) || 0,
     open: () => openSeen(s),
-    archive: s.thread.need === "done" || s.thread.need === "failed" ? () => archive(s.repo, s.thread.id) : undefined,
+    archive: () => void archive(s.repo, idsOf(s.thread)),
   }));
 
   const Line = ({ row }: { row: Row }) => {
@@ -505,7 +509,7 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
     : words.length
       ? `No task matches “${find.trim()}”.`
       : showsAway
-        ? "Archive a thread that ended from its card, or with a right click in the sidebar. Its conversation and branch are kept."
+        ? "Archive a thread from its card, or with a right click in the sidebar. Its conversation and branch are kept."
         : loading || count("needs")
           ? ""
           : "Ask about a paragraph or request a change on any page; your agent's answers and changes land here.";
@@ -541,7 +545,7 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
               <Pick icon={only ? <Folder /> : <Folders />} label={only ? only.repo.name : "All projects"} title="Whose board this is">
                 <Choice on={!only} icon={<Folders />} label="All projects" onPick={() => look(undefined)} />
                 {once.map((p) => {
-                  const waits = p.all.reduce((n, r) => n + needsIn(data[r.path]), 0);
+                  const waits = p.all.reduce((n, r) => n + needsIn(r.path, data), 0);
                   return (
                     <Choice
                       key={projectKey(p.repo)}
@@ -781,7 +785,7 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
                     <span className="task-main">
                       <span className="task-title">{s.thread.title}</span>
                       <span className="task-where">
-                        <span className="task-what">{seenWords(s).split(" · ")[0]}</span>
+                        <span className="task-what">{seenSays(s.thread)}</span>
                         {s.repoName}
                       </span>
                     </span>
@@ -801,7 +805,7 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
             items={[...items, ...lastSeen]}
             words={words}
             open={open}
-            archive={(row) => archive(row.repo, row.task.id)}
+            archive={(row) => void archive(row.repo, row.ids)}
             repos={repos}
             project={only?.repo.path}
           />
@@ -809,7 +813,7 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
 
         {showsAway && <div className="inbox-list inbox-group">
           {archived.map((a) => (
-            <div key={`${a.repo}:${a.id}`} className="task-row doc-thread">
+            <div key={`${a.repo}:${a.ids[0]}`} className="task-row doc-thread">
               <StatusMark status={a.need} />
               <button type="button" className="task-main" onClick={a.open}>
                 <span className="task-title">{a.title}</span>
@@ -817,7 +821,7 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
                   {a.repoName} · {a.what}
                 </span>
               </button>
-              <Button size="sm" variant="ghost" title="Back to the board and the sidebar" onClick={() => archiveThread(a.repo, a.id, false)}>
+              <Button size="sm" variant="ghost" title="Back to the board and the sidebar" onClick={() => archiveThread(a.repo, a.ids, false)}>
                 Restore
               </Button>
               <span className="task-age">{ago(a.at)}</span>
