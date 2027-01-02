@@ -1318,6 +1318,31 @@ async fn remove_repository(app: AppHandle, path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The repositories with those at `paths` in that order, in the places these
+/// had. One that is not named stays where it is: it may have come since.
+fn arranged(repos: &[RepoConfig], paths: &[String]) -> Vec<RepoConfig> {
+    let place = |repo: &RepoConfig| paths.iter().position(|path| *path == repo.path);
+    let mut named: Vec<&RepoConfig> = repos.iter().filter(|r| place(r).is_some()).collect();
+    named.sort_by_key(|repo| place(repo));
+    let mut named = named.into_iter();
+    repos
+        .iter()
+        .map(|repo| place(repo).and_then(|_| named.next()).unwrap_or(repo))
+        .cloned()
+        .collect()
+}
+
+/// Keep the order the person gave their projects. Not async, so that one move
+/// after another is kept in that order.
+#[tauri::command]
+fn arrange_repositories(app: AppHandle, paths: Vec<String>) -> Result<(), String> {
+    let state = app.state::<State>();
+    let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
+    *repos = arranged(&repos, &paths);
+    save_repos(&app, &repos);
+    Ok(())
+}
+
 /// Open a repository's service, or reconnect to a host's after a drop.
 #[tauri::command]
 async fn start_repository(app: AppHandle, path: String) -> Result<RepoView, String> {
@@ -2115,6 +2140,7 @@ pub fn run() {
             identify_repository,
             start_git,
             remove_repository,
+            arrange_repositories,
             start_repository,
             restart_repository,
             api,
@@ -2310,6 +2336,32 @@ mod tests {
         assert_eq!(first(None, Some("/gone")), None);
         assert!(is_remote("box:/srv/c"));
         assert_eq!(first(None, Some("box:/srv/c")), None);
+    }
+
+    #[test]
+    fn projects_stand_in_the_order_they_were_given() {
+        let repos: Vec<RepoConfig> = serde_json::from_str(
+            r#"[{"path": "/a"}, {"path": "/home"}, {"path": "/b"}, {"path": "box:/c"}]"#,
+        )
+        .unwrap();
+        let order = |paths: &[&str]| {
+            let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
+            arranged(&repos, &paths)
+                .into_iter()
+                .map(|repo| repo.path)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            order(&["box:/c", "/a", "/b"]),
+            ["box:/c", "/home", "/a", "/b"]
+        );
+        // One removed since, one named twice, and none at all.
+        assert_eq!(
+            order(&["/b", "/gone", "/a"]),
+            ["/b", "/home", "/a", "box:/c"]
+        );
+        assert_eq!(order(&["/b", "/a", "/b"]), ["/b", "/home", "/a", "box:/c"]);
+        assert_eq!(order(&[]), ["/a", "/home", "/b", "box:/c"]);
     }
 
     #[test]

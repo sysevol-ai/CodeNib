@@ -251,6 +251,27 @@
   font-weight: 500;
 }
 
+/* A project held to be put elsewhere, and a line where it would go. */
+[data-row].is-held {
+  opacity: 0.45;
+}
+
+[data-row].is-before::before,
+[data-row].is-after::after {
+  position: absolute;
+  z-index: 1;
+  inset: -1px 8px auto;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink-2);
+  content: "";
+  pointer-events: none;
+}
+
+[data-row].is-after::after {
+  inset: auto 8px -1px;
+}
+
 .sb-chev {
   transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
 }

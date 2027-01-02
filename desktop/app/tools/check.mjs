@@ -213,6 +213,16 @@ for (const name of engines) {
       if (step.reload) await page.reload();
       if (step.hover) await page.locator(step.hover).first().hover();
       if (step.click) await page.locator(step.click).first().click();
+      // carry: the first, taken to a place on the second and not let go until
+      // release. What the page shows meanwhile is this step's picture.
+      if (step.carry) {
+        await page.locator(step.carry[0]).first().hover();
+        await page.mouse.down();
+        await page.locator(step.carry[1]).first().hover({ position: step.carry[2], force: true });
+        const box = await page.locator(step.carry[1]).first().boundingBox();
+        await page.mouse.move(box.x + step.carry[2].x, box.y + step.carry[2].y, { steps: 4 });
+      }
+      if (step.release) await page.mouse.up();
       // drag: an edge, pulled sideways by so many pixels.
       if (step.drag) {
         const box = await page.locator(step.drag[0]).first().boundingBox();
