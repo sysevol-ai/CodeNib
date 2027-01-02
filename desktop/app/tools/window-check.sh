@@ -1255,7 +1255,16 @@ print(json.dumps([
     # A file beside it opened and closed again leaves the lines where they were
     # read, so close to the end too. What is said at the end is there at once: it
     # came a moment later, and the page had gone on to its end.
-    {"name": "14t8ih1a-file", "click": ".tv-side .rt-row >> text=checkout.py", "wait": ".file-tab.is-on >> text=checkout.py", "settle": 500},
+    # On the Mac the reply box can take focus before the new page gets its
+    # first resize. Give it focus in that order even on a slower machine.
+    {"name": "14t8ih1a-file", "click": ".tv-side .rt-row >> text=checkout.py", "wait": ".file-tab.is-on >> text=checkout.py", "settle": 500,
+     "run": """new MutationObserver((_, watch) => {
+       const box = document.querySelector('.task-view .tv-box textarea');
+       if (box) {
+         watch.disconnect();
+         box.focus({preventScroll: true});
+       }
+     }).observe(document.body, {childList: true, subtree: true})"""},
     {"name": "14t8ih1b-closed", "click": ".file-tab.is-on .file-tab-x", "wait": ".task-view .tv-box", "settle": 800,
      "expect": "!document.querySelector('.file-tab') && Math.abs(document.querySelector('.tv-events').scrollTop - window.__top) < 1"},
     # Where its box stands was told by a scroll alone, and a conversation that

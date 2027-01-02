@@ -1119,6 +1119,11 @@ export function StepList({
   useLayoutEffect(() => {
     if (!back.current || !listRef.current) return;
     listRef.current.scrollTop = back.current.top;
+    // The page and the panel beside a file end differently. If the reply box
+    // takes focus before the first resize, keep the step being read, not the
+    // other view's distance to the bottom. The size observer measures this
+    // box for subsequent resizes.
+    back.current.under = null;
     // One that fit whole, and is at rest, stays at its top.
     stick.current = back.current.end && (running || back.current.top > 0);
     if (!stick.current) held.current = listRef.current.scrollTop;
