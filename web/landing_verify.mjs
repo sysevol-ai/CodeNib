@@ -317,12 +317,44 @@ try {
         && parseFloat(getComputedStyle(node).fontSize) < 13).map(node => node.textContent.trim().slice(0, 40)));
     assert.deepEqual(small, [], "no text under 13px");
     await page.screenshot({ path: `${output}/home-${width}.png`, fullPage: true });
+    if (width === 390) {
+      await page.locator('.deck-pane[data-v="register"] .deck-pick').evaluate(b => b.click());
+      const plot = page.locator(".sysade-card .sc-plot");
+      assert.equal(await plot.locator('[data-verdict="even"]').count(), 16);
+      const unclear = plot.locator('[data-verdict="unclear"]');
+      assert.equal(await unclear.count(), 1);
+      assert.equal(await unclear.evaluate(el => getComputedStyle(el, "::after").borderStyle), "solid");
+      assert.match(await plot.getAttribute("aria-label"), /open dot.*unclear/i);
+    }
     assert.deepEqual(errors, []);
     assert.deepEqual(remote, []);
     assert.deepEqual(failed, []);
     await context.close();
     console.log(`Verified the homepage at ${width}px.`);
   }
+  // A click while the board is still downloading must keep both the
+  // requested counter and keyboard focus when the frame fires load.
+  const early = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  early.setDefaultTimeout(10000);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await early.route("**/system-ade/", async route => {
+    await gate;
+    await route.continue();
+  });
+  await early.goto(`${site}/`, { waitUntil: "domcontentloaded" });
+  await early.locator('.deck-piece[data-piece="hbm"]').focus();
+  await early.keyboard.press("Enter");
+  release();
+  await early.waitForFunction(() => {
+    const frame = document.querySelector(".sysade-frame iframe");
+    const doc = frame.contentDocument;
+    const view = doc?.querySelector(".ade-overview"), target = doc?.querySelector(".ade-path");
+    return document.activeElement === frame && target && view.scrollTop > 0 &&
+      Math.abs(view.scrollTop - Math.min(target.offsetTop - 120, view.scrollHeight - view.clientHeight)) < 2;
+  });
+  await early.close();
+
   const moved = await browser.newPage();
   await moved.goto(`${site}/#requests-auth`, { waitUntil: "networkidle" });
   assert.equal(new URL(moved.url()).pathname + new URL(moved.url()).hash, "/wiki/#requests-auth");

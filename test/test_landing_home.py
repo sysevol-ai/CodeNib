@@ -5,6 +5,7 @@
 
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
 LANDING = Path(__file__).resolve().parents[1] / "landing"
@@ -251,7 +252,14 @@ def test_narrow_screens_get_the_answer_as_text_and_recorded_stems():
         c = answer["card"]
         assert c["a"] and c["q"].startswith("Does "), v
         assert 0 <= c["at"] < len(c["stems"]) and len(c["stems"]) >= 15, v
-        for x, low, high, up in c["stems"]:
+        tallies = {
+            k: int(n)
+            for n, k in re.findall(r"(\d+) (faster|slower|even|unclear)", c["plot"])
+        }
+        assert Counter(row[-1] for row in c["stems"]) == tallies, v
+        for x, low, high, up, verdict in c["stems"]:
+            if verdict in ("faster", "slower"):
+                assert up == (verdict == "faster"), v
             assert 0 <= x <= 100 and 0 <= low <= high <= 100 and up in (0, 1), v
         picked = [s for _, s, at in c["sizes"] if at]
         assert len(picked) == 1 and picked[0] in c["sub"], v

@@ -213,7 +213,7 @@ if (deck && foot && data) {
     const d = data[pane.dataset.v];
     heard.textContent = `Answer ${panes.indexOf(pane) + 1} of ${panes.length}: ${d.label}. ${d.short}`;
     card(pane.dataset.v);
-    follow(pane.dataset.v);
+    if (frame?.getAttribute("src")) follow(pane.dataset.v);
     if (still.matches) return lift(pane, true);
     setTimeout(() => mine === turn && lift(pane), 520);
   };
@@ -600,7 +600,7 @@ if (deck && foot && data) {
     const c = data[v]?.card;
     if (!el || !c) return;
     const grid = c.grid.map(([y, t]) => `<span class="sc-grid${t === "1×" ? " is-one" : ""}" style="--y:${y}%"><span>${t}</span></span>`).join("");
-    const stems = c.stems.map(([x, lo, hi, up], i) => `<i class="sc-stem${up ? " is-up" : ""}${i === c.at ? " is-at" : ""}" style="--x:${x}%;--a:${lo}%;--b:${hi}%"></i>`).join("");
+    const stems = c.stems.map(([x, lo, hi, up, verdict], i) => `<i class="sc-stem${up ? " is-up" : ""}${i === c.at ? " is-at" : ""}" data-verdict="${verdict}" style="--x:${x}%;--a:${lo}%;--b:${hi}%"></i>`).join("");
     const sizes = c.sizes.map(([x, s, at]) => `<span class="${at ? "is-at" : ""}" style="--x:${x}%">${s}</span>`).join("");
     const why = c.why ? `<p class="sc-why">${esc(c.why)}</p>` : "";
     el.innerHTML =
@@ -617,7 +617,8 @@ if (deck && foot && data) {
     for (let i = 0; i < 100; i++) {
       try {
         const doc = frame.contentDocument;
-        if (doc?.querySelector(".ade-rail")) return doc;
+        // While the still is showing the frame is hidden and cannot take focus.
+        if (frame.closest(".is-live") && doc?.querySelector(".ade-rail")) return doc;
       } catch {
         return null;
       }
@@ -647,16 +648,22 @@ if (deck && foot && data) {
     press([...doc.querySelectorAll(".ade-rail button")].find((b) => b.textContent.startsWith(d.rail)));
     await tick();
     for (const [group, label] of Object.entries(d.set)) {
+      if (mine !== following) return null;
       press([...doc.querySelectorAll(`[aria-label="${group}"] button`)].find((b) => b.textContent === label));
       await tick();
     }
+    if (mine !== following) return null;
     if ((what === "bar" || what === "ratio") && d.at >= 0) press(doc.querySelectorAll(".ade-bars button")[d.at]);
     const view = doc.querySelector(".ade-overview");
     const target = what === "hbm" || what === "conflicts" ? doc.querySelector(".ade-path") : null;
     if (view) view.scrollTo({ top: target ? target.offsetTop - 120 : 0, behavior: "instant" });
     return doc;
   };
-  frame?.addEventListener("load", () => follow(big().dataset.v));
+  // An open or a swap after the download began already waits for ready().
+  // Starting another follow here would cancel its counter and keyboard focus.
+  frame?.addEventListener("load", () => {
+    if (!following) follow(big().dataset.v);
+  });
   const open = async (v, what) => {
     card(v);
     // The caption goes back to rest now, not when focus leaves: its height

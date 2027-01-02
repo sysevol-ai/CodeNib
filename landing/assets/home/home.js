@@ -112,12 +112,13 @@ if (board && matchMedia("(min-width: 861px)").matches) {
     frame.removeAttribute("tabindex");
     board.classList.add("is-live");
   };
+  // A number in the hero can start the download before the board is near.
+  frame.addEventListener("load", () => drawn(), { once: true });
   const near = new IntersectionObserver(
     ([entry]) => {
       if (!entry.isIntersecting) return;
       near.disconnect();
-      frame.addEventListener("load", () => drawn(), { once: true });
-      frame.src = frame.dataset.src;
+      if (!frame.getAttribute("src")) frame.src = frame.dataset.src;
     },
     { rootMargin: "800px 0px" },
   );
