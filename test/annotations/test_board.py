@@ -31,6 +31,7 @@ from codenib.annotations.hunks import all_hunks, parse_patch
 from codenib.annotations.runner import (
     accept,
     dispatch,
+    follow_up,
     reject,
     run_task,
     start_follow_up,
@@ -323,6 +324,24 @@ def test_a_version_with_a_file_of_its_own_keeps_its_folder(
     assert (folder / "mine.secret").read_text() == "nowhere else"
 
 
+def test_a_version_asked_more_says_something_else(
+    git_repo: Path, fake_agent, monkeypatch
+) -> None:
+    one, two, _ = _three(git_repo)
+    first = _run(git_repo, one, fake_agent)
+    assert first.said == "" and first.results
+    start_follow_up(git_repo, one.id, "Once more")
+    more = follow_up(git_repo, one.id, "Once more", agent=fake_agent)
+    assert more.said and more.results == first.results
+
+    # A thread of its own shows its conversation, and keeps no copy of it.
+    asked = AnnotationStore(git_repo).create(kind="request", text="Fix add")
+    made = dispatch(git_repo, [asked.id], wait=True)
+    alone = _run(git_repo, made, fake_agent)
+    start_follow_up(git_repo, alone.id, "Once more")
+    assert follow_up(git_repo, alone.id, "Once more", agent=fake_agent).said == ""
+
+
 def test_the_persons_own_branch_is_left_alone(git_repo: Path, fake_agent) -> None:
     (git_repo / ".gitignore").write_text("*.secret\n")
     one, two, three = _three(git_repo)
@@ -513,7 +532,11 @@ def _answers(repo: Path, count: int = 2) -> list:
     store, tasks = AnnotationStore(repo), TaskStore(repo)
     for n, task in enumerate(made, 1):
         said = store.create(
-            kind="answer", author="agent", text=f"Answer {n}.", task=task.id
+            kind="answer",
+            author="agent",
+            text=f"Answer {n}.",
+            task=task.id,
+            reply_to=task.inputs[0],
         )
         tasks.update(task.id, status="done", results=[said.id])
     return [tasks.get(task.id) for task in made]
@@ -599,8 +622,8 @@ def test_changes_are_compared_by_what_they_changed(git_repo: Path, fake_agent) -
 
 def test_a_long_change_is_left_to_be_read_with_git(git_repo: Path, fake_agent) -> None:
     one, two = _pair(git_repo, fake_agent)
-    patch = TaskStore(git_repo).run_dir(two.id) / "diff.patch"
-    patch.write_text("+x\n" * takes._MOST_PATCH)
+    _written(Path(two.worktree) / "calc.py", b"x\n" * takes._MOST_PATCH)
+    _git(Path(two.worktree), "commit", "-qam", "More")
     told = takes.to_compare(git_repo, takes.compare(git_repo, one.id))
     assert told.count("Too long to give here") == 1
     assert told.count("+++ b/calc.py") == 1
@@ -638,7 +661,7 @@ def test_what_compares_them_reads_what_each_said_last(
     # Nor does its agent hear from the board of threads who made which.
     _run(git_repo, compared, fake_agent)
     folder = Path(tasks.get(compared.id).worktree or "")
-    assert {p.name for p in takes.others(git_repo, compared) and apart_from(folder)} == {
+    assert {p.name for p in apart_from(folder)} == {
         one.id.lower(),
         two.id.lower(),
     }

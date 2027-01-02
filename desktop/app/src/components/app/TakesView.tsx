@@ -353,7 +353,8 @@ function Take({ repo, task, outcome, annotations, acts }: { repo: string; task: 
   const { files, added, deleted } = sizeOf(task);
   const tests = testsChanged(task);
   const took = hasEnded(task) ? tookOf(task) : "";
-  const last = annotations.find((a) => a.task === task.id && a.kind === (outcome === "answer" ? "answer" : "summary"));
+  // Asked more, it said something since its first answer.
+  const last = task.said || annotations.find((a) => a.task === task.id && a.kind === (outcome === "answer" ? "answer" : "summary"))?.text;
   const Mark = MARKS[outcome];
   return (
     <article className="take" aria-label={`Version ${task.take?.n}`} data-outcome={outcome}>
@@ -388,7 +389,7 @@ function Take({ repo, task, outcome, annotations, acts }: { repo: string; task: 
       )}
       {last && outcome !== "working" && (
         <Clip room={outcome === "answer" ? 240 : 120} className="take-words note-text note-md">
-          <Markdown text={last.text} />
+          <Markdown text={last} />
         </Clip>
       )}
       <div className="take-acts">

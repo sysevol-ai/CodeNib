@@ -1780,6 +1780,7 @@ mark.anchor.is-focus {
 
 .again-to small {
   display: block;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 

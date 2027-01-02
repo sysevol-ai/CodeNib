@@ -11,7 +11,7 @@ import { message, type RepoView, type WriterId } from "@/lib/backend";
 import { comparers, comparing, useCompareBy } from "@/lib/compareBy";
 import { beyondLimits, notVerified, whatFailed } from "@/lib/failed";
 import { followUp } from "@/lib/followUp";
-import { agentName, hasEnded, isChecking, planWaits, takesMessages, taskInput, threadRoot, TRY_AGAIN, type Annotation, type Card, type DocUpdate, type Maker, type Need, type Task } from "@/lib/model";
+import { agentName, goesOn, hasEnded, isChecking, planWaits, taskInput, threadRoot, TRY_AGAIN, type Annotation, type Card, type DocUpdate, type Maker, type Need, type Task } from "@/lib/model";
 import { placeName, projectKey, projectsOnce, useAgentsAt } from "@/lib/machines";
 import { outcomeOf, worksAlone } from "@/lib/takes";
 import { repoPath, useStore } from "@/lib/store";
@@ -129,7 +129,9 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
   /** The card the held one would stand before; "" for the end. */
   const [before, setBefore] = useState("");
   const [editing, setEditing] = useState<{ repo: string; card?: Card } | null>(null);
-  const [again, setAgain] = useState<BoardRow | null>(null);
+  const [again, setAgain] = useState("");
+  // As it is now: its versions can go on, or one be picked, meanwhile.
+  const sentBack = rows.find((r) => r.versions.length && keyOf(r) === again);
   const starting = useRef(new Set<string>());
 
   const act = async (repo: string, method: "POST" | "PATCH", path: string, body?: object) => {
@@ -171,7 +173,7 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
     } else if (held) {
       const { repo, task } = held.row;
       if (does === "pick") open(held.row);
-      if (does === "again") setAgain(held.row);
+      if (does === "again") setAgain(keyOf(held.row));
       if (does === "ask") go({ kind: "task", repo, task: task.id });
       if (does === "review") go({ kind: "review", repo, task: task.id });
       if (does === "resolve") resolve(held.row);
@@ -347,7 +349,7 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
           onClose={() => setEditing(null)}
         />
       )}
-      {again && <AgainDialog row={again} onClose={() => setAgain(null)} />}
+      {sentBack && <AgainDialog key={again} row={sentBack} onClose={() => setAgain("")} />}
     </>
   );
 }
@@ -481,17 +483,23 @@ function ComparedBy({ repo, maker, on, onSwitch, onChange }: { repo: string; mak
   );
 }
 
+/** The card a row is of, whichever of its versions stands for it. */
+const keyOf = (row: BoardRow) => `${row.repo} ${row.task.take?.card}`;
+
 /** Send the versions of a card back to work: with words for them, or with none
  *  to do the task once more. Each goes on in its own conversation. */
 function AgainDialog({ row: { repo, title, versions }, onClose }: { row: BoardRow; onClose: () => void }) {
   const { data, call, refreshNotes, refreshCheckouts } = useStore();
   const annotations = data[repo]?.notes?.annotations ?? [];
-  const all = versions.map((task) => ({ task, goesOn: takesMessages(task, annotations) && !!task.session }));
-  const [to, setTo] = useState(() => all.filter((v) => v.goesOn).map((v) => v.task.id));
+  const all = versions.map((task) => ({ task, can: goesOn(task, annotations) }));
+  const [chosen, setTo] = useState(() => all.filter((v) => v.can).map((v) => v.task.id));
+  const to = all.filter((v) => v.can && chosen.includes(v.task.id)).map((v) => v.task.id);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const words = text.trim();
   const ready = to.length > 0 && !sending;
+  // Closing takes nothing back of what is being sent.
+  const close = () => !sending && onClose();
   const send = async () => {
     if (!ready) return;
     setSending(true);
@@ -504,14 +512,16 @@ function AgainDialog({ row: { repo, title, versions }, onClose }: { row: BoardRo
         toast.error(`Version ${task.take?.n}: ${message(e)}`);
       }
     }
+    // First the dialog: its card moves on with what is asked for now.
+    if (!unsent.length) onClose();
     await Promise.all([refreshNotes(repo), refreshCheckouts(repo)]);
-    if (!unsent.length) return onClose();
+    if (!unsent.length) return;
     // The words stay, for those that did not get them.
     setTo(unsent);
     setSending(false);
   };
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent className="add-dialog card-dialog">
         <DialogHeader>
           <DialogTitle>Back to work</DialogTitle>
@@ -539,22 +549,22 @@ function AgainDialog({ row: { repo, title, versions }, onClose }: { row: BoardRo
             }}
           />
           <div className="again-to" role="group" aria-label="Which versions">
-            {all.map(({ task, goesOn }) => (
+            {all.map(({ task, can }) => (
               <label key={task.id}>
                 <Checkbox
                   checked={to.includes(task.id)}
-                  disabled={!goesOn || sending}
+                  disabled={!can || sending}
                   onCheckedChange={(on) => setTo((was) => (on ? [...was, task.id] : was.filter((id) => id !== task.id)))}
                 />
                 <span>
                   Version {task.take?.n}
-                  <small>{[madeBy(task), goesOn ? said(task, outcomeOf(task, annotations)).words : "Its conversation cannot go on"].join(" · ")}</small>
+                  <small>{[madeBy(task), can || !hasEnded(task) ? said(task, outcomeOf(task, annotations)).words : "Its conversation cannot go on"].join(" · ")}</small>
                 </span>
               </label>
             ))}
           </div>
           <DialogFooter className="card-foot">
-            <Button type="button" variant="ghost" onClick={onClose}>
+            <Button type="button" variant="ghost" disabled={sending} onClick={close}>
               Cancel
             </Button>
             <Button type="submit" disabled={!ready} title={to.length ? `Runs ${to.length} ${to.length === 1 ? "agent" : "agents"}` : "Choose a version first"}>
