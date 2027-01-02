@@ -96,8 +96,10 @@ const SAYS = { place: "", start: "Start it", ask: "Say what to change", review: 
 
 /** The threads of *repos* by how far they are, after what is still to do. A card is written here, starts when it is dragged to *In progress*,
  *  and moves on by itself from there. */
-export function Board({ rows, items, words, open, archive, repos, project }: {
+export function Board({ rows, every, items, words, open, archive, repos, project }: {
   rows: BoardRow[];
+  /** All of them, whatever is searched for. */
+  every: BoardRow[];
   items: BoardItem[];
   words: string[];
   open: (row: BoardRow) => void;
@@ -131,7 +133,12 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
   const [editing, setEditing] = useState<{ repo: string; card?: Card } | null>(null);
   const [again, setAgain] = useState("");
   // As it is now: its versions can go on, or one be picked, meanwhile.
-  const sentBack = rows.find((r) => r.versions.length && keyOf(r) === again);
+  const sentBack = every.find((r) => r.versions.length && keyOf(r) === again);
+  const gone = !!again && !sentBack;
+  // Put away meanwhile: it does not ask again once it is brought back.
+  useEffect(() => {
+    if (gone) setAgain("");
+  }, [gone]);
   const starting = useRef(new Set<string>());
 
   const act = async (repo: string, method: "POST" | "PATCH", path: string, body?: object) => {

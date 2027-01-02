@@ -332,7 +332,33 @@ def test_a_version_asked_more_says_something_else(
     assert first.said == "" and first.results
     start_follow_up(git_repo, one.id, "Once more")
     more = follow_up(git_repo, one.id, "Once more", agent=fake_agent)
-    assert more.said and more.results == first.results
+    assert more.said == "done" and more.results == first.results
+
+    # With what it did about the tests, and with places for its marks; what a
+    # command prints is not for a file that can be committed.
+    mark = AnnotationStore(git_repo).create(
+        kind="comment",
+        text="Why?",
+        on={"path": "calc.py", "start_line": 2},
+        task=one.id,
+    )
+    monkeypatch.setattr(
+        runner,
+        "_check_and_fix",
+        lambda *a, **k: {
+            "usage": {},
+            "error": "",
+            "session": "",
+            "message": "",
+            "notes": [f"Mended [c:{mark.id[-6:]}]"],
+        },
+    )
+    start_follow_up(git_repo, one.id, "And again")
+    more = follow_up(git_repo, one.id, "And again", agent=fake_agent)
+    assert more.said.endswith("test run:** Mended `calc.py:2`")
+    start_follow_up(git_repo, one.id, "/context")
+    shown = follow_up(git_repo, one.id, "/context", agent=fake_agent)
+    assert shown.said == more.said
 
     # A thread of its own shows its conversation, and keeps no copy of it.
     asked = AnnotationStore(git_repo).create(kind="request", text="Fix add")

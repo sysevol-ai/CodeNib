@@ -596,7 +596,8 @@ export const TRY_AGAIN = "Try again: do the task once more. Your earlier work is
  *  is applied in part does not. */
 export function goesOn(task: Task, annotations: Annotation[]): boolean {
   if (!hasEnded(task) || task.diff?.accepted?.length || !takesMessages(task, annotations)) return false;
-  return !!task.session || !!task.away || (task.heard_to ?? -1) >= 0;
+  // Of one that came from no other machine, `away` is there and empty.
+  return !!task.session || Object.keys(task.away ?? {}).length > 0 || (task.heard_to ?? -1) >= 0;
 }
 
 /** Whether the person left it to the agent to see if code must change. */
@@ -634,7 +635,7 @@ export function takesMessages(task: Task, annotations: Annotation[]): boolean {
   // Handed to another agent since, it has no session yet and still goes on.
   if (wasMerged(task, annotations)) return !!task.session || (task.heard_to ?? -1) >= 0;
   if (task.status === "failed" && task.error === STOPPED)
-    return !!task.session && annotations.filter((a) => task.inputs.includes(a.id)).every((a) => a.kind === "request");
+    return (!!task.session || (task.heard_to ?? -1) >= 0) && annotations.filter((a) => task.inputs.includes(a.id)).every((a) => a.kind === "request");
   return task.status === "done" && isAnswer(task, annotations);
 }
 

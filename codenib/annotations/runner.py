@@ -3002,6 +3002,7 @@ def follow_up(
         alone = tasks.get(task.id).heard == task.heard and not mail
         _settle_comments(tasks, task.id, said_in(run), run.error, text if alone else "")
         left = _index_of(worktree)
+        fixes: List[str] = []
         if run.error != STOPPED and _has_changes(worktree, base):
             # Only a turn that changed files is sent back to its tests: an
             # answer about a change whose tests fail must edit nothing.
@@ -3023,6 +3024,7 @@ def follow_up(
             if fixed["session"]:
                 run.session = fixed["session"]
             run.message = fixed["message"] or run.message
+            fixes = fixed["notes"]
         tasks.update(task.id, progress="Looking at the change")
         found = _change(theirs, worktree, base, run_dir)
         left = _left(worktree, left)
@@ -3070,7 +3072,14 @@ def follow_up(
         if not diff and not run.error and _only_asked(store, task):
             cleared = _clear_away(repo, tasks, task.id, worktree)
             turns = []
-        last = answer_of(run).strip() if task.take and not run.error else ""
+        last = ""
+        if task.take and not run.error and not command:
+            # No form was asked of it: an object it gives is its answer.
+            last = (answer_of(run) or ("" if run.structured else run.text)).strip()
+            last = comments.readable(
+                _with_fix(last, not diff, fixes),
+                comments.names(comments.of_task(store, task.id)),
+            )
         return tasks.update(
             task.id,
             **cleared,
