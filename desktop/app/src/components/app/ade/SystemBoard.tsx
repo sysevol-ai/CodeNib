@@ -1,4 +1,4 @@
-import { Activity, Play } from "lucide-react";
+import { Activity, Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { ExperimentLayout } from "./ExperimentLayout";
 import { compare, selected, short, targetsOf, time, us, type Experiment, type Gpu } from "./model";
@@ -132,7 +132,7 @@ function Board({
             play(!playing);
           }}
         >
-          <Play />
+          {playing ? <Pause /> : <Play />}
           {playing ? "Pause" : "Replay"}
         </button>
       )}

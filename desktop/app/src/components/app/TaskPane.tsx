@@ -1,7 +1,7 @@
 // A change task's pane, inside the worktree it runs in. It is not a terminal:
 // it shows what the agent read, edited and ran, on which Wiki pages, lets the
 // person send a follow-up in the same session, and ends the task the way the
-// Inbox does: review, merge, a pull request, or discard. Every session ends
+// board does: review, merge, a pull request, or discard. Every session ends
 // as something to review, never as scrollback.
 
 import {
@@ -46,12 +46,12 @@ import { draftOf, followUp, hearsAtOnce, keepDraft, sendLater, sendNow, takeBack
 import {
   STOPPED,
   agentName,
-  ago,
   isAnswer,
   isDocPage,
   mergedNote,
   GO_AHEAD,
   planWaits,
+  since,
   taskInput,
   taskNeed,
   taskPlace,
@@ -91,11 +91,12 @@ import { cn } from "@/lib/utils";
 import { AgentLogo } from "./AgentLogo";
 import { Coloured } from "./CodeLines";
 import { Markdown } from "./markdown";
-import { wasReviewed } from "@/lib/reviewed";
+import { changeKey, wasReviewed } from "@/lib/reviewed";
 import { useLineNotes } from "./LineNotes";
 import { FileRows, PulledFiles, type Changed, type Pulled } from "./ChangedFiles";
 import { HunkDiff, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
+import { TakeLink } from "./TakesView";
 import { PaneEdge } from "./PaneEdge";
 import { RepoContents } from "./ContextPane";
 import type { Trail } from "./RepoFiles";
@@ -125,12 +126,6 @@ import { PullRequest } from "./PullRequest";
 import { RunningHead } from "./RunningHead";
 import { SubagentAsked, SubagentView, WorkflowScript } from "./SubagentView";
 import { soughtDone, soughtIn, stepThatWrote } from "@/lib/wrote";
-
-/** "12 h ago", "just now", "yesterday". */
-function since(iso: string): string {
-  const a = ago(iso);
-  return a === "now" ? "just now" : a === "Yesterday" ? "yesterday" : a ? `${a} ago` : "";
-}
 
 const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
   read: <BookOpen />,
@@ -378,34 +373,20 @@ export function FirstWords({ first }: { first: Annotation | undefined }) {
   );
 }
 
-/** An answer on screen is read: it leaves Needs you by itself, once the window
- *  is in front for a moment. */
-export function useReadAnswer(repo: string, task: Task | undefined) {
+/** Marks an answer as done with, which moves it to *Done*; null when there is
+ *  none to settle. Reading it is not enough: only the person says so. */
+export function useAnswerDone(repo: string, task: Task | undefined): (() => void) | null {
   const { data, call, refreshNotes } = useStore();
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
   const first = task ? taskInput(task, annotations) : undefined;
-  const unread = task && first && taskNeed(task, annotations) === "needs" && isAnswer(task, annotations);
-  const path = unread ? repoPath(d, `/annotations/${threadRoot(first, annotations).id}`) : null;
-  useEffect(() => {
-    if (!path) return;
-    let timer = 0;
-    const look = () => {
-      window.clearTimeout(timer);
-      if (!document.hasFocus()) return;
-      timer = window.setTimeout(() => {
-        void call(repo, "PATCH", path, { status: "resolved" })
-          .then(() => refreshNotes(repo))
-          .catch(() => undefined);
-      }, 1500);
-    };
-    look();
-    window.addEventListener("focus", look);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("focus", look);
-    };
-  }, [path, repo, call, refreshNotes]);
+  const waits = task && first && taskNeed(task, annotations) === "needs" && isAnswer(task, annotations);
+  const path = waits ? repoPath(d, `/annotations/${threadRoot(first, annotations).id}`) : null;
+  if (!path) return null;
+  return () =>
+    void call(repo, "PATCH", path, { status: "resolved" })
+      .then(() => refreshNotes(repo))
+      .catch((e) => toast.error(message(e)));
 }
 
 /** The files a conversation can name: the repository's, and any the task
@@ -1079,6 +1060,13 @@ export function StepList({
   };
   const justMoved = useCallback(() => performance.now() - moved.current < 400, []);
   const justLeft = useCallback(() => performance.now() - movedUp.current < 400, []);
+  const works = useRef(running);
+  works.current = running;
+  /** Nothing of one at rest is out of sight but the room below its last line.
+   *  What comes late there, or lines that break elsewhere beside a file, must
+   *  not push up the words being read. */
+  const inSight = (el: HTMLElement) =>
+    !works.current && el.scrollTop < 1 && (el.lastElementChild?.getBoundingClientRect().bottom ?? 0) <= el.getBoundingClientRect().bottom;
   const toEnd = useCallback(() => {
     const el = listRef.current;
     if (!el) return;
@@ -1086,7 +1074,8 @@ export function StepList({
       stick.current = false;
       return;
     }
-    el.scrollTop = high.current = el.scrollHeight;
+    high.current = el.scrollHeight;
+    if (!inSight(el)) el.scrollTop = el.scrollHeight;
     put.current = el.scrollTop;
   }, []);
   const bare = missing && events.length === 0;
@@ -1127,8 +1116,9 @@ export function StepList({
     if (!el || !taskId) return;
     const keep = (was: { step: number; off: number }) => {
       const step = el.children[was.step] as HTMLElement | undefined;
-      if (stick.current) el.scrollTop = el.scrollHeight;
-      else if (step) el.scrollTop += step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
+      if (stick.current) {
+        if (!inSight(el)) el.scrollTop = el.scrollHeight;
+      } else if (step) el.scrollTop += step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
     };
     // While an edge is dragged only the steps near the window break their lines
     // anew; the others keep their height until it is let go.
@@ -1898,7 +1888,7 @@ function trailOf(events: TaskEvent[], files: { path: string }[] | null, running:
 
 /** One line for a task on the page it was started from: what it is doing
  *  now, and the way into its own view. The steps themselves are shown only
- *  there and in the Inbox, so no other page carries them. */
+ *  there and on the board, so no other page carries them. */
 export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
   const { data, go } = useStore();
   const annotations = data[repo]?.notes?.annotations ?? [];
@@ -1959,7 +1949,7 @@ export function TaskView({
   const first = task ? taskInput(task, annotations) : undefined;
   const waiting = useWaiting(repo, taskId);
   const box = useRef<HTMLTextAreaElement>(null);
-  useReadAnswer(repo, task);
+  const answerDone = useAnswerDone(repo, task);
   const parentTask = task?.parent ? d?.notes?.tasks.find((t) => t.id === task.parent) : undefined;
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const [text, setText] = useState(() => draftOf(taskId).text);
@@ -1979,7 +1969,7 @@ export function TaskView({
   const [armed, setArmed] = useState(false);
   // Until the change has been looked at, reviewing it is the main action,
   // not merging it.
-  const reviewed = wasReviewed(taskId);
+  const reviewed = wasReviewed(changeKey(task, taskId));
   useEffect(() => {
     if (!armed) return;
     const t = setTimeout(() => setArmed(false), 4000);
@@ -2655,10 +2645,13 @@ export function TaskView({
       <header className="tv-head">
         <StatusMark status={need} />
         <span className="tp-sub">
+          <TakeLink repo={repo} task={task} />
           {task.asking?.length && running
             ? `${agentName(task.agent)} asks for your OK`
             : running
             ? workingOn(task, doing)
+            : task.take?.picked === false
+              ? "Not picked"
             : task.error === STOPPED
               ? "Stopped"
               : task.joining === "waiting"
@@ -2801,7 +2794,7 @@ export function TaskView({
                     picked={version}
                     onPick={setVersion}
                     onOpen={(v) => {
-                      choose(task.id, v);
+                      choose(changeKey(task, task.id), v);
                       go({ kind: "review", repo, task: task.id });
                     }}
                     onLine={readFile}
@@ -2866,6 +2859,8 @@ export function TaskView({
                   placeholder={
                     forkAt
                       ? "What should the fork do?"
+                      : task.take?.picked === false
+                      ? "Bring this version back to go on with it"
                       : running
                       ? workingHint(task, agentName(task.agent))
                       : planWaits(task)
@@ -3034,6 +3029,12 @@ export function TaskView({
                 >
                   <Check />
                   Carry out the plan
+                </Button>
+              )}
+              {answerDone && (
+                <Button size="sm" onClick={answerDone} title="You are done with this answer: it moves to Done">
+                  <Check />
+                  Done
                 </Button>
               )}
               {answer && place.kind !== "none" && (

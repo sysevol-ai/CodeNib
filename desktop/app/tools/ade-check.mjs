@@ -266,13 +266,15 @@ try {
           const below = () => Math.round(document.querySelector(".ade-summary").getBoundingClientRect().bottom);
           const heights = {},
             tops = new Set(),
-            answers = new Set();
+            answers = new Set(),
+            said = new Set();
           const pick = async (el) => {
             el.click();
             await frame();
             tops.add(below());
             if (!heights[below()]) heights[below()] = document.querySelector(".ade-summary").innerText.slice(0, 300);
             answers.add(document.querySelector(".ade-summary h1").textContent);
+            said.add(document.querySelector(".ade-summary").innerText + "\n" + document.querySelector(".ade-rail").innerText);
           };
           const versions = () => document.querySelectorAll(".ade-rail button");
           for (let i = 0; i < versions().length; i++) {
@@ -282,11 +284,27 @@ try {
                 await pick(document.querySelectorAll('[aria-label="' + group + '"] button')[j]);
           }
           await pick(versions()[0]);
-          return { tops: [...tops], heights, answers: [...answers] };
+          return { tops: [...tops], heights, answers: [...answers], said: [...said] };
         });
         if (steady.tops.length !== 1) errors.push("Summary height moves between answers " + JSON.stringify(steady.heights));
         for (const a of steady.answers) if (/\b1 sizes\b/.test(a)) errors.push("Plural for one size: " + a);
+        for (const a of steady.said) for (const m of a.match(/[^\n·]*\b1 launches\b[^\n·]*/g) ?? []) errors.push("Plural for one launch: " + m.trim());
         first.answers = steady.answers;
+        // While the sizes replay, the button shows what pressing it does now.
+        const play = page.locator(".ade-play");
+        if ((await play.count()) && (await play.isEnabled())) {
+          await play.click();
+          const icon = await play.evaluate((b) => [b.textContent.trim(), b.querySelector("svg")?.getAttribute("class") || ""]);
+          if (icon[0] === "Pause" && !/lucide-pause/.test(icon[1])) errors.push("Replay shows a play icon beside Pause: " + icon[1]);
+          await play.click();
+        }
+        // The kernel pairs view fills the page as the board does.
+        const pairs = await page.evaluate(async () => {
+          [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Kernel pairs")?.click();
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          return Math.round(document.querySelector(".ka")?.getBoundingClientRect().width ?? 0);
+        });
+        if (pairs < width * 0.8) errors.push("Kernel pairs view is " + pairs + "px wide at " + width);
         await page.reload();
         await page.waitForSelector(".ade-summary");
       }
@@ -387,7 +405,15 @@ try {
             if ((await page.locator('.ade-code-row[data-lit="true"]').count()) !== 1) errors.push("Path does not point at the changed line");
             await page.locator(".ade-path").scrollIntoViewIfNeeded();
             await page.screenshot({ path: out + "/" + details + "link.png" });
-            const no = page.locator('.ade-code-row[data-kind="add"] .ade-code-no').nth(1);
+            // Every control a reader can reach is named in words, not by a bare number.
+            const unnamed = await page.evaluate(() =>
+              [...document.querySelectorAll("button")]
+                .filter((b) => !b.closest('[aria-hidden="true"]') && b.getClientRects().length)
+                .map((b) => (b.getAttribute("aria-label") || b.textContent || b.title || "").trim())
+                .filter((name) => !name || /^[\d\s]+$/.test(name)),
+            );
+            if (unnamed.length) errors.push("Buttons without a name: " + JSON.stringify(unnamed.slice(0, 6)));
+            const no = page.locator('.ade-code-row[data-kind="add"] .ade-code-no').first();
             await no.click();
             await page.locator(".ade-code-ask textarea").fill("Why does one column of padding remove the conflicts?");
             await page.locator(".ade-code").scrollIntoViewIfNeeded();

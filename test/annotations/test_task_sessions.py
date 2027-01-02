@@ -659,6 +659,241 @@ def test_a_request_that_failed_by_itself_takes_no_message(
         start_follow_up(git_repo, task.id, "Try again")
 
 
+def test_a_change_that_was_merged_goes_on_in_a_new_worktree(
+    git_repo: Path, claude
+) -> None:
+    from codenib.annotations.runner import OUTSIDE_PATCH, TAKEN_FILE, accept
+
+    done, asked = _change(git_repo, claude)
+    where = done.worktree
+    taken = accept(git_repo, done.id, mode="merge")
+    assert (taken.status, taken.worktree) == ("done", "")
+    assert not Path(where).exists()
+    # The person's own work since then.
+    (git_repo / "notes.txt").write_text("mine\n")
+
+    tasks = TaskStore(git_repo)
+    # What the change that is done left behind is not the next one's. Its
+    # ignored files that did not fit their checkout are kept, apart.
+    left = {**taken.diff, "outside_left": "error: .env: does not apply"}
+    tasks.update(done.id, trials={"versions": [{"id": "1"}], "now": "1"}, diff=left)
+    tasks.update(done.id, change_title="Add add", change_body="It adds.")
+    (tasks.run_dir(done.id) / "tune").mkdir()
+    (tasks.run_dir(done.id) / OUTSIDE_PATCH).write_text("old")
+    start_follow_up(git_repo, done.id, "Check it")
+    task = tasks.get(done.id)
+    assert task.trials == {} and not (tasks.run_dir(done.id) / "tune").exists()
+    assert (task.change_title, task.change_body) == ("", "")
+    assert not (tasks.run_dir(done.id) / OUTSIDE_PATCH).exists()
+    assert (tasks.run_dir(done.id) / "outside-left-1.patch").read_text() == "old"
+    # Its worktree is where its session expects it, with their files as now.
+    assert (task.worktree, task.branch) == (where, done.branch)
+    assert "a + b" in (Path(where) / "calc.py").read_text()
+    assert (Path(where) / "notes.txt").read_text() == "mine\n"
+    # The change that is done is no longer the one to review, and its turns
+    # ended in commits that are gone: there is none to fork from.
+    assert task.diff == {} and task.base != done.base
+    assert done.turns and task.turns == []
+    merged = taken.diff["merged"]
+    (landed,) = task.landed
+    assert (landed["commit"], landed["into"]) == (merged, "main")
+    assert (landed["base"], landed["agent"]) == (done.base, "claude-code")
+    assert (landed["at"], landed["left"]) == (taken.finished, "outside-left-1.patch")
+
+    task = follow_up(git_repo, done.id, "Check it", agent=claude)
+    assert task.status == "needs_review", task.error
+    first, second = claude.calls()
+    assert second["cwd"] == first["cwd"]
+    assert second["argv"][second["argv"].index("--resume") + 1] == done.session
+    assert "new worktree at the same path" in second["prompt"]
+    assert "merged into `main`" in second["prompt"]
+    assert not (tasks.run_dir(task.id) / TAKEN_FILE).exists()  # told once
+    # Its new change is what this turn made: not what was taken, nor theirs.
+    patch = task_patch(git_repo, task.id)
+    assert "+# checked" in patch
+    assert "+    return a + b" not in patch and "notes.txt" not in patch
+    assert AnnotationStore(git_repo).get(asked.id).status == "needs_review"
+
+    # It is taken as the first was, and the thread can go on once more.
+    again = accept(git_repo, task.id, mode="merge")
+    assert again.status == "done"
+    assert "# checked" in (git_repo / "calc.py").read_text()
+    start_follow_up(git_repo, task.id, "Once more")
+    commits = [m["commit"] for m in tasks.get(task.id).landed]
+    assert commits == [merged, again.diff["merged"]]
+
+
+def test_a_merged_fork_that_only_answered_since_stays_on_the_merge(
+    git_repo: Path, claude
+) -> None:
+    from codenib.annotations.runner import accept
+
+    done, _ = _change(git_repo, claude)
+    ask = AnnotationStore(git_repo).create(kind="request", text="Mark it.", on={})
+    fork = dispatch(git_repo, [ask.id], parent=done.id)
+    ran = run_task(git_repo, fork.id, agent=claude, page_lookup=lambda _: PAGE)
+    assert ran.status == "needs_review", ran.error
+    accept(git_repo, fork.id, mode="merge")
+    head = subprocess.run(
+        ["git", "-C", str(git_repo), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    # A turn that changes nothing leaves no worktree, and no merge on record
+    # but the one in ``landed``.
+    for _ in range(2):
+        start_follow_up(git_repo, fork.id, "How does add work?")
+        assert TaskStore(git_repo).get(fork.id).base == head
+        task = follow_up(git_repo, fork.id, "How does add work?", agent=claude)
+        assert (task.status, task.worktree, task.diff) == ("done", "", {})
+
+
+def test_a_message_that_cannot_go_leaves_a_merged_change_as_it_is(
+    git_repo: Path, claude
+) -> None:
+    from codenib.annotations.runner import accept
+
+    done, _ = _change(git_repo, claude)
+    merged = accept(git_repo, done.id, mode="merge")
+    other, _ = _change(git_repo, claude)
+    theirs = AnnotationStore(git_repo).create(
+        kind="comment", text="Why?", on={"path": "calc.py"}, task=other.id
+    )
+
+    with pytest.raises(AnnotationError, match="not a comment on this change"):
+        start_follow_up(git_repo, done.id, "Check it", asked=[theirs.id])
+    assert TaskStore(git_repo).get(done.id) == merged
+
+
+def test_a_merged_change_with_a_pull_request_takes_no_message(
+    git_repo: Path, claude
+) -> None:
+    from codenib.annotations.runner import accept
+
+    done, _ = _change(git_repo, claude)
+    accept(git_repo, done.id, mode="merge")
+    # Its branch on the remote still serves the pull request.
+    TaskStore(git_repo).update(done.id, pull_request="https://example.invalid/pull/1")
+
+    with pytest.raises(AnnotationError, match="worktree is gone"):
+        start_follow_up(git_repo, done.id, "Check it")
+
+
+def test_a_merged_change_stays_the_agents_that_made_it(
+    git_repo: Path, claude, codex
+) -> None:
+    from codenib.annotations.runner import accept, hand_over
+
+    done, _ = _change(git_repo, claude)
+    merged = accept(git_repo, done.id, mode="merge")
+    assert merged.diff["merged_by"] == "claude-code"
+
+    # Another agent takes the thread over before it goes on.
+    hand_over(git_repo, done.id, "codex")
+    start_follow_up(git_repo, done.id, "Check it")
+    task = TaskStore(git_repo).get(done.id)
+    assert task.agent == "codex"
+    assert [m["agent"] for m in task.landed] == ["claude-code"]
+
+    # It is told of the new worktree after what it is told of the work before.
+    codex.calls = lambda: json.loads(Path(os.environ["FAKE_CODEX_LOG"]).read_text())
+    follow_up(git_repo, done.id, "Check it", agent=codex)
+    prompt = codex.calls()[-1]["prompt"]
+    assert prompt.index("take this thread over") < prompt.index("new worktree at")
+
+
+def test_a_thread_is_told_when_the_checkout_left_its_merge(
+    git_repo: Path, claude
+) -> None:
+    from codenib.annotations.runner import accept
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(git_repo), *args], check=True)
+
+    done, _ = _change(git_repo, claude)
+    accept(git_repo, done.id, mode="merge")
+    git("checkout", "-q", "-b", "elsewhere", done.base)
+
+    start_follow_up(git_repo, done.id, "Check it")
+    follow_up(git_repo, done.id, "Check it", agent=claude)
+
+    # It starts from their files as they are, and is not told otherwise.
+    prompt = claude.calls()[-1]["prompt"]
+    assert "does not have that change" in prompt
+    assert "it has that change" not in prompt
+
+
+def test_a_change_applied_hunk_by_hunk_takes_no_message(git_repo: Path, claude) -> None:
+    from codenib.annotations.runner import accept
+
+    done, _ = _change(git_repo, claude)
+    applied = accept(git_repo, done.id)
+    assert (applied.status, applied.worktree) == ("done", "")
+
+    # Its branch still holds the change, with what the person may have left
+    # out: it is not replaced by a new one.
+    with pytest.raises(AnnotationError, match="worktree is gone"):
+        start_follow_up(git_repo, done.id, "Check it")
+    assert runner._branch_exists(git_repo, done.branch)
+
+
+def test_a_command_does_not_use_up_what_a_taken_change_is_told(
+    git_repo: Path, claude
+) -> None:
+    from codenib.annotations.runner import accept
+
+    done, _ = _change(git_repo, claude)
+    accept(git_repo, done.id, mode="merge")
+
+    # A slash command is the whole prompt, so the note waits for the next turn.
+    start_follow_up(git_repo, done.id, "/compact")
+    follow_up(git_repo, done.id, "/compact", agent=claude)
+    assert claude.calls()[-1]["prompt"] == "/compact"
+    start_follow_up(git_repo, done.id, "Check it")
+    follow_up(git_repo, done.id, "Check it", agent=claude)
+    assert "new worktree at the same path" in claude.calls()[-1]["prompt"]
+
+
+def test_a_fork_that_was_merged_goes_on_from_the_persons_branch(
+    git_repo: Path, claude
+) -> None:
+    from codenib.annotations.runner import accept
+
+    done, _ = _change(git_repo, claude)
+    ask = AnnotationStore(git_repo).create(kind="change", text="Mark it.", on={})
+    fork = dispatch(git_repo, [ask.id], parent=done.id)
+    ran = run_task(git_repo, fork.id, agent=claude, page_lookup=lambda _: PAGE)
+    assert ran.status == "needs_review", ran.error
+    accept(git_repo, fork.id, mode="merge")
+
+    start_follow_up(git_repo, fork.id, "Check it")
+
+    # Not from its parent's branch, which does not have the merge.
+    head = subprocess.run(
+        ["git", "-C", str(git_repo), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert TaskStore(git_repo).get(fork.id).base == head
+
+
+def test_a_fork_merged_into_its_parent_takes_no_message(git_repo: Path, claude) -> None:
+    from codenib.annotations.runner import accept
+
+    done, _ = _change(git_repo, claude)
+    ask = AnnotationStore(git_repo).create(kind="change", text="Mark it.", on={})
+    fork = dispatch(git_repo, [ask.id], parent=done.id)
+    run_task(git_repo, fork.id, agent=claude, page_lookup=lambda _: PAGE)
+    accept(git_repo, fork.id, mode="parent")
+
+    # Its work goes on in the thread it was forked from.
+    with pytest.raises(AnnotationError, match="worktree is gone"):
+        start_follow_up(git_repo, fork.id, "Check it")
+
+
 def _calls():
     return json.loads(Path(os.environ["FAKE_CLAUDE_LOG"]).read_text())
 

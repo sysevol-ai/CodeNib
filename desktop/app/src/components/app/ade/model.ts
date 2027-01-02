@@ -119,7 +119,8 @@ export function diff(a: Variant, b: Variant, i: number) {
   const capped = (v: Variant) => v.launches.find((l) => l.stages.some((s) => s.work[i] > l.grid[i]))?.grid[i];
   const peak = (v: Variant, k: "smem" | "regs") => Math.max(...v.launches.map((l) => l[k]));
   const changes: string[] = [];
-  if (a.launches.length !== b.launches.length) changes.push(a.launches.length + " → " + b.launches.length + " launches");
+  // Named first, as regs and smem are, and kept on one line.
+  if (a.launches.length !== b.launches.length) changes.push("launches " + a.launches.length + "\u00a0→\u00a0" + b.launches.length);
   const d = barriers(b) - barriers(a);
   if (d) changes.push((d > 0 ? "+" : "−") + Math.abs(d) + " " + (b.barrier || a.barrier || "barriers"));
   if (capped(a) !== capped(b)) changes.push(capped(b) ? "Grid capped at " + capped(b) : "Grid cap removed");

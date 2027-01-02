@@ -3,7 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { message } from "@/lib/backend";
-import { agentName, ago } from "@/lib/model";
+import { agentName, since } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { Markdown } from "./markdown";
 import { StatusMark } from "./StatusMark";
@@ -49,7 +49,7 @@ export function RevisionView({ repo, id }: { repo: string; id: string }) {
     <div className="view revision">
       <div className="note-who">
         <StatusMark status={need} />
-        Wiki · {revision.page_title} · you commented {ago(new Date(revision.created * 1000).toISOString())} ago
+        Wiki · {revision.page_title} · you commented {since(new Date(revision.created * 1000).toISOString())}
       </div>
       <h1 className="view-title">
         Improve this passage. <span className="two-tone">“{revision.quote.slice(0, 80)}”</span>

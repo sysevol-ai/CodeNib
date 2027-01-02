@@ -181,6 +181,24 @@ def given_edits(path: Path | str) -> str:
         return ""
 
 
+#: In a worktree's git folder: the worktrees whose work is kept from its agent,
+#: one a line. They do the same task, for the person to compare.
+APART = "codenib-apart"
+
+
+def apart_from(path: Path | str) -> list[Path]:
+    """The worktrees whose work an agent in this one is not told of."""
+
+    folder = (git(path, "rev-parse", "--absolute-git-dir") or "").strip()
+    if not folder:
+        return []
+    try:
+        lines = (Path(folder) / APART).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [Path(line) for line in lines if line]
+
+
 def same_as_in(path: Path | str, commit: str, file: str) -> bool:
     """Whether a checkout's ``file`` is what it is in ``commit``."""
 

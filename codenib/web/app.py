@@ -78,9 +78,16 @@ from ..wiki.store import WikiGenerationBusyError
 from ..wiki.story import derive_story_from_markdown
 from ..wiki.visual_ir import page_visual_contract_report
 from . import annotations as wiki_annotations
-from . import behaviours, control, datapath, doc_updates
+from . import behaviours, board, control, datapath, doc_updates
 from . import overlay as wiki_overlay
-from . import replay, repo_memory, threads_inbox, walk_narration, wiki_revise
+from . import (
+    pull_draft,
+    replay,
+    repo_memory,
+    threads_inbox,
+    walk_narration,
+    wiki_revise,
+)
 from .card_summary import card_summary
 from .config import load_config
 from .experience import router as experience_router
@@ -380,7 +387,9 @@ app.include_router(experience_router)
 app.include_router(share_router)
 # Before the tasks' own routes, one of which takes any last word as a decision.
 app.include_router(behaviours.router)
+app.include_router(pull_draft.router)
 app.include_router(wiki_annotations.router)
+app.include_router(board.router)
 app.include_router(control.router)
 app.include_router(wiki_overlay.router)
 app.include_router(threads_inbox.router)

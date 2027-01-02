@@ -642,7 +642,7 @@ def main() -> int:
     goal = re.search(r"\A/goal (.+)", prompt)
     if goal:
         pursue(session, goal.group(1), emit)
-    code = re.search(r"\badd ([A-Z]{3,})\b", prompt, re.IGNORECASE)
+    code = re.search(r"\b[Aa]dd ([A-Z]{3,})\b", prompt)
     if "dropped" in prompt:
         # The connection to the model drops, and Claude Code tries again.
         for attempt in (1, 2, 3):
@@ -688,6 +688,13 @@ def main() -> int:
             emit({"type": "control_request", "request_id": "ask", "request": request})
             while not allowed:
                 time.sleep(0.05)
+        # Versions of one card are told apart by their models: "sonnet takes
+        # five percent" gets it wrong, "haiku also writes notes.txt" goes further.
+        model = argv[argv.index("--model") + 1] if "--model" in argv else "none"
+        if f"{model} takes five percent" in prompt:
+            rule = rule.replace("0.9", "0.95")
+        for also in re.findall(rf"{re.escape(model)} also writes (\S+)", prompt):
+            Path(also).write_text("What else I found.\n")
         if rule not in body:
             pricing.write_text(
                 body.replace("    return total\n", f"{rule}    return total\n")

@@ -40,7 +40,7 @@ export function DesignPlanCallout({ repo, page }: { repo: string; page: Page }) 
         items.forEach((b) => next.add(keyOf(b)));
         return next;
       });
-      toast(`Sent to ${agentName(taskAgent)}. It builds in a worktree of its own; the change waits in the Inbox.`);
+      toast(`Sent to ${agentName(taskAgent)}. It builds in a worktree of its own; the change waits on the board.`);
     } catch (e) {
       toast.error(message(e));
     }
@@ -91,7 +91,7 @@ export function DocHealthCallout({ repo, page }: { repo: string; page: Page }) {
     try {
       await annotate("change", b.request, b.anchor);
       setSent((all) => new Set(all).add(key));
-      toast(`Sent to ${agentName(taskAgent)}. The fix waits in the Inbox, in a worktree of its own.`);
+      toast(`Sent to ${agentName(taskAgent)}. The fix waits on the board, in a worktree of its own.`);
     } catch (e) {
       toast.error(message(e));
     }
@@ -195,7 +195,7 @@ export function PromoteButton({ repo, pageId }: { repo: string; pageId: string }
       });
       const task = r.task?.id;
       if (task)
-        toast(`${agentName(taskAgent)} is writing ${r.path}. It waits in the Inbox for you to review.`, {
+        toast(`${agentName(taskAgent)} is writing ${r.path}. It waits on the board for you to review.`, {
           action: { label: "Watch it", onClick: () => go({ kind: "task", repo, task }) },
         });
       else toast(`Saved as a draft for ${r.path}${r.detail ? `: ${r.detail}` : ""}.`);

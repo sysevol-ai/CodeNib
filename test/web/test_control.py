@@ -78,10 +78,11 @@ def test_a_thread_is_started_read_told_and_handed_over(
     text = client.read(one)
     assert "--- person:\nAdd. RUN:" in text and "list.txt +1 -0" in text
     seen = int(text.rsplit("Read to ", 1)[1].split(";")[0])
-    client.send(one, "More. RUN: echo five >> list.txt")
+    client.send(one, "More. RUN: echo five > list.txt")
     client.wait([one], timeout=60)
     later = client.read(one, since=seen)
     assert "More." in later and "person:\nAdd. RUN" not in later
+    assert "list.txt +1 -3" in later
 
     client.hand_over(one, "codex", "Check. RUN: true")
     assert "Codex is done." in client.wait([one], timeout=60)
