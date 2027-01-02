@@ -12,8 +12,10 @@ import { repoPath, useStore, type RepoData } from "./store";
 type Call = <T>(repo: string, method: string, path: string, body?: unknown) => Promise<T>;
 
 /** Send *text* to the agent of *task*. A change goes on in its own session and
- *  worktree; where those are gone (it was merged, or was only a question) the
- *  words are asked again on its thread, by a task that gets to read it.
+ *  worktree, which is made again for one that was merged or was only a
+ *  question; where it cannot go on (it was discarded, or applied hunk by
+ *  hunk) the words are asked again on its thread, by a task that gets to
+ *  read it.
  *  Resolves to the task that carries on. `comments`: those on lines of the
  *  change that the text is made of, by id. */
 export async function followUp(

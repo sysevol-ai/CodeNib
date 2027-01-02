@@ -224,6 +224,11 @@ All notable user-facing changes are recorded here. CodeNib follows
   commits and pull request template. They were the words of your request
   before. A name you gave the thread is still the title. When the agent writes
   nothing, the commit names the files that changed.
+- A thread goes on after you merge its change. A message to it makes its
+  worktree again, from your code as it is now, and the agent carries on in the
+  same session with a new change to review. Before, the Mac app started
+  another task for the message, and `codenib app send` refused it. An SSH
+  host needs this version too; the app offers to update one that is older.
 - The Mac app looks like a precise instrument. The page and its bars lie on
   one dark surface, with the sidebar a shade lighter beside it and code in
   wells a little darker; text is brighter, and the lines between regions and
