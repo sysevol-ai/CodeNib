@@ -1971,14 +1971,23 @@ print(json.dumps([
     # Versions that changed files are compared by themselves, once.
     {"name": "20p20-new", "click": ".board-new", "wait": ".card-dialog textarea", "settle": 200},
     {"name": "20p21-words", "click": ".card-dialog textarea", "type": "add PAIROFF to discount()"},
-    {"name": "20p22-menu", "click": ".card-by >> text=1 version", "wait": item + "2 versions", "settle": 200},
-    {"name": "20p23-two", "click": item + "2 versions", "wait": ".card-compare .wb-pick >> nth=0", "settle": 200},
+    {"name": "20p22-menu", "click": ".card-by >> text=1 version", "wait": item + "3 versions", "settle": 200},
+    {"name": "20p23-three", "click": item + "3 versions", "wait": ".card-compare .wb-pick >> nth=0", "settle": 200},
     {"name": "20p24-who", "click": ".card-compare .wb-pick >> nth=0", "wait": item + "Claude Code", "settle": 200},
     {"name": "20p25-claude", "click": item + "Claude Code", "wait": ".card-compare >> text=Claude Code", "settle": 200},
     {"name": "20p26-pass", "click": "[placeholder=\"The project's tests\"]", "type": "grep -q PAIROFF shop/pricing.py"},
     {"name": "20p27-start", "click": ".card-foot [type=submit]", "wait": ".board-card:has-text('add PAIROFF')", "timeout": 20000, "settle": 200},
     {"name": "20p28-open", "click": ".board-card:has-text('add PAIROFF') .board-open", "wait": ".take-compared >> text=Where the result differs", "timeout": 90000, "settle": 400,
-     "expect": "((t) => t.length === 3 && t[0].matches('.take-compared') && t.slice(1).every((x) => /Passed its check/.test(x.textContent) && /Open pull request/.test(x.textContent)))([...document.querySelectorAll('.take')]) && /Compare again/.test(document.querySelector('.tv-actions').textContent)"},
+     "expect": "((t) => t.length === 4 && t[0].matches('.take-compared') && t.slice(1).every((x) => /Passed its check/.test(x.textContent) && /Open pull request/.test(x.textContent)))([...document.querySelectorAll('.take')]) && /Compare again/.test(document.querySelector('.tv-actions').textContent)"},
+    # The comparison is long, and still the versions are seen below it, beside
+    # each other; each opens by itself.
+    {"name": "20p28a-short", "settle": 100,
+     "expect": "((t) => t.slice(1).every((x) => x.getBoundingClientRect().top === t[1].getBoundingClientRect().top && x.getBoundingClientRect().top < innerHeight - 200) && t.every((x) => x.querySelector('.clip-room').dataset.cut && x.querySelector('.clip > button').textContent === 'Show all'))([...document.querySelectorAll('.take')])"},
+    {"name": "20p28b-all", "click": ".take-compared .clip > button", "settle": 200,
+     "expect": "((c) => c.querySelector('button').textContent === 'Show less' && c.querySelector('.clip-room').offsetHeight === c.querySelector('.clip-words').offsetHeight)(document.querySelector('.take-compared .clip'))"},
+    {"name": "20p28c-less", "click": ".take-compared .clip > button", "settle": 200, "expect": "document.querySelector('.take-compared .clip-room').offsetHeight === 240"},
+    {"name": "20p28d-one", "click": ".take >> nth=1 >> text=Show all", "settle": 200,
+     "expect": "((t) => t[1].offsetHeight > t[2].offsetHeight + 20 && t[2].offsetHeight === t[3].offsetHeight && !t[1].querySelector('.clip-room').dataset.cut)([...document.querySelectorAll('.take')])"},
     # Once a version goes on, it says that it is from before.
     {"name": "20p29-thread", "click": ".take >> nth=1 >> text=Open conversation", "wait": ".tv-box textarea", "settle": 400},
     {"name": "20p30-more", "click": ".tv-box textarea", "type": "Also for small letters", "press": "Enter", "wait": ".tv-events >> text=Also for small letters", "timeout": 20000, "settle": 300},

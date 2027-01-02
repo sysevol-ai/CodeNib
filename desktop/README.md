@@ -653,7 +653,8 @@ what they have in common. That stands above the versions; it does not say which 
 pick, and it can be wrong as well, so it gives the place of what it checked. Only
 versions that did not fail are compared, and only if there are two. It costs as much
 as one more thread and is done once: when a version goes on after that, the page says
-so, and **Compare again** includes it.
+so, and **Compare again** includes it. **Show all** opens a long comparison, or what
+one version says, which are cut short so that all versions are seen at once.
 
 *Compare them when all are done* in the card switches that off or chooses the agent
 and the model. What a new card starts with is set in **Accounts**, under *Compare

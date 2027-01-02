@@ -61,7 +61,14 @@ COMPARED_CHANGES = (
     "(`shop/pricing.py:15`).\n\n"
     "**Where the result differs**\n\n- `pairoff` in small letters: version 1 "
     "takes nothing off, version 2 ten percent. I ran both.\n\n"
-    "**In common**\n\n- Neither adds a test."
+    "- An empty code, no code at all, and a code with a space around it: both "
+    "take nothing off.\n"
+    "- A total of zero: both give zero.\n\n"
+    "**Only one handles it**\n\n- Version 2 accepts a code typed in capitals, in "
+    "small letters or mixed, which is how people type them at the till.\n"
+    "- Version 1 keeps `HALF` and the new code alike: both only as written.\n\n"
+    "**In common**\n\n- Neither adds a test.\n- `shop/checkout.py` passes any "
+    "code through, so neither changes it."
 )
 
 #: What it has to offer, as Claude Code answers ``initialize``.
@@ -749,6 +756,13 @@ def main() -> int:
             "off. `HALF` is unchanged, and `shop/checkout.py` needs no edit because it "
             "passes any code through."
         )
+        if name == "PAIROFF":  # more than a version's place shows at once
+            answer += (
+                "\n\n- A code is compared as it is written, as `HALF` is.\n"
+                "- An unknown code still takes nothing off.\n"
+                "- The total is not rounded here; the till does that.\n"
+                "- I added no test: none covers `discount()` yet."
+            )
     elif pictures:
         answer = f"I see {len(pictures)} picture, and it matches the till."
     else:

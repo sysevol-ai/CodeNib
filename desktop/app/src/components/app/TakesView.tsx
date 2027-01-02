@@ -15,6 +15,7 @@ import { isShown, outcomeOf, pageName, sizeOf, tally, testsChanged, tookOf, type
 import { effortLabel } from "@/lib/taskModel";
 import { cn } from "@/lib/utils";
 import { AgentLogo } from "./AgentLogo";
+import { Clip } from "./Clip";
 import { Markdown } from "./markdown";
 import { modelName } from "./ModelPick";
 import { PullRequest } from "./PullRequest";
@@ -260,9 +261,9 @@ function Compared({ repo, task, versions, annotations }: { repo: string; task: T
       )}
       {!works && found && since && <p className="take-size">A version went on since. Compare again to include that.</p>}
       {!works && found && (
-        <div className="take-words note-text note-md">
+        <Clip room={240} className="take-words note-text note-md">
           <Markdown text={found.text} />
-        </div>
+        </Clip>
       )}
       <div className="take-acts">
         <OpenConversation onClick={() => go({ kind: "task", repo, task: task.id })} />
@@ -386,9 +387,9 @@ function Take({ repo, task, outcome, annotations, acts }: { repo: string; task: 
         </p>
       )}
       {last && outcome !== "working" && (
-        <div className={cn("take-words note-text note-md", outcome !== "answer" && "is-short")}>
+        <Clip room={outcome === "answer" ? 240 : 120} className="take-words note-text note-md">
           <Markdown text={last.text} />
-        </div>
+        </Clip>
       )}
       <div className="take-acts">
         {acts}

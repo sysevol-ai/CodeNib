@@ -1110,11 +1110,30 @@ mark.anchor.is-focus {
   overflow-wrap: anywhere;
 }
 
-.take-words.is-short {
-  display: -webkit-box;
+.clip {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.clip-room {
+  width: 100%;
+  min-width: 0;
+}
+
+.clip-room[data-cut] {
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 6;
+  mask-image: linear-gradient(#000 calc(100% - 56px), transparent);
+}
+
+.clip > .clip-room > .clip-words {
+  display: flow-root;
+  margin: 0;
+}
+
+/* One that is opened does not pull the others to its height. */
+.take-grid:has(.clip[data-open]) {
+  align-items: start;
 }
 
 /* The buttons of all versions stand in one line. */
