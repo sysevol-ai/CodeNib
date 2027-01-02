@@ -35,6 +35,7 @@ import { Toolbar, type Mode } from "@/components/app/Toolbar";
 import { WikiView } from "@/components/app/WikiView";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SidebarProvider } from "@/components/ui/sidebar";
+import { useInSight } from "@/hooks/use-box";
 import { useSidebarWidth, useWindowWidth } from "@/hooks/use-sidebar-width";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -170,7 +171,8 @@ function PageScreen({
       <Toolbar
         parts={parts}
         onCrumb={pickCrumb}
-        path={shown && [...head.slice(1), shown].join(" › ")}
+        path={shown}
+        within={shown && head[1]}
         onPath={pickPath}
         trail={setTrail}
       />
@@ -206,8 +208,8 @@ function PageScreen({
             onReview={(task) => go({ kind: "review", repo, task })}
           />
         ) : (
-          <div className="no-docs">
-            <h1>{entry.name}</h1>
+          <div className="empty-state">
+            <h2>{entry.name}</h2>
             <p>
               This project has no documents of its own yet. Open a file from the sidebar, or press ⌘K to find one.
             </p>
@@ -339,6 +341,7 @@ function VersionsScreen({ repo, card }: { repo: string; card: string }) {
 
 function UncommittedScreen({ repo }: { repo: string }) {
   const { repos, data } = useStore();
+  const [tools, setTools] = useState<HTMLElement | null>(null);
   const entry = repos.find((r) => r.path === repo);
   if (!entry) return <Welcome />;
   if (entry.status !== "ready" || !data[repo]?.notes)
@@ -350,10 +353,22 @@ function UncommittedScreen({ repo }: { repo: string }) {
     );
   return (
     <>
-      <Toolbar parts={[entry.name, "Changes"]} />
+      <Toolbar parts={[entry.name, "Changes"]} tools={setTools} />
       <ScrollArea className="main-scroll">
-        <UncommittedView repo={repo} />
+        <UncommittedView repo={repo} tools={tools} />
       </ScrollArea>
+    </>
+  );
+}
+
+/** A change proposed to a document: what to do with it stands in the bar, as
+ *  on a review. */
+function ProposalScreen({ called, children }: { called: string; children: (tools: HTMLElement | null) => ReactNode }) {
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <Toolbar parts={["Board", called]} tools={setTools} />
+      <ScrollArea className="main-scroll">{children(tools)}</ScrollArea>
     </>
   );
 }
@@ -378,6 +393,7 @@ function Shell() {
   const agentOpen = useAgent().open;
   const mainRef = useRef<HTMLElement>(null);
   const findRoot = useCallback(() => mainRef.current, []);
+  useInSight(mainRef);
   const sidebarShown = useSidebarShown();
   // The task beside a file, from the keys and the menu: show or hide it
   // without taking the cursor there (⌘L is for asking).
@@ -629,20 +645,14 @@ function Shell() {
             {view.kind === "replay" && <ReplayScreen repo={view.repo} file={view.file} />}
             {view.kind === "uncommitted" && <UncommittedScreen repo={view.repo} />}
             {view.kind === "revision" && (
-              <>
-                <Toolbar parts={["Board", "Improve this passage"]} />
-                <ScrollArea className="main-scroll">
-                  <RevisionView key={view.id} repo={view.repo} id={view.id} />
-                </ScrollArea>
-              </>
+              <ProposalScreen called="Improve this passage">
+                {(tools) => <RevisionView key={view.id} repo={view.repo} id={view.id} tools={tools} />}
+              </ProposalScreen>
             )}
             {view.kind === "docupdate" && (
-              <>
-                <Toolbar parts={["Board", "Doc updates"]} />
-                <ScrollArea className="main-scroll">
-                  <DocUpdateView key={view.id} repo={view.repo} id={view.id} />
-                </ScrollArea>
-              </>
+              <ProposalScreen called="Doc updates">
+                {(tools) => <DocUpdateView key={view.id} repo={view.repo} id={view.id} tools={tools} />}
+              </ProposalScreen>
             )}
             {view.kind === "home" && (
               <>
@@ -679,7 +689,8 @@ export default function App() {
           <AccountsDialog />
           <PythonDialog />
           <ReportDialog />
-          <Toaster position="bottom-right" />
+          {/* Over the bar at the foot of a page, whose keys it would cover. */}
+          <Toaster position="bottom-right" offset={{ right: 16, bottom: 48 }} />
         </TooltipProvider>
       </StoreProvider>
     </Guard>

@@ -259,6 +259,18 @@ All notable user-facing changes are recorded here. CodeNib follows
   smaller than the rest. In a menu the row you are on is the lit one, and what
   is chosen carries a check. Comments in code are easier to read on added and
   removed lines.
+- A change proposed to the docs, a passage that was rewritten and your own edits
+  that are not committed are read in the Mac app as a review is, with the same
+  cards and the same buttons in the bar. Each was a page of its own kind.
+- A thread about a passage of a page opens in the Mac app's panel, beside the
+  page, as every other thread does. It had a box of its own there.
+- A row of the Inbox in the Mac app says what it waits for before it says where
+  it is, and a drafted reply shows as it will look on GitHub, with its buttons
+  under it.
+- Diagrams in the Mac app have the type and the colours of the page around them,
+  and their labels are no smaller than its smallest text. The parts of a pie, the
+  branches of a history and the rows of a table can be told apart; they were
+  close to black on the dark page.
 - The Mac app says what an agent is doing while you wait: waiting for the
   model, thinking, reading a file, running a command, starting a subagent or
   writing, with the time and tokens spent, as Claude Code does in a terminal.
@@ -357,6 +369,53 @@ All notable user-facing changes are recorded here. CodeNib follows
   failed.
 - A long change in the Mac app is drawn before you scroll to it. Each file
   was drawn only once it came into sight, so empty room showed first.
+- A thread at work is listed once in the Mac app's sidebar. The service could
+  name it twice, and the second row stayed until the window was opened again.
+- Words that carry a note are marked each time their page is opened in the Mac
+  app. The mark was missing on a page whose notes were already known.
+- *New tag…* in the menu of a thread in the Mac app takes what you type at once.
+  The keyboard stayed on the sidebar, and the words were lost.
+- The box for a comment on a line of a file in the Mac app is as wide as the
+  file's pane. It was wider, and the code moved out of sight as you typed.
+- When CodeNib cannot be installed on another machine, the Mac app says so and
+  shows the end of the log. Only the beginning of the log was in sight.
+- The notes that CodeNib keeps in a project are no longer among the documents
+  listed for a line of code, nor in what a search in the project's files finds.
+- In a small window the Mac app no longer cuts what it opens: the buttons beside
+  selected lines, the folders to pick from on another machine, the title and the
+  close button of the accounts, the buttons over a conversation, the readings of
+  a kernel, and the last lines of what you are writing. A page beside a
+  conversation uses the whole width for its text, with its notes after it.
+- The box you write in stays in sight in the Mac app when you make the window
+  smaller, under a conversation and on a line of a change, and after *Fork from
+  here*. It was cut at the foot of the window or gone below it.
+- A conversation in the Mac app stays where you read it when the window changes
+  its size, and when a file beside it is closed. It went on to its end. And one
+  whose agent asks for your OK more than once goes on to follow it as you look
+  through what it asks.
+- An answer in the Mac app is as large beside a page and in the Inbox as on the
+  thread's own page. It was smaller there than the steps around it.
+- Words that you select in a field of the Mac app can be read. They were dark on
+  a dark ground.
+- What you leave out of a change stays readable in the Mac app, and so do the
+  list of projects while one of them is opened, a copy on a machine that does not
+  answer, and the hint in an empty field. Each was faded.
+- The buttons over words that you select on a page in the Mac app stay with the
+  words when you scroll or make the window smaller.
+- A project's own documents show their diagrams in the Mac app. Each was left
+  out, with the heading over it and the sentence after it.
+- A list in the Mac app that goes on below what you see fades at its edge: the
+  history of a file, the parts of a conversation, the script of a workflow that
+  waits for your OK. It looked complete. *Show all* stands only where something
+  is hidden.
+- In a narrow conversation in the Mac app a table that a command printed no longer
+  pushes the conversation under the file beside it, and words in a table are no
+  longer broken in their middle. How full the context is stays in sight there.
+- In the Mac app's ⌘K the row that ↩ runs stays at the top while results come in,
+  and a line that was found begins close to what you looked for.
+- Two projects of one name can be told apart in the Mac app's sidebar, by the
+  machine or the folder each is in, and a project that you just added stands
+  open there.
 - The buttons at the top right of the Mac app stand at equal distances, and the
   last one lines up with the column under it. Menus opened with the mouse no
   longer have a white ring.

@@ -86,6 +86,20 @@ def test_no_playwright_says_where_it_looked(helper, tmp_path):
     assert "PLAYWRIGHT_FROM" in said
 
 
+def test_webkit_is_found_in_either_kind_of_image(helper):
+    """The image of 1.56, which ``web/`` asks for, installs all the browsers in
+    one step; a later one has a step for each. The helper knew the later ones
+    alone, and stopped without a word for the version it takes by default."""
+    deps = "npm exec --no -- playwright-core install-deps"
+    run = "npm exec --no -- playwright-core install"
+
+    assert helper.step_with_webkit(["ADD file", f"{run} --with-deps && rm x"]) == 1
+    steps = ["ADD file", deps, f"{run} chromium", f"{run} firefox", f"{run} webkit"]
+    assert helper.step_with_webkit(steps) == 4
+    with pytest.raises(SystemExit, match="no step of the image installs WebKit"):
+        helper.step_with_webkit(["ADD file", deps, f"{run} chromium"])
+
+
 def test_the_window_check_has_the_same_default():
     check = (ROOT / "desktop/app/tools/check.mjs").read_text(encoding="utf-8")
     default = 'PLAYWRIGHT_FROM || path.join(here, "../../../web/package.json")'

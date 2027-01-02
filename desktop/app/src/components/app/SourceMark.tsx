@@ -46,6 +46,8 @@ export function SourceMark({
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
+  const [side, setSide] = useState<"top" | "bottom">("bottom");
+  const mark = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
   const text = label ?? `${file.split("/").pop()}:${start}`;
@@ -87,17 +89,23 @@ export function SourceMark({
   const atEnd = source ? source.end_line < range.to : false;
   const shownFrom = source ? Math.max(range.from, source.start_line) : range.from;
   const shownTo = source ? Math.min(range.to, source.end_line) : range.to;
+  const above = Math.min(MORE, shownFrom - 1);
 
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
+        // It takes the room there is, so low in the window it opens upward:
+        // under its words there would be room for two lines of code.
+        const at = mark.current?.getBoundingClientRect();
+        if (next && at) setSide(window.innerHeight - at.bottom < 360 && at.top > window.innerHeight - at.bottom ? "top" : "bottom");
         setOpen(next);
         if (!next) scrolled.current = false;
       }}
     >
       <PopoverTrigger asChild>
         <button
+          ref={mark}
           type="button"
           className={cn("src-mark", className)}
           aria-label={`Show the code at ${file}:${start}`}
@@ -106,7 +114,7 @@ export function SourceMark({
           <bdi>{text}</bdi>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" sideOffset={8} collisionPadding={16} className="src-pop">
+      <PopoverContent side={side} align="start" sideOffset={8} collisionPadding={16} className="src-pop">
         <div className="src-pop-head">
           <span className="mono src-pop-file" title={file}>
             {file}
@@ -133,10 +141,10 @@ export function SourceMark({
             onClick={() => setRange((r) => ({ ...r, from: Math.max(1, r.from - MORE) }))}
           >
             <ChevronUp />
-            {MORE} more lines above
+            {above} more line{above === 1 ? "" : "s"} above
           </button>
         )}
-        <div className={cn("src-pop-body", cited.length > 15 && "is-long-cite")} ref={body}>
+        <div className="src-pop-body" ref={body}>
           {source ? (
             <CodeLines
               text={source.content}
@@ -154,7 +162,7 @@ export function SourceMark({
         {source && !atEnd && (
           <button type="button" className="src-pop-more" onClick={() => setRange((r) => ({ ...r, to: r.to + MORE }))}>
             <ChevronDown />
-            {MORE} more lines below
+            More lines below
           </button>
         )}
       </PopoverContent>

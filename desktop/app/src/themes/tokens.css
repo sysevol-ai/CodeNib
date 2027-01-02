@@ -18,6 +18,7 @@
   --nib-soft: rgba(61, 184, 240, 0.14);
   --nib-line: #3db8f0;
   --nib-ink: #02111a;
+  --select: #1c4052;
   --danger: #f77172;
   --ok: #5dd68f;
   --warn: #f4be4f;
@@ -25,6 +26,7 @@
   --github: #afa9ec;
   --mark: #f4be4f;
   --mark-line: #ad8532;
+  --mark-bg: #2d2617;
   --add-bg: #132a1c;
   --add-fg: #75da9c;
   --del-bg: #371819;

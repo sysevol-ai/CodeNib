@@ -239,11 +239,11 @@ export async function takeBack(call: Call, d: RepoData | undefined, repo: string
 export const hearsAtOnce = (task: Task | undefined): boolean =>
   task?.kind === "change" && !(task.mode === "plan" && !task.approved);
 
-/** What the box says while a task's agent works. */
-export const workingHint = (task: Task | undefined, agent: string): string =>
+/** What the box says while a task's agent works, and the same in fewer words. */
+export const workingHint = (task: Task | undefined, agent: string): string[] =>
   hearsAtOnce(task)
-    ? `${agent} is working; it reads what you send at its next step`
-    : `${agent} is working; what you send now goes when it is done`;
+    ? [`${agent} is working; it reads what you send at its next step`, "It reads what you send at its next step", "Heard at its next step"]
+    : [`${agent} is working; what you send now goes when it is done`, "What you send now goes when it is done", "Sent when it is done"];
 
 const busy = (t: Task) => t.status === "queued" || t.status === "running";
 

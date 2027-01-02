@@ -68,6 +68,37 @@ def test_ignored_and_binary_files_are_left_out(tmp_path):
     assert "logo.png" not in files
 
 
+def test_what_codenib_keeps_in_the_project_is_no_hit(tmp_path):
+    # The record of a thread names the machine it ran on, in every thread's.
+    record = '{"machine": "gpu-01"}\n'
+    root = _repo(tmp_path)
+    (root / ".codenib" / "tasks").mkdir(parents=True)
+    (root / ".codenib" / "tasks" / "01MB.json").write_text(record, encoding="utf-8")
+    (root / "hosts.md").write_text("The nightly run is on gpu-01.\n", encoding="utf-8")
+    plain = tmp_path / "plain"
+    (plain / ".codenib").mkdir(parents=True)
+    (plain / ".codenib" / "01MB.json").write_text(record, encoding="utf-8")
+    (plain / "hosts.txt").write_text("gpu-01\n", encoding="utf-8")
+
+    def files(where, **more):
+        return [h["file"] for h in search_text(str(where), "gpu-01", **more)["hits"]]
+
+    assert files(root) == ["hosts.md"]
+    assert files(plain) == ["hosts.txt"]
+    _git(root, "add", "-A")
+    _git(
+        root,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "commit",
+        "-qm",
+        "two",
+    )
+    assert files(root, commit="HEAD") == ["hosts.md"]
+
+
 def test_words_are_taken_as_written_not_as_a_pattern(tmp_path):
     root = _repo(tmp_path)
     (root / "pkg" / "regex.py").write_text("a.b = 1\naxb = 2\n", encoding="utf-8")

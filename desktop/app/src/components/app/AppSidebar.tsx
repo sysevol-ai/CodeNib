@@ -60,7 +60,7 @@ import { backend, message, type RepoView } from "@/lib/backend";
 import { useAgent } from "@/lib/agent";
 import { ago, holdPlace, placeOf, type HeldPlace, type Need, threadNeeds, type RecentThread, type Subagent, type Task } from "@/lib/model";
 import { listedSubagents, subagentNeed } from "@/lib/subagents";
-import { listedId, needsIn, placeName, projectKey, projectsOnce, projectThreads, THIS_MAC, type ListedThread, type Once } from "@/lib/machines";
+import { listedId, nameAside, needsIn, placeName, projectKey, projectName, projectsOnce, projectThreads, THIS_MAC, type ListedThread, type Once } from "@/lib/machines";
 import { forgetPlacing, isGoing, stopPlacing, usePlacing } from "@/lib/placing";
 import { comingAt, comingProject, dropThread, type NewThread, ownThread, showThread, threadTitle, useAllNewThreads } from "@/lib/newThreads";
 import { useReorder } from "@/lib/reorder";
@@ -139,7 +139,7 @@ function projectMark(repo: RepoView, tasks: Task[], needs: number) {
     return <StatusMark status="working" />;
   if (needs > 0)
     return (
-      <span className="sb-count" aria-label={`${needs} need you`}>
+      <span className="sb-count" aria-label={`${needs} ${needs === 1 ? "needs" : "need"} you`}>
         <StatusMark status="needs" />
         {needs}
       </span>
@@ -625,8 +625,10 @@ function AskCodeNib() {
 }
 
 /** One project, once, whatever machines it is open on. What starts from its name
- *  is on the machine in use, or where the person last worked on it. */
-function ProjectTree({ project: { repo, on, all }, id, className, press, step }: { project: Once; id: string; className?: string; press: (e: PointerEvent<HTMLElement>) => void; step: (by: -1 | 1) => void }) {
+ *  is on the machine in use, or where the person last worked on it. `aside`
+ *  tells it from another of its name. */
+function ProjectTree({ project, aside, id, className, press, step }: { project: Once; aside: string; id: string; className?: string; press: (e: PointerEvent<HTMLElement>) => void; step: (by: -1 | 1) => void }) {
+  const { repo, on, all } = project;
   const { data, view, go, open, restart, startTask } = useStore();
   const unsent = useAllNewThreads();
   // What is shown may be about a project still to come, listed as its own.
@@ -636,11 +638,15 @@ function ProjectTree({ project: { repo, on, all }, id, className, press, step }:
   // project's threads; opening it does not start its service.
   const [expanded, setExpanded] = useState(isHere || all.some((r) => !!data[r.path]?.recent?.length || !!data[r.path]?.notes?.tasks.length));
   const tasks = all.flatMap((r) => data[r.path]?.notes?.tasks ?? []);
-  // A task just started shows in the list, also in a project that had none.
+  // A task just started shows in the list, also in a project that had none. So
+  // does the new thread of one just added: it is listed, at times, a moment
+  // before the window goes to it.
   const count = useRef(tasks.length);
+  const was = useRef(isHere);
   useEffect(() => {
-    if (isHere && tasks.length > count.current) setExpanded(true);
+    if (isHere && (tasks.length > count.current || !(was.current || tasks.length))) setExpanded(true);
     count.current = tasks.length;
+    was.current = isHere;
   }, [isHere, tasks.length]);
   // One sent to it from another project or machine: there it is.
   const arrives = all.some((r) => unsent[r.path]?.list.some((t) => t.held && !comingProject(t.to)));
@@ -648,8 +654,7 @@ function ProjectTree({ project: { repo, on, all }, id, className, press, step }:
     if (arrives) setExpanded(true);
   }, [arrives]);
   const needs = all.reduce((n, r) => n + needsIn(data[r.path]), 0);
-  // It keeps one name, also where a machine writes that in another way.
-  const { name } = all.find((r) => !r.alias) ?? all[0];
+  const name = projectName(project);
   // Its name goes to the project, where a task starts, and opens its list;
   // named again there, or by the arrow, the list folds.
   const toggle = (next: boolean) => {
@@ -690,6 +695,7 @@ function ProjectTree({ project: { repo, on, all }, id, className, press, step }:
               }}
             />
             <span className="sb-repo-name">{name}</span>
+            <Where place={aside} />
             <span className="sb-right">{projectMark(repo, tasks, needs)}</span>
           </SidebarMenuButton>
         </CollapsibleTrigger>
@@ -756,6 +762,7 @@ function Projects({ once }: { once: Once[] }) {
       key={id}
       id={id}
       project={byId.get(id)!}
+      aside={nameAside(byId.get(id)!, once)}
       className={cn(id === held && "is-held", before === i && "is-before", before === ids.length && i === ids.length - 1 && "is-after")}
       press={press(id)}
       step={(by) => step(id, by)}
@@ -836,7 +843,7 @@ export function AppSidebar() {
               <Columns3 />
               <span>Board</span>
               {needs > 0 && (
-                <span className="sb-count" aria-label={`${needs} need you`}>
+                <span className="sb-count" aria-label={`${needs} ${needs === 1 ? "needs" : "need"} you`}>
                   <StatusMark status="needs" />
                   {needs}
                 </span>

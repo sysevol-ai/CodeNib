@@ -544,7 +544,7 @@ function NameCard({
           {found.definitions.map((to) => (
             <button key={`${to.file}:${to.line}`} type="button" onClick={() => onGo(to)}>
               <code>{to.code.split("\n")[0].trim() || to.name}</code>
-              <span className="nav-where">
+              <span className="nav-where mono">
                 {tail(to.file)}:{to.line}
               </span>
             </button>
@@ -561,7 +561,7 @@ function NameCard({
       <footer>
         <span className="nav-kind">{found.precision === "name" ? "Matched by name" : found.kind}</span>
         {!many && (
-          <button type="button" onClick={() => onGo(one)}>
+          <button type="button" className="mono" onClick={() => onGo(one)}>
             {tail(one.file)}:{one.line}
           </button>
         )}

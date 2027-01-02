@@ -272,7 +272,7 @@ export function Board({ rows, items, words, open, archive, repos, project }: {
                     source={item.from === "docs" || item.from === "github" ? item : undefined}
                     project={named && item.repoName}
                     mark={<StatusMark status={item.need} still={item.seen} />}
-                    title={item.title}
+                    title={item.from === "github" ? item.title.trim().split("\n", 1)[0].replace(/`([^`]+)`/g, "$1") : item.title}
                     detail={[item.from !== "versions" && item.kind, item.detail].filter(Boolean).join(" · ")}
                     end={item.archive && <ArchiveIt title={item.title} onClick={item.archive} />}
                   />
@@ -405,7 +405,7 @@ function Item({ id, className, project, kind, source, title, detail, mark, end, 
           {mark}
           <span>{title}</span>
         </span>
-        <span className="board-detail">{detail}</span>
+        <span className="board-detail">{detail.replace(/ · /g, "\u00a0· ")}</span>
         {children}
       </div>
       {source?.from && <Source from={source.from} kind={source.kind} />}

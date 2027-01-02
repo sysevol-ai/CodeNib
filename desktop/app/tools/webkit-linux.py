@@ -52,6 +52,7 @@ PACKAGES = {
     "libgstgl-1.0.so.0": "libgstreamer-gl1.0-0",
     "libmanette-0.2.so.0": "libmanette-0.2-0",
     "libwayland-server.so.0": "libwayland-server0",
+    "libwoff2dec.so.1.0.2": "libwoff1",
 }
 # WebKit opens these by name when it starts, so `ldd` does not show them.
 OPENED_BY_NAME = ["libegl1", "libgles2"]
@@ -98,6 +99,19 @@ def expected() -> tuple[str, str]:
     return version, revision
 
 
+def step_with_webkit(steps: list[str]) -> int:
+    """Which step of the image put WebKit in: its own, or, in the image of 1.56
+    that ``web/`` asks for, the one that installs every browser at once."""
+    for what in (
+        "playwright-core install webkit",
+        "playwright-core install --with-deps",
+    ):
+        for n, step in enumerate(steps):
+            if what in step:
+                return n
+    raise SystemExit("webkit-linux: no step of the image installs WebKit")
+
+
 def take_layer(dest: Path, version: str, revision: str, codename: str) -> Path:
     """The one layer of the image that installs WebKit, unpacked."""
     kit = dest / "browsers" / f"webkit-{revision}"
@@ -123,8 +137,7 @@ def take_layer(dest: Path, version: str, revision: str, codename: str) -> Path:
     fetch(f"{REGISTRY}/blobs/{manifest['config']['digest']}", work / "config.json")
     history = json.loads((work / "config.json").read_text())["history"]
     steps = [h.get("created_by", "") for h in history if not h.get("empty_layer")]
-    at = next(n for n, step in enumerate(steps) if "install webkit" in step)
-    layer = manifest["layers"][at]
+    layer = manifest["layers"][step_with_webkit(steps)]
 
     blob = work / "webkit.tgz"
     fetch(f"{REGISTRY}/blobs/{layer['digest']}", blob)

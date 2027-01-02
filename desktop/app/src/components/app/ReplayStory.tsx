@@ -1,11 +1,13 @@
 import { ChevronRight, FileText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useCut } from "@/hooks/use-box";
 import { message } from "@/lib/backend";
 import { ago } from "@/lib/model";
 import { titled, type Asked, type Step } from "@/lib/replay";
 import { useStore } from "@/lib/store";
 import { RecordDialog } from "./History";
 import { IconButton } from "./IconButton";
+import { Quoted } from "./markdown";
 import { Near } from "./Near";
 import { HunkDiff } from "./ReviewView";
 
@@ -55,9 +57,21 @@ function useChange(repo: string, base: string | null, sha: string | undefined, p
 }
 
 export function Counts({ wrote, gone }: { wrote: number; gone: number }) {
+  if (!wrote && !gone) return null;
   return (
     <span className="rp-count">
       {wrote > 0 && <span className="is-add">+{wrote.toLocaleString()}</span>} {gone > 0 && <span className="is-del">−{gone.toLocaleString()}</span>}
+    </span>
+  );
+}
+
+/** A path whose folders give way before its name does. */
+function PathName({ path }: { path: string }) {
+  const at = path.lastIndexOf("/") + 1;
+  return (
+    <span className="mono" title={path}>
+      <span className="rp-folder">{path.slice(0, at)}</span>
+      <span className="rp-name">{path.slice(at)}</span>
     </span>
   );
 }
@@ -67,13 +81,15 @@ const prose = /\.(md|rst|txt)$/;
 const rank = (f: FileChange) => (f.left === "made" || f.left === "binary" ? 2 : prose.test(f.path) ? 1 : 0);
 const LEFT = { made: "Written by a tool", binary: "Not text", long: "A long change" };
 
-/** One thing the person said, and what the agent answered. */
-function Exchange({ repo, asked, brief }: { repo: string; asked: Asked; brief?: boolean }) {
+/** One thing the person said, and what the agent answered; only the answer
+ *  where the page's title is what they said (*inTitle*). */
+function Exchange({ repo, asked, inTitle }: { repo: string; asked: Asked; inTitle: boolean }) {
   const { go } = useStore();
   const [whole, setWhole] = useState(false);
   const [record, setRecord] = useState<string | null>(null);
   const { talk, ask, lines } = asked;
-  const long = ask.text.length > 420 || ask.answer.length > 260;
+  const [words, answer] = [useRef<HTMLParagraphElement>(null), useRef<HTMLParagraphElement>(null)];
+  const cut = [useCut(words, ask.text, whole), useCut(answer, ask.answer, whole)].includes(true);
   return (
     <div className="rp-ask">
       <p className="rp-who">
@@ -86,17 +102,17 @@ function Exchange({ repo, asked, brief }: { repo: string; asked: Asked; brief?: 
           Open the {talk.task ? "thread" : "session"}
         </button>
       </p>
-      {!brief && (
-        <p className="rp-said" data-whole={whole || undefined}>
-          {ask.text}
+      {!inTitle && (
+        <p ref={words} className="rp-said" data-whole={whole || undefined}>
+          <Quoted text={ask.text} />
         </p>
       )}
       {ask.answer && (
-        <p className="rp-answer" data-whole={whole || undefined}>
-          {ask.answer}
+        <p ref={answer} className="rp-answer" data-whole={whole || undefined}>
+          <Quoted text={ask.answer} />
         </p>
       )}
-      {long && (
+      {cut && (
         <button type="button" className="sb-link rp-more" onClick={() => setWhole(!whole)}>
           {whole ? "Show less" : "Show all"}
         </button>
@@ -127,17 +143,13 @@ function ChangedFile({ repo, base, sha, file, first }: { repo: string; base: str
   // One left out of the whole answer is asked for by itself.
   const alone = useChange(repo, base, open && file.left && file.left !== "binary" ? sha : undefined, file.path);
   const shown = file.left ? alone.files[0] : file;
-  const at = file.path.lastIndexOf("/") + 1;
   const rows = file.hunks.reduce((sum, h) => sum + h.lines.length, 0);
   return (
     <section className="rp-file" data-open={open || undefined}>
       <header className="rp-file-head">
-        <button type="button" className="rp-file-name" aria-expanded={open} disabled={file.left === "binary"} onClick={() => setOpen(!open)} title={file.path}>
+        <button type="button" className="rp-file-name" aria-expanded={open} disabled={file.left === "binary"} onClick={() => setOpen(!open)}>
           <ChevronRight aria-hidden="true" />
-          <span className="mono">
-            <span className="rp-folder">{file.path.slice(0, at)}</span>
-            {file.path.slice(at)}
-          </span>
+          <PathName path={file.path} />
           {file.left && !open && <span className="rp-left">{LEFT[file.left]}</span>}
           <Counts wrote={file.wrote} gone={file.gone} />
         </button>
@@ -167,8 +179,8 @@ export function CommitStory({ repo, base, step, asks, said }: { repo: string; ba
   const order = [...files].sort((a, b) => rank(a) - rank(b) || b.wrote + b.gone - a.wrote - a.gone);
   return (
     <aside className="rp-story" ref={top} aria-label="What was asked, and what changed" data-behind={!current || undefined}>
-      {asks.map((a, i) => (
-        <Exchange key={`${a.talk.key} ${a.ask.at}`} repo={repo} asked={a} brief={said && asks.length === 1 && i === 0 && a.ask.text.length < 90} />
+      {asks.map((a) => (
+        <Exchange key={`${a.talk.key} ${a.ask.at}`} repo={repo} asked={a} inTitle={said && asks.length === 1} />
       ))}
       {!asks.length && step.body && <p className="rp-body">{step.body}</p>}
       {error ? (
@@ -218,14 +230,10 @@ export function FileStory({
   useEffect(() => {
     here.current?.scrollIntoView({ block: "nearest" });
   }, [at, path]);
-  const name = path.lastIndexOf("/") + 1;
   return (
     <aside className="rp-story" aria-label={`The story of ${path}`}>
       <header className="rp-file-head is-story">
-        <span className="mono" title={path}>
-          <span className="rp-folder">{path.slice(0, name)}</span>
-          {path.slice(name)}
-        </span>
+        <PathName path={path} />
         <IconButton label="Open the file as it is now" onClick={() => go({ kind: "files", repo, page: "", file: path })}>
           <FileText />
         </IconButton>
