@@ -423,7 +423,9 @@ Finish a change from its task or its review:
   why.
 - **Push and open a pull request**: the branch is pushed and a pull request
   opened with the GitHub CLI when it is installed (else GitHub's compare page
-  opens). The worktree stays.
+  opens). You read and change its title and description first. If the thread's
+  agent wrote none, one is written from the change and the repository's
+  template, on your own Claude or Codex plan. The worktree stays.
 - **Review the change** to apply it hunk by hunk to the Wiki source's working
   tree, as before.
 - **Discard** removes the worktree.

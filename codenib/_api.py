@@ -33,6 +33,8 @@ from __future__ import annotations
 #: several versions (``takes`` in the notes, board/takes).
 #: 12: a message to a thread whose change was merged carries it on
 #: (tasks/{id}/messages). An older server refuses it.
-API_LEVEL = 12
+#: 13: draft a pull request description for a change that has none
+#: (tasks/{id}/pull-request/draft).
+API_LEVEL = 13
 
 __all__ = ["API_LEVEL"]
