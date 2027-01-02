@@ -41,6 +41,36 @@ EXPLAINED = (
 )
 
 
+#: Two answers of a card, read against each other.
+COMPARED = (
+    "Both are right about the total. Only version 2 says what an unknown item "
+    "costs.\n\n"
+    "**Where they differ**\n\n- Version 1 says a fig costs nothing, version 2 "
+    "that it has no price. Version 1 is right: `shop/pricing.py:8` falls back "
+    "to `0`.\n\n"
+    "**Only one says it**\n\n- Version 2: an unknown item is not an error. That "
+    "holds (`shop/pricing.py:8`).\n\n"
+    "**Where they agree**\n\n- `price_of()` reads `PRICES`."
+)
+
+#: The same, of two changes.
+COMPARED_CHANGES = (
+    "Both take ten percent off; they differ in what happens to other codes.\n\n"
+    "**What they do differently**\n\n- Version 1 compares the code as it is "
+    "written (`shop/pricing.py:15`), version 2 after making it upper case "
+    "(`shop/pricing.py:15`).\n\n"
+    "**Where the result differs**\n\n- `pairoff` in small letters: version 1 "
+    "takes nothing off, version 2 ten percent. I ran both.\n\n"
+    "- An empty code, no code at all, and a code with a space around it: both "
+    "take nothing off.\n"
+    "- A total of zero: both give zero.\n\n"
+    "**Only one handles it**\n\n- Version 2 accepts a code typed in capitals, in "
+    "small letters or mixed, which is how people type them at the till.\n"
+    "- Version 1 keeps `HALF` and the new code alike: both only as written.\n\n"
+    "**In common**\n\n- Neither adds a test.\n- `shop/checkout.py` passes any "
+    "code through, so neither changes it."
+)
+
 #: What it has to offer, as Claude Code answers ``initialize``.
 OFFERS = {
     "commands": [
@@ -666,6 +696,9 @@ def main() -> int:
         answer = make_faster(say, tool, came, "do not stop" in prompt)
     elif "Follow the search" in prompt:
         answer = follow(say, tool, came, "just begun" in prompt)
+    elif "Read them against each other" in prompt:
+        changes = "A version that changed files is a commit" in prompt
+        answer = COMPARED_CHANGES if changes else COMPARED
     elif "Unroll this one" in prompt:
         # Goes on with that kernel, and leaves measuring it to the person.
         source = Path("fast/scale.c")
@@ -726,6 +759,13 @@ def main() -> int:
             "off. `HALF` is unchanged, and `shop/checkout.py` needs no edit because it "
             "passes any code through."
         )
+        if name == "PAIROFF":  # more than a version's place shows at once
+            answer += (
+                "\n\n- A code is compared as it is written, as `HALF` is.\n"
+                "- An unknown code still takes nothing off.\n"
+                "- The total is not rounded here; the till does that.\n"
+                "- I added no test: none covers `discount()` yet."
+            )
     elif pictures:
         answer = f"I see {len(pictures)} picture, and it matches the till."
     else:

@@ -655,6 +655,25 @@ stay, and **Bring back** opens one again. A worktree that holds something its br
 cannot keep, such as an ignored file you wrote, stays. **Take none** puts all of
 them away. If none passed, open the thread of one and tell its agent what to change.
 
+When all versions are done, one more agent reads them against each other. It is
+given what each one changed without being told who made it, and says what they do
+differently, for what input the result differs, what only one of them handles, and
+what they have in common. That stands above the versions; it does not say which to
+pick, and it can be wrong as well, so it gives the place of what it checked. Only
+versions that did not fail are compared, and only if there are two. It costs as much
+as one more thread and is done once: when a version goes on after that, the page says
+so, and **Compare again** includes it. **Show all** opens a long comparison, or what
+one version says, which are cut short so that all versions are seen at once.
+
+*Compare them when all are done* in the card switches that off or chooses the agent
+and the model. What a new card starts with is set in **Accounts**, under *Compare
+versions*; at first that is an agent that made none of the versions, which has none
+of its own to favour.
+
+When the card was a question, each version is an answer, and there is none to pick:
+the answers are compared in the same way. **Done** moves the card on, and **Open
+conversation** under an answer lets you go on with that one alone.
+
 Each version has to work without asking you, so a card with several needs *Auto* or
 *Bypass permissions*.
 

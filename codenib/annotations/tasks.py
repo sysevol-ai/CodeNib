@@ -121,6 +121,9 @@ class Task:
     #: once the person picked one, ``picked`` (see ``takes``); {} for a card
     #: done once.
     take: Dict[str, Any] = field(default_factory=dict)
+    #: Of a thread that reads several takes of one card against each other:
+    #: ``{"card", "versions"}``, the ids of those it was given (see ``takes``).
+    compares: Dict[str, Any] = field(default_factory=dict)
     #: What the agent of a take said last when it was asked more, which is
     #: shared with the task as its first answer is: ``results`` are of its first
     #: turn. "" until then; what a command printed stays in the log.

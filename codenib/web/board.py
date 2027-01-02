@@ -39,6 +39,8 @@ class CardIn(MakerIn):
     text: str = Field(min_length=1, max_length=20_000)
     #: Who else does it, for the person to pick one of the results.
     takes: List[MakerIn] = Field(default_factory=list, max_length=takes.MOST - 1)
+    #: Who compares the results, once all of them are done; none for nobody.
+    compare: Optional[MakerIn] = None
     #: The files its change may touch; none for any.
     only: List[str] = Field(default_factory=list, max_length=limits.MOST_PATHS)
     #: What its change has to pass; "" for the project's tests.
@@ -71,6 +73,13 @@ def _check(body: MakerIn) -> None:
     wiki._check_mode(body.agent, body.mode)
 
 
+def _check_alone(body: MakerIn) -> None:
+    if body.mode not in takes.ALONE:
+        raise HTTPException(
+            status_code=422, detail="Comparing needs Auto or Bypass permissions"
+        )
+
+
 def _kept(body: CardIn) -> Dict[str, Any]:
     for each in (body, *body.takes):
         _check(each)
@@ -80,12 +89,15 @@ def _kept(body: CardIn) -> Dict[str, Any]:
                 detail="Several versions need Auto or Bypass permissions: in "
                 "another mode each of them would stop to ask you",
             )
+    if body.compare:
+        _check(body.compare)
+        _check_alone(body.compare)
     try:
         held = limits.clean(body.only, body.command)
     except AnnotationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     kept = body.model_dump(exclude={"only", "command"})
-    return {**kept, "limits": held}
+    return {**kept, "compare": kept["compare"] or {}, "limits": held}
 
 
 @router.post("/api/repos/{repo_id}/board/cards")
@@ -146,6 +158,26 @@ async def start_card(repo_id: str, card_id: str, request: Request) -> dict:
         for task in made:
             wiki._launch(space, task.id, wiki._agent_of(task))
         return made[0].to_json()
+
+    try:
+        return await asyncio.to_thread(begin)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/api/repos/{repo_id}/board/takes/{task_id}/compare")
+async def compare(repo_id: str, task_id: str, body: MakerIn, request: Request) -> dict:
+    """Have an agent read the versions of this one's card against each
+    other: a thread of its own, which it gives back."""
+
+    space = await _local(request, repo_id)
+    _check(body)
+    _check_alone(body)
+
+    def begin() -> dict:
+        task = takes.compare(space.repo, task_id, **body.model_dump())
+        wiki._launch(space, task.id, wiki._agent_of(task))
+        return task.to_json()
 
     try:
         return await asyncio.to_thread(begin)

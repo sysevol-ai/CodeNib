@@ -768,6 +768,13 @@ print(json.dumps([
                " if (head.left - r.left < 20 || head.top - r.top < 16 || r.right - Math.max(...at) < 20) return false;"
                " const more = document.createElement('div'); more.style.height = '40px'; d.append(more);"
                " const top = d.getBoundingClientRect().top; more.remove(); return Math.abs(top - r.top) < 1; })()"},
+    # Who compares the versions of a card, for every new one.
+    {"name": "7a-compare", "click": "section[aria-label='Compare versions'] .wb-pick", "wait": "[role=menuitem] >> text=Codex", "settle": 200, "also": False},
+    {"name": "7a1-codex", "click": "[role=menuitem] >> text=Codex", "wait": "section[aria-label='Compare versions'] .wb-pick >> text=Codex", "settle": 200,
+     "expect": "JSON.parse(localStorage.getItem('codenib.compare-by')).agent === 'codex'"},
+    {"name": "7a2-off", "click": "section[aria-label='Compare versions'] [role=switch]", "settle": 200,
+     "expect": "JSON.parse(localStorage.getItem('codenib.compare-by')).on === false"},
+    {"name": "7a3-as-was", "run": "localStorage.removeItem('codenib.compare-by')"},
     {"name": "7b-usage-on", "click": 'section[aria-label="Usage log"] [data-slot="switch"]',
      "wait": 'section[aria-label="Usage log"] [data-state="checked"]', "settle": 400,
      "expect": "window.__USAGE__.enabled === true"},
@@ -2115,7 +2122,7 @@ print(json.dumps([
      "expect": "/2 not picked/.test(document.querySelector('.take-more summary').textContent) && !document.querySelector('.tv-actions')"},
     {"name": "20l-away", "click": ".take-more summary", "wait": ".take-more .take >> text=Bring back", "settle": 300},
     # A message to one put away makes no new thread of it.
-    {"name": "20l0-thread", "click": ".take-more .take >> text=Thread", "wait": ".tv-box textarea[placeholder^='Bring this version back']", "settle": 300},
+    {"name": "20l0-thread", "click": ".take-more .take >> text=Open conversation", "wait": ".tv-box textarea[placeholder^='Bring this version back']", "settle": 300},
     {"name": "20l0a-sent", "click": ".tv-box textarea", "type": "Go on", "press": "Enter", "wait": "[data-sonner-toast] >> text=bring it back first", "timeout": 15000, "settle": 300, "allowErrors": True,
      "expect": "document.querySelector('.tv-box textarea').value === 'Go on'"},
     {"name": "20l0b-page", "run": "window.__MENU__('go-back')", "wait": ".take-more summary", "settle": 300},
@@ -2155,13 +2162,57 @@ print(json.dumps([
     {"name": "20p1-new", "click": ".board-new", "wait": ".card-dialog textarea", "settle": 200},
     {"name": "20p2-words", "click": ".card-dialog textarea", "type": "What does price_of() give for a fig?"},
     {"name": "20p3-menu", "click": ".card-by >> text=1 version", "wait": item + "2 versions", "settle": 200},
-    {"name": "20p4-two", "click": item + "2 versions", "wait": ".card-makers li >> nth=1", "settle": 200},
+    {"name": "20p4-two", "click": item + "2 versions", "wait": ".card-makers li >> nth=1", "settle": 200,
+     # Another agent compares them, unless the person says no.
+     "expect": "document.querySelector('.card-compare [role=switch]').dataset.state === 'checked' && document.querySelectorAll('.card-compare .wb-pick').length > 1"},
+    {"name": "20p4a-alone", "click": ".card-compare [role=switch]", "settle": 200, "expect": "!document.querySelector('.card-compare .wb-pick')"},
     {"name": "20p5-answers", "click": ".card-foot [type=submit]", "wait": ".board-col[aria-label='Review'] .board-card:has-text('for a fig') >> text=2 answers", "timeout": 60000, "settle": 300},
     {"name": "20p6-back", "drop": [".board-col[aria-label='Review'] .board-card:has-text('for a fig')", ".board-col[aria-label='In progress']"], "wait": ".again-to label >> nth=1", "settle": 200},
     {"name": "20p7-none", "click": ".again-to label >> nth=0", "settle": 100, "expect": "document.querySelectorAll('.again-to [aria-checked=true]').length === 1 && [...document.querySelectorAll('.again-to small')].every((s) => parseFloat(getComputedStyle(s).fontSize) >= 13)"},
     {"name": "20p8-again", "click": ".card-foot [type=submit]", "wait": ".board-col[aria-label='In progress'] .board-card:has-text('for a fig') >> text=1 of 2 done", "timeout": 20000, "settle": 50,
      "expect": "!document.querySelector('.card-dialog')"},
     {"name": "20p9-there", "wait": ".board-col[aria-label='Review'] .board-card:has-text('for a fig') >> text=2 answers", "timeout": 60000, "settle": 300},
+    # Answers are not picked. An agent reads them against each other, and what
+    # it found stands above them; the card stays one until the person is done.
+    {"name": "20p10-page", "click": ".board-col[aria-label='Review'] .board-card:has-text('for a fig'):has-text('2 versions') .board-open", "wait": ".take >> nth=1", "settle": 400,
+     "expect": "/2 answers$/.test(document.querySelector('.toolbar-path').textContent) && !/Take none/.test(document.querySelector('.tv-actions').textContent) && document.querySelectorAll('.take').length === 2"},
+    {"name": "20p11-who", "click": ".tv-actions >> text=Compare", "wait": item + "Claude Code", "settle": 200,
+     "expect": "/wrote version 1 and 2/.test(document.querySelector('[role=menu]').textContent)"},
+    {"name": "20p12-works", "click": item + "Claude Code", "wait": ".take-compared", "timeout": 20000, "settle": 50},
+    {"name": "20p13-there", "wait": ".take-compared >> text=Where they differ", "timeout": 60000, "settle": 400,
+     "expect": "document.querySelectorAll('.take').length === 3 && document.querySelector('.take').matches('.take-compared') && /Compare again/.test(document.querySelector('.tv-actions').textContent)"},
+    {"name": "20p14-thread", "click": ".take-compared >> text=Open conversation", "wait": ".tv-head >> text=Compares 2 versions", "timeout": 20000, "settle": 400},
+    {"name": "20p15-back", "click": ".tv-head >> text=Compares 2 versions", "wait": ".take-compared", "settle": 300},
+    {"name": "20p16-one", "run": "window.__MENU__('inbox')", "wait": ".board-col[aria-label='Review'] .board-card:has-text('for a fig'):has-text('2 versions')", "settle": 300,
+     "expect": "!/Compare the 2 answers/.test(document.querySelector('.board').textContent + document.querySelector('.app-sidebar').textContent)"},
+    {"name": "20p17-open", "click": ".board-col[aria-label='Review'] .board-card:has-text('for a fig'):has-text('2 versions') .board-open", "wait": ".take-compared", "settle": 200},
+    {"name": "20p18-done", "click": ".tv-actions >> text=Done", "settle": 1200, "expect": "![...document.querySelectorAll('.tv-actions button')].some((b) => b.textContent.trim() === 'Done')"},
+    {"name": "20p19-board", "run": "window.__MENU__('inbox')", "wait": ".board-col[aria-label='Done'] .board-card:has-text('for a fig'):has-text('2 versions')", "settle": 300},
+    # Versions that changed files are compared by themselves, once.
+    {"name": "20p20-new", "click": ".board-new", "wait": ".card-dialog textarea", "settle": 200},
+    {"name": "20p21-words", "click": ".card-dialog textarea", "type": "add PAIROFF to discount()"},
+    {"name": "20p22-menu", "click": ".card-by >> text=1 version", "wait": item + "3 versions", "settle": 200},
+    {"name": "20p23-three", "click": item + "3 versions", "wait": ".card-compare .wb-pick >> nth=0", "settle": 200},
+    {"name": "20p24-who", "click": ".card-compare .wb-pick >> nth=0", "wait": item + "Claude Code", "settle": 200},
+    {"name": "20p25-claude", "click": item + "Claude Code", "wait": ".card-compare >> text=Claude Code", "settle": 200},
+    {"name": "20p26-pass", "click": "[placeholder=\"The project's tests\"]", "type": "grep -q PAIROFF shop/pricing.py"},
+    {"name": "20p27-start", "click": ".card-foot [type=submit]", "wait": ".board-card:has-text('add PAIROFF')", "timeout": 20000, "settle": 200},
+    {"name": "20p28-open", "click": ".board-card:has-text('add PAIROFF') .board-open", "wait": ".take-compared >> text=Where the result differs", "timeout": 90000, "settle": 400,
+     "expect": "((t) => t.length === 4 && t[0].matches('.take-compared') && t.slice(1).every((x) => /Passed its check/.test(x.textContent) && /Open pull request/.test(x.textContent)))([...document.querySelectorAll('.take')]) && /Compare again/.test(document.querySelector('.tv-actions').textContent)"},
+    # The comparison is long, and still the versions are seen below it, beside
+    # each other; each opens by itself.
+    {"name": "20p28a-short", "settle": 100,
+     "expect": "((t) => t.slice(1).every((x) => x.getBoundingClientRect().top === t[1].getBoundingClientRect().top && x.getBoundingClientRect().top < innerHeight - 200) && t.every((x) => x.querySelector('.clip-room').dataset.cut && x.querySelector('.clip > button').textContent === 'Show all'))([...document.querySelectorAll('.take')])"},
+    {"name": "20p28b-all", "click": ".take-compared .clip > button", "settle": 200,
+     "expect": "((c) => c.querySelector('button').textContent === 'Show less' && c.querySelector('.clip-room').offsetHeight === c.querySelector('.clip-words').offsetHeight)(document.querySelector('.take-compared .clip'))"},
+    {"name": "20p28c-less", "click": ".take-compared .clip > button", "settle": 200, "expect": "document.querySelector('.take-compared .clip-room').offsetHeight === 240"},
+    {"name": "20p28d-one", "click": ".take >> nth=1 >> text=Show all", "settle": 200,
+     "expect": "((t) => t[1].offsetHeight > t[2].offsetHeight + 20 && t[2].offsetHeight === t[3].offsetHeight && !t[1].querySelector('.clip-room').dataset.cut)([...document.querySelectorAll('.take')])"},
+    # Once a version goes on, it says that it is from before.
+    {"name": "20p29-thread", "click": ".take >> nth=1 >> text=Open conversation", "wait": ".tv-box textarea", "settle": 400},
+    {"name": "20p30-more", "click": ".tv-box textarea", "type": "Also for small letters", "press": "Enter", "wait": ".tv-events >> text=Also for small letters", "timeout": 20000, "settle": 300},
+    {"name": "20p31-page", "run": "window.__MENU__('inbox')", "wait": ".board-col[aria-label='Review'] .board-card:has-text('add PAIROFF')", "timeout": 60000, "settle": 300},
+    {"name": "20p32-since", "click": ".board-card:has-text('add PAIROFF') .board-open", "wait": ".take-compared >> text=A version went on since", "timeout": 20000, "settle": 300},
     # A second project, which is not open: the board shows what it had without
     # opening it, and says whose each card is.
     {"name": "20q-saved", "run": f"localStorage.setItem('codenib.mock-saved', {json.dumps(json.dumps([till]))}); localStorage.setItem('codenib.snapshot:{till['path']}', {json.dumps(json.dumps(had))})"},

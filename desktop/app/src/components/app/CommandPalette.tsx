@@ -459,7 +459,7 @@ export function CommandPalette() {
       window.clearTimeout(timer);
     };
   }, [q, only, relatedPath, here, call]);
-  const shownTasks = new Set(taskHits.flatMap((l) => [l.task, ...l.versions]).map((t) => t.id));
+  const shownTasks = new Set(taskHits.flatMap((l) => [l.task, ...l.versions, ...(l.compare ? [l.compare] : [])]).map((t) => t.id));
   const steps = stepHits.filter((h) => !shownTasks.has(h.task) && tasks.some((t) => t.id === h.task)).slice(0, 6);
 
   const [selected, setSelected] = useState("");
@@ -472,13 +472,13 @@ export function CommandPalette() {
 
   const tasksFound = taskHits.length > 0 && here && (
   <CommandGroup heading="Tasks">
-    {taskHits.map(({ task: t, versions }) => (
+    {taskHits.map(({ task: t, versions, compare }) => (
       <CommandItem
         key={t.id}
         value={`task ${t.id}`}
         onSelect={run(() => go(versions.length ? { kind: "versions", repo: here, card: t.take!.card! } : { kind: "task", repo: here, task: t.id }))}
       >
-        <StatusMark status={laneNeed({ task: t, versions }, annotations)} />
+        <StatusMark status={laneNeed({ task: t, versions, compare }, annotations)} />
         <span className="palette-task">
           <Marked text={taskTitle(t, annotations)} query={q} />
         </span>

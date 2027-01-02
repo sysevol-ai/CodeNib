@@ -462,7 +462,7 @@ def _start_of(repo: Path, task: Task, place: Place) -> str:
     return (
         _fork_base(repo, task)
         or place.commit
-        or (task.base if task.take else "")
+        or (task.base if task.take or task.compares else "")
         or _task_base(place.folder or repo, task.id)
     )
 
@@ -715,6 +715,7 @@ def dispatch(
     mode: str = "",
     limits: Optional[Dict[str, Any]] = None,
     take: Optional[Dict[str, Any]] = None,
+    compares: Optional[Dict[str, Any]] = None,
     base: str = "",
 ) -> Task:
     """Make one task of these annotations and mark them dispatched.
@@ -729,7 +730,8 @@ def dispatch(
 
     ``limits`` are what the change may touch and has to pass (see ``limits``).
     ``take`` marks one of several tries at a card, all of which start from the
-    commit ``base`` (see ``takes``).
+    commit ``base`` (see ``takes``); ``compares`` one that reads such tries
+    against each other, on those same files.
     """
 
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
@@ -787,6 +789,8 @@ def dispatch(
             task = tasks.update(task.id, limits=limits)
         if take:
             task = tasks.update(task.id, take=take, base=base)
+        if compares:
+            task = tasks.update(task.id, compares=compares, base=base)
         for annotation in annotations:
             store.update(annotation.id, status="dispatched", task=task.id)
     return task
@@ -2150,6 +2154,7 @@ def run_task(
                 )
             if keep:
                 prompt += _to_pass(task, worktree, repo, run_dir)
+                prompt += takes.to_compare(repo, task, state)
                 prompt += "" if plain else COMMIT_NOTE
                 prompt += letters.directory(repo, task)
             command = (
@@ -2780,6 +2785,8 @@ def check_again(repo: Path, task_id: str, state: Optional[Path] = None) -> Task:
 def _to_pass(task: Task, worktree: Path, repo: Path, run_dir: Path) -> str:
     """For the agent's prompt: what CodeNib checks once it is done."""
 
+    if task.compares:  # it changes nothing, so there is nothing to run
+        return ""
     if task.limits.get("command"):
         return limits.note(task.limits)
     return test_hint(worktree, repo, run_dir) + limits.note(task.limits)

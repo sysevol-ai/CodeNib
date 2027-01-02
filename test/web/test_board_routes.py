@@ -9,12 +9,14 @@ import subprocess
 import sys
 import textwrap
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from codenib.annotations import TaskStore
+from codenib.annotations.model import new_id
 from codenib.web import annotations as routes
 from codenib.web import app as web_app
 
@@ -249,3 +251,54 @@ def test_versions_that_would_ask_are_refused(client: TestClient) -> None:
         made = client.post(f"{URL}/board/cards", json={"text": "One", **wrong})
         assert made.status_code in (400, 422), made.text
     assert _cards(client) == []
+
+
+def test_answers_are_compared_as_part_of_their_card(
+    client: TestClient, repo: Path
+) -> None:
+    _done(client, _card(client, "What is in src?", takes=[{}]))
+    made = client.get(f"{URL}/annotations").json()["tasks"]
+    one, two = (_ended(client, t["id"]) for t in made)
+    assert (one["status"], two["status"]) == ("done", "done")
+
+    url = f"{URL}/board/takes/{one['id']}/compare"
+    assert client.post(url, json={"mode": "plan"}).status_code == 422
+    assert client.post(url, json={"agent": "nobody"}).status_code == 400
+    begun = client.post(url, json={"mode": "auto"})
+    assert begun.status_code == 200, begun.text
+    done = _ended(client, begun.json()["id"])
+    assert (done["status"], done["take"]) == ("done", {})
+    assert set(done["compares"]["versions"]) == {one["id"], two["id"]}
+
+    # Its versions come with it, however many threads began in between.
+    tasks, last = TaskStore(repo), done["id"]
+    for _ in range(25):
+        tasks.save(replace(tasks.get(last), id=new_id(), compares={}))
+    tasks.save(replace(tasks.get(last), id=new_id()))
+    shown = client.get(f"{URL}/annotations").json()["tasks"]
+    assert {one["id"], two["id"]} <= {t["id"] for t in shown}
+
+    # It is no version: nothing is refused or put away for it.
+    none = client.post(f"{URL}/board/takes/{one['id']}/none")
+    assert none.status_code == 200, none.text
+    shown = client.get(f"{URL}/annotations").json()["tasks"]
+    assert next(t for t in shown if t["id"] == done["id"])["status"] == "done"
+
+
+def test_a_card_has_its_versions_compared_by_itself(client: TestClient) -> None:
+    refused = {"text": "What is in src?", "takes": [{}], "compare": {"mode": "plan"}}
+    assert client.post(f"{URL}/board/cards", json=refused).status_code == 422
+    card = _card(client, "What is in src?", takes=[{}], compare={"mode": "auto"})
+    assert _cards(client)[0]["compare"]["mode"] == "auto"
+    _done(client, card)
+
+    deadline = time.time() + STUCK_SECONDS
+    found: list = []
+    while not found and time.time() < deadline:
+        shown = client.get(f"{URL}/annotations").json()["tasks"]
+        found = [t for t in shown if t["compares"]]
+        time.sleep(0.05)
+    done = _ended(client, found[0]["id"])
+    assert (done["status"], len(done["compares"]["versions"])) == ("done", 2)
+    shown = client.get(f"{URL}/annotations").json()["tasks"]
+    assert len([t for t in shown if t["compares"]]) == 1

@@ -253,6 +253,9 @@ export interface Task {
    *  chose: true for the one taken, false for those put away, of which `was`
    *  keeps the status. */
   take?: { card?: string; n?: number; of?: number; picked?: boolean; was?: Task["status"] };
+  /** Of a thread that reads the answers of a card's versions against each
+   *  other: the card, and the versions it was given. */
+  compares?: { card?: string; versions?: string[] };
   /** What the agent of a version said last, once it was asked more. */
   said?: string;
   /** How many seconds its agent worked and its checks ran, over all turns. */
@@ -514,6 +517,8 @@ export interface Card extends Maker {
   limits: Limits;
   /** Who else does it, for the person to pick one; absent from an older CodeNib. */
   takes?: Maker[];
+  /** Who compares the results once all are done; empty for nobody. */
+  compare?: Partial<Maker>;
   created: string;
 }
 
@@ -658,6 +663,8 @@ export interface Lane {
   task: Task;
   /** In the order of the card; empty for a task on its own. */
   versions: Task[];
+  /** The thread that compares them, if there is one. */
+  compare?: Task;
 }
 
 /** Every version of the card this one belongs to, itself included. */
@@ -666,29 +673,41 @@ export function versionsOf(tasks: Task[], card: string | undefined): Task[] {
   return tasks.filter((t) => t.take?.card === card).sort((a, b) => (a.take?.n ?? 0) - (b.take?.n ?? 0));
 }
 
-/** The tasks as places in a list. Versions share one until the person takes
+/** The latest thread that compares the versions of a card. */
+export function comparisonOf(tasks: Task[], card: string | undefined): Task | undefined {
+  if (!card) return undefined;
+  return tasks.filter((t) => t.compares?.card === card && t.status !== "rejected").sort((a, b) => b.id.localeCompare(a.id))[0];
+}
+
+/** The tasks as places in a list. What compares a card's versions is part of
+ *  that card while it has any. Versions share one until the person takes
  *  one: from then on that one is a thread like any other, and so is one that
  *  was brought back; those put away are found from it. */
 export function lanesOf(tasks: Task[]): Lane[] {
   const seen = new Set<string>();
   return tasks.flatMap((task): Lane[] => {
+    const of = task.compares?.card;
+    if (of && tasks.some((t) => t.take?.card === of)) return [];
     const card = task.take?.card;
     if (!card) return [{ task, versions: [] }];
     if (seen.has(card)) return [];
     seen.add(card);
     const all = versionsOf(tasks, card);
     const open = all.filter((t) => t.status !== "rejected");
-    if (open.length > 1 && !open.some((t) => t.take?.picked)) return [{ task: open[0], versions: open }];
+    if (open.length > 1 && !open.some((t) => t.take?.picked)) return [{ task: open[0], versions: open, compare: comparisonOf(tasks, card) }];
     return (open.length ? open : all.slice(0, 1)).map((t) => ({ task: t, versions: [] }));
   });
 }
 
-export function laneNeed({ task, versions }: Lane, annotations: Annotation[]): Need {
+export function laneNeed({ task, versions, compare }: Lane, annotations: Annotation[]): Need {
   if (!versions.length) return taskNeed(task, annotations);
-  if (versions.some((v) => v.status === "running" && v.asking?.length)) return "needs";
-  if (!versions.every(hasEnded)) return "working";
-  const needs = versions.map((v) => taskNeed(v, annotations));
-  return needs.includes("needs") ? "needs" : needs.includes("failed") ? "failed" : "done";
+  const all = compare ? [...versions, compare] : versions;
+  if (all.some((v) => v.status === "running" && v.asking?.length)) return "needs";
+  if (!all.every(hasEnded)) return "working";
+  // A comparison that failed takes nothing from the versions.
+  const needs = all.map((v) => taskNeed(v, annotations)).filter((n, i) => i < versions.length || n === "needs");
+  // Nor does a version that failed, once the person is done with the others.
+  return needs.includes("needs") ? "needs" : needs.includes("done") ? "done" : "failed";
 }
 
 /** How many of them wait for the person. */
@@ -727,7 +746,7 @@ export interface RecentThread {
   from?: { machine: string; id: string };
   /** Several versions of one card, listed as one until the person picks: the
    *  card, the ids of its versions, and how many have ended. */
-  versions?: { card: string; ids: string[]; ended: number };
+  versions?: { card: string; ids: string[]; ended: number; compare?: string };
 }
 
 const NEED_ORDER: Record<Need, number> = { working: 0, needs: 1, failed: 2, done: 3 };
@@ -736,21 +755,22 @@ const NEED_ORDER: Record<Need, number> = { working: 0, needs: 1, failed: 2, done
  *  and waiting for you first, then the latest. Versions of one card are one
  *  thread, unless `each` is asked for. */
 export function recentThreads(notes: Pick<NotesState, "tasks" | "annotations">, each = false): RecentThread[] {
+  // What compares versions that were all put away is theirs all the same.
   const open = notes.tasks.filter((t) => t.status !== "rejected");
-  const lanes: Lane[] = each ? open.map((task) => ({ task, versions: [] })) : lanesOf(open);
+  const lanes: Lane[] = each ? open.map((task) => ({ task, versions: [] })) : lanesOf(notes.tasks).filter((l) => l.task.status !== "rejected");
   // A fork of a version stands under the row that version is in.
   const rowOf = new Map(lanes.flatMap((l) => l.versions.map((v) => [v.id, l.task.id] as const)));
   return lanes
-    .map(({ task: t, versions }) => ({
+    .map(({ task: t, versions, compare }) => ({
       thread: {
         id: t.id,
         kind: t.kind,
         title: taskTitle(t, notes.annotations) + (each && t.take?.of ? ` · version ${t.take.n}` : ""),
-        need: laneNeed({ task: t, versions }, notes.annotations),
+        need: laneNeed({ task: t, versions, compare }, notes.annotations),
         at: t.started || t.created,
         ...(t.parent ? { parent: rowOf.get(t.parent) ?? t.parent } : {}),
         ...(versions.length
-          ? { versions: { card: t.take!.card!, ids: versions.map((v) => v.id), ended: versions.filter(hasEnded).length } }
+          ? { versions: { card: t.take!.card!, ids: versions.map((v) => v.id), ended: versions.filter(hasEnded).length, ...(compare && { compare: compare.id }) } }
           : {}),
         ...(t.away?.machine && t.away.id ? { from: { machine: t.away.machine, id: t.away.id } } : {}),
       },

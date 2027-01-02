@@ -14,7 +14,8 @@ import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/a
 import { TaskLine, TaskTools, TaskView } from "@/components/app/TaskPane";
 import { WaitingMessages } from "@/lib/followUp";
 import { WaitingThreads } from "@/lib/sending";
-import { taskTitle } from "@/lib/model";
+import { taskTitle, versionsOf } from "@/lib/model";
+import { pageName } from "@/lib/takes";
 import { CommandPalette } from "@/components/app/CommandPalette";
 import { OutlinePalette } from "@/components/app/OutlinePalette";
 import { ForkDialog } from "@/components/app/NewTask";
@@ -331,7 +332,7 @@ function VersionsScreen({ repo, card }: { repo: string; card: string }) {
     );
   return (
     <>
-      <Toolbar parts={[entry.name, "Pick a version"]} tools={setTools} />
+      <Toolbar parts={[entry.name, pageName(versionsOf(data[repo]!.notes!.tasks, card), data[repo]!.notes!.annotations)]} tools={setTools} />
       <ScrollArea className="main-scroll">
         <TakesView key={card} repo={repo} card={card} tools={tools} />
       </ScrollArea>

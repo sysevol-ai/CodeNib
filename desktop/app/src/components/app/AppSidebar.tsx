@@ -329,7 +329,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
         : null;
   // Versions of one card share a row, whichever of them is in view.
   const inRow = listed.find(
-    (t) => t.versions && t.repo === at && (view.kind === "versions" ? t.versions.card === view.card : !!task && t.versions.ids.includes(task)),
+    (t) => t.versions && t.repo === at && (view.kind === "versions" ? t.versions.card === view.card : !!task && (t.versions.ids.includes(task) || t.versions.compare === task)),
   );
   const current = inRow?.id ?? (at && task ? listedId(at.path, task) : null);
   // Its row keeps the place it had when it was opened, until another is.
@@ -420,7 +420,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
         toast(pinned ? "Unpinned" : "Pinned to the top", { id: "pin", duration: 1500 });
       } else if (id === "archive-task") {
         if (ended(t)) archive(t);
-        else toast("A task can be archived once it ends", { id: "archive", duration: 2000 });
+        else toast(t.need === "needs" ? "It still waits for you; it can be archived once you are done with it" : "A task can be archived once it ends", { id: "archive", duration: 2000 });
       } else if (id === "tag-task") setTagging(t);
       else if (id === "rename-task") {
         // The name is kept with the task, by the repository's service.
@@ -509,7 +509,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
                     </span>
                   ))}
                   {isPinned && <Pin className="sb-pin" aria-label="Pinned" />}
-                  {t.versions && t.need === "working" ? (
+                  {t.versions && t.versions.ended < t.versions.ids.length ? (
                     <span className="sb-task-age" data-count="yes" title="Versions that are done">
                       {t.versions.ended} of {t.versions.ids.length}
                     </span>
@@ -525,7 +525,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
                   Rename…
                 </ContextMenuItem>
                 <ContextMenuItem disabled={!ended(t)} onSelect={() => archive(t)}>
-                  {ended(t) ? "Archive" : "Archive once it ends"}
+                  {ended(t) ? "Archive" : t.need === "needs" ? "Archive once you are done with it" : "Archive once it ends"}
                 </ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuSub>

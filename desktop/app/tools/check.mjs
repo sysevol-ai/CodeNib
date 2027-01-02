@@ -1023,7 +1023,9 @@ for (const name of engines) {
       tell(...(await unanswered(page, label)));
       await page.screenshot({ path: `${out}/${name}-${scheme}-${step.name}.png` });
       // What the pointer opened goes when the page moves under it.
-      if (also && !step.hover && !step.drag && !step.hold) await again(page, `${label} at ${process.env.ALSO}`, also, viewport, `${out}/${name}-${scheme}-${step.name}-${also.width}.png`);
+      // also: false: the menu that is open hangs on a key that the smaller window
+      // has scrolled out of sight.
+      if (also && step.also !== false && !step.hover && !step.drag && !step.hold) await again(page, `${label} at ${process.env.ALSO}`, also, viewport, `${out}/${name}-${scheme}-${step.name}-${also.width}.png`);
       if (step.rings) tell(...(await rings(page, label)));
     }
     tell(...errors.map((e) => `${name} ${scheme}: page error ${e}`));

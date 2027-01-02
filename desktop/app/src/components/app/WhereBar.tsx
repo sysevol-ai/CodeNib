@@ -56,13 +56,14 @@ export function Choice({ on, icon, label, detail, onPick, disabled }: { on: bool
 }
 
 /** The agent that does a new task in *repo*, or on the machine *alias*. A
- *  thread that has its own names it as *agent*, and is told of another. */
-export function AgentPick({ repo, alias, agent, onPick }: { repo: string; alias?: string; agent?: WriterId; onPick?: (id: WriterId) => void }) {
+ *  thread that has its own names it as *agent*, and is told of another. With
+ *  *apart* the choice is for that alone, not for the next task as well. */
+export function AgentPick({ repo, alias, agent, apart, title = "The agent that does it", onPick }: { repo: string; alias?: string; agent?: WriterId; apart?: boolean; title?: string; onPick?: (id: WriterId) => void }) {
   const { taskAgent, setTaskAgent } = useStore();
   const chosen = agent ?? taskAgent;
   const agents = useAgentsAt(repo, alias);
   return (
-    <Pick icon={<AgentLogo id={chosen} />} label={agentName(chosen)} title="The agent that does it">
+    <Pick icon={<AgentLogo id={chosen} />} label={agentName(chosen)} title={title}>
       {AGENT_IDS.map((id) => {
         const problem = agentProblem(agents, id);
         return (
@@ -73,7 +74,7 @@ export function AgentPick({ repo, alias, agent, onPick }: { repo: string; alias?
             label={agentName(id)}
             detail={problem ? (/not installed/.test(problem) ? "not installed" : "not signed in") : undefined}
             onPick={() => {
-              setTaskAgent(id);
+              if (!apart) setTaskAgent(id);
               onPick?.(id);
             }}
           />

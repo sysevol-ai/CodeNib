@@ -1,16 +1,20 @@
-import { BarChart3, Copy, ExternalLink, Github, LoaderCircle, RotateCw } from "lucide-react";
+import { ArrowLeftRight, BarChart3, Copy, ExternalLink, Github, LoaderCircle, RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { backend, message, type AgentStatus, type DeviceCode, type GitHubStatus, type UsageStatus } from "@/lib/backend";
+import { backend, message, type AgentStatus, hostOf, type DeviceCode, type GitHubStatus, type UsageStatus } from "@/lib/backend";
 import { useStore } from "@/lib/store";
+import { comparing, setCompareBy, useCompareBy } from "@/lib/compareBy";
+import { agentName } from "@/lib/model";
 import { today, usageEnabled } from "@/lib/usage";
 import { Row } from "./AccountRow";
 import { AgentLogo } from "./AgentLogo";
 import { HostsSection } from "./Checkouts";
+import { SettingPicks } from "./ModelPick";
+import { Choice, Pick } from "./WhereBar";
 
 const SOURCE: Record<string, string> = {
   codenib: "saved in your keychain by CodeNib",
@@ -241,6 +245,47 @@ function AgentRow({ agent }: { agent: AgentStatus }) {
   );
 }
 
+/** What a new card with several versions starts with: whether an agent
+ *  compares them, and which. */
+function CompareRow() {
+  const { agents, data, repos } = useStore();
+  const by = useCompareBy();
+  // The models are asked of a project that is open, whichever it is.
+  const repo = repos.find((r) => !hostOf(r.path) && data[r.path]?.notes)?.path ?? "";
+  const { agent, model, effort } = by;
+  const pick = (id: typeof agent) => {
+    const { model, effort } = id ? comparing(id, { ...by, agent: "" }) : { model: "", effort: "" };
+    setCompareBy({ agent: id, model, effort });
+  };
+  return (
+    <Row
+      icon={<ArrowLeftRight />}
+      name="Compare versions"
+      state={by.on ? "When all versions of a card are done" : "Only when you ask for it"}
+      ok={null}
+      action={<Switch checked={by.on} aria-label="Compare the versions of a card when all are done" onCheckedChange={(on) => setCompareBy({ on })} />}
+    >
+      <div className="card-by">
+        <Pick icon={agent ? <AgentLogo id={agent} /> : <ArrowLeftRight />} label={agent ? agentName(agent) : "An agent that made none of them"} title="The agent that compares them">
+          <Choice on={!agent} icon={<ArrowLeftRight />} label="An agent that made none of them" onPick={() => pick("")} />
+          {(agents ?? []).map((a) => (
+            <Choice
+              key={a.id}
+              on={agent === a.id}
+              icon={<AgentLogo id={a.id} />}
+              label={a.name}
+              detail={!a.installed ? "not installed" : a.signed_in ? undefined : "not signed in"}
+              onPick={() => pick(a.id)}
+            />
+          ))}
+        </Pick>
+        {agent && <SettingPicks repo={repo} settings={{ agent, model, effort, mode: "", modes: false, set: ({ model: m = model, effort: e = effort }) => setCompareBy({ model: m, effort: e }) }} />}
+      </div>
+      <p className="add-sub">For new cards with several versions. Each card can choose another, or none.</p>
+    </Row>
+  );
+}
+
 /** The opt-in usage log: off until turned on; the person shares it themselves. */
 function UsageRow({ open }: { open: boolean }) {
   const [status, setStatus] = useState<UsageStatus | null>(null);
@@ -327,6 +372,7 @@ export function AccountsDialog() {
           ))}
           {agents === null && <p className="add-sub">Checking your agents…</p>}
           <HostsSection />
+          <CompareRow />
           <UsageRow open={accountsOpen} />
         </div>
       </DialogContent>

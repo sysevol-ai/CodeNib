@@ -48,11 +48,14 @@ class Card:
     #: Who else does it, each from the same files, for the person to pick one:
     #: ``{"agent", "model", "effort", "mode"}``; none for a card done once.
     takes: List[Dict[str, str]] = field(default_factory=list)
+    #: Who reads the results against each other once all are done, in the same
+    #: form; none to leave that to the person.
+    compare: Dict[str, str] = field(default_factory=dict)
     created: str = ""
 
 
 #: What the person can change of a card.
-_THEIRS = ("text", "agent", "model", "effort", "mode", "limits", "takes")
+_THEIRS = ("text", "agent", "model", "effort", "mode", "limits", "takes", "compare")
 
 
 def cards(repo: Path) -> List[Card]:
@@ -151,6 +154,8 @@ def start(repo: Path, card_id: str) -> List[Task]:
             for n, how in enumerate(makers, 1):
                 asked.append(store.create(kind="request", text=card.text).id)
                 take = {"card": card.id, "n": n, "of": len(makers), "staged": staged}
+                if card.compare:
+                    take["compare"] = card.compare
                 made.append(
                     dispatch(
                         repo,

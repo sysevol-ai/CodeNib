@@ -5,12 +5,14 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { message, type RepoView, type WriterId } from "@/lib/backend";
+import { comparers, comparing, useCompareBy } from "@/lib/compareBy";
 import { beyondLimits, notVerified, whatFailed } from "@/lib/failed";
 import { followUp } from "@/lib/followUp";
 import { agentName, goesOn, hasEnded, isChecking, planWaits, taskInput, threadRoot, TRY_AGAIN, type Annotation, type Card, type DocUpdate, type Maker, type Need, type Task } from "@/lib/model";
-import { placeName, projectKey, projectsOnce } from "@/lib/machines";
+import { placeName, projectKey, projectsOnce, useAgentsAt } from "@/lib/machines";
 import { outcomeOf, worksAlone } from "@/lib/takes";
 import { repoPath, useStore } from "@/lib/store";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
@@ -67,7 +69,7 @@ export interface BoardItem {
  *  still under way; one that stopped is the person's to look at, and so is one
  *  that is done but taught something the docs lack. */
 function columnOf({ task, need, docs, versions }: BoardRow): Column {
-  if (versions.length && !versions.every(hasEnded)) return "doing";
+  if (versions.length && (need === "working" || !versions.every(hasEnded))) return "doing";
   if (task.status === "queued" || task.status === "running" || planWaits(task)) return "doing";
   return need === "done" && !docs.length ? "done" : "review";
 }
@@ -265,7 +267,7 @@ export function Board({ rows, every, items, words, open, archive, repos, project
                       variant="ghost"
                       className="board-start"
                       aria-label={`Start: ${card.text.split("\n")[0].slice(0, 80)}`}
-                      title={card.takes?.length ? `Start it: runs ${card.takes.length + 1} agents` : "Start it"}
+                      title={card.takes?.length ? `Start it: runs ${card.takes.length + 1} agents${card.compare?.agent ? ", then one that compares" : ""}` : "Start it"}
                       onClick={(e) => {
                         e.stopPropagation();
                         void start(repo, card);
@@ -474,6 +476,26 @@ function By({ repo, maker, onChange }: { repo: string; maker: Maker; onChange: (
   );
 }
 
+/** Whether an agent compares the versions once all are done, and which. */
+function ComparedBy({ repo, maker, on, onSwitch, onChange }: { repo: string; maker: Maker; on: boolean; onSwitch: (on: boolean) => void; onChange: (maker: Maker) => void }) {
+  const agent = maker.agent as WriterId;
+  const settings: Settings = { ...maker, agent, modes: false, set: (change) => onChange({ ...maker, ...change }) };
+  return (
+    <div className="card-compare" role="group" aria-label="Compare them">
+      <label title="One more agent reads them against each other. You still pick">
+        <Switch size="sm" checked={on} onCheckedChange={onSwitch} />
+        Compare them when all are done
+      </label>
+      {on && (
+        <div className="card-by">
+          <AgentPick repo={repo} agent={agent} apart title="The agent that compares them" onPick={(id) => onChange(comparing(id))} />
+          <SettingPicks repo={repo} settings={settings} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The card a row is of, whichever of its versions stands for it. */
 const keyOf = (row: BoardRow) => `${row.repo} ${row.task.take?.card}`;
 
@@ -598,12 +620,19 @@ function CardDialog({ repo: first, card, projects, here, onClose }: { repo: stri
   const used = makers.slice(0, most);
   const several = used.length > 1;
   const asks = several && used.some((m) => !worksAlone(m.mode));
+  // A card that had several keeps what it says; any other goes by the setting.
+  const by = useCompareBy();
+  const had = card?.takes?.length ? card.compare : undefined;
+  const [compares, setCompares] = useState(() => (card?.takes?.length ? !!card.compare?.agent : by.on));
+  const [chosen, setChosen] = useState<Maker | null>(() => (had?.agent ? makerOf(had as Maker) : null));
+  const agentsHere = useAgentsAt(repo);
+  const comparer = chosen ?? comparing(comparers(used.map((m) => m.agent), agentsHere, by)[0] ?? (used[0].agent as WriterId), by);
   const send = async (method: "POST" | "PUT" | "DELETE", start = false) => {
     const path = repoPath(data[repo], `/board/cards${card ? `/${card.id}` : ""}`);
     if (!path || saving) return;
     setSaving(true);
     try {
-      const kept = await call<Card>(repo, method, path, method === "DELETE" ? undefined : { text, ...used[0], ...(most > 1 && { takes: used.slice(1) }), only: pathsIn(only), command });
+      const kept = await call<Card>(repo, method, path, method === "DELETE" ? undefined : { text, ...used[0], ...(most > 1 && { takes: used.slice(1), compare: several && compares ? comparer : null }), only: pathsIn(only), command });
       // It is written down by now: one that cannot start waits in To do.
       if (start) await call(repo, "POST", `${path}/${kept.id}/start`).catch((e) => toast.error(message(e)));
       await refreshNotes(repo);
@@ -676,6 +705,7 @@ function CardDialog({ repo: first, card, projects, here, onClose }: { repo: stri
               ))}
             </ol>
           )}
+          {several && <ComparedBy repo={repo} maker={comparer} on={compares} onSwitch={setCompares} onChange={setChosen} />}
           {waits && (
             <p className={cn("card-asks", !failed && !notes && "is-calm")} role="status">
               {waits}
@@ -714,7 +744,7 @@ function CardDialog({ repo: first, card, projects, here, onClose }: { repo: stri
                 Add to To do
               </Button>
             )}
-            <Button type="submit" disabled={!ready} title={!its ? "Choose its project first" : card ? undefined : several ? `Runs ${used.length} agents` : "Its agent starts now"}>
+            <Button type="submit" disabled={!ready} title={!its ? "Choose its project first" : card ? undefined : several ? `Runs ${used.length} agents${compares ? ", then one that compares" : ""}` : "Its agent starts now"}>
               {card ? "Save" : "Start"}
             </Button>
           </DialogFooter>

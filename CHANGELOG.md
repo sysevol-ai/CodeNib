@@ -28,6 +28,10 @@ All notable user-facing changes are recorded here. CodeNib follows
   the check folded away, and open a pull request with the one you pick, or merge
   it; the others can be brought back. Drag the card back to *In progress* to ask
   more of them, or to have the task done again.
+- When all versions of a card are done, one more agent compares them: what they do
+  differently, where the result differs, and what only one of them handles. It is
+  not told who made which, and the picking stays with you. Choose the agent, or
+  switch it off, on the card or in *Accounts*. Answers are compared the same way.
 - CodeNib runs the `test` script of `package.json` after a change to a JavaScript
   or TypeScript project, as it runs pytest, `go test` and `cargo test`. A change
   that no test was run on says *Not verified* in its review.

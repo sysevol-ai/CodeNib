@@ -469,10 +469,15 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
     if active is not None and active.id not in {t.id for t in shown}:
         shown.append(active)
     # The versions of one card are compared, so they come together.
-    cards = {t.take.get("card") for t in shown if t.take}
+    # They are older than what compares them, and can be out of the last ones.
+    cards = {(t.take or t.compares).get("card") for t in shown} - {None}
     if cards:
         known = {t.id for t in shown}
-        shown = [t for t in recent if t.id in known or t.take.get("card") in cards]
+        shown = [
+            t
+            for t in recent
+            if t.id in known or (t.take or t.compares).get("card") in cards
+        ]
     return {
         "annotations": [a.to_json() for a in annotations],
         "tasks": [t.to_json() for t in shown],
@@ -866,6 +871,12 @@ def _after_turn(space: Space, task_id: str) -> None:
         letters.turn_over(repo, task_id)
     except Exception:  # noqa: BLE001 - they wait for the next turn
         log.exception("could not go on after task %s", task_id)
+    try:
+        made = takes.compare_once(repo, task_id)
+        if made is not None:
+            _launch(space, made.id, _agent_of(made))
+    except Exception:  # noqa: BLE001 - the person can still ask for it
+        log.exception("could not compare the versions of task %s", task_id)
     try:
         share_space(repo, task_id)
     except Exception:  # noqa: BLE001 - it only takes more room

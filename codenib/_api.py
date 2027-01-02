@@ -35,6 +35,8 @@ from __future__ import annotations
 #: (tasks/{id}/messages). An older server refuses it.
 #: 13: draft a pull request description for a change that has none
 #: (tasks/{id}/pull-request/draft).
-API_LEVEL = 13
+#: 14: the versions of a card read against each other
+#: (board/takes/{id}/compare), and who does it (``compare`` in board/cards).
+API_LEVEL = 14
 
 __all__ = ["API_LEVEL"]

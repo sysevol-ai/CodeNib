@@ -146,6 +146,8 @@ def name(
     task = tasks.get(task_id)
     if task.title or task.away.get("words") or task.take.get("n", 1) != 1:
         return ""
+    if task.compares:  # it goes by its card
+        return ""
     asked = _asked(repo, task_id, state)
     line = first_line(asked)
     why = wanted(line, _others(repo, task_id, state))
