@@ -1064,18 +1064,10 @@ code.md-file:hover {
   font-size: 14px;
 }
 
-/* The board's first column keeps the page's edge as the list does; each
-   column after it has its own marks and words. */
+/* The first column's head and cards begin at the page's edge, and the last
+   one's end at its other: what is around a column hangs past both. */
 .inbox .board {
-  margin-inline: -32px -8px;
-}
-
-.inbox .board-col {
-  padding: 12px 8px 0 0;
-}
-
-.inbox .board-col + .board-col {
-  padding-left: 8px;
+  margin-inline: -9px;
 }
 
 /* ---------- what floats ---------- */
@@ -2950,6 +2942,12 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--muted-ink);
 }
 
+/* After the last request comes into view WebKit can hover the arrow again
+   on resize. Its tooltip would take the Esc meant for the request. */
+.tp-ask-count .icon-tool:disabled {
+  pointer-events: none;
+}
+
 .tp-ask-what {
   max-height: min(260px, 36vh);
   overflow: auto;
@@ -3788,6 +3786,11 @@ input:is([type="radio"], [type="checkbox"]) {
   gap: 4px;
   color: var(--muted-ink);
   font-variant-numeric: tabular-nums;
+}
+
+/* The side pane lists the same messages under "In this thread". */
+.window-body:has(.tv-contents) .tp-head-all {
+  display: none;
 }
 
 .tp-head-all svg {
@@ -5246,6 +5249,11 @@ input:is([type="radio"], [type="checkbox"]) {
   border-radius: 4px !important;
   font-size: 13px !important;
   font-weight: 500 !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast] [data-button]:hover {
+  background: var(--hover);
+  color: var(--ink);
 }
 
 /* A choice the system draws keeps the app's chevron, not the browser's

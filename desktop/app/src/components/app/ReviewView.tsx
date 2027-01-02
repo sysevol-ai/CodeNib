@@ -1,4 +1,4 @@
-import { isSeen, markReviewed, markSeen, seenFiles } from "@/lib/reviewed";
+import { changeKey, isSeen, markReviewed, markSeen, seenFiles } from "@/lib/reviewed";
 import { AlertTriangle, Check, ChevronRight, Copy, MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -33,9 +33,10 @@ import { Markdown } from "./markdown";
 import { NotOpened } from "./NotOpened";
 import { PullRequest } from "./PullRequest";
 import { StatusMark } from "./StatusMark";
+import { TakeLink } from "./TakesView";
 import { Impact } from "./Impact";
 import { useReach, useTaskEvents } from "./TaskPane";
-import { whatFailed } from "@/lib/failed";
+import { beyondLimits, notVerified, whatFailed } from "@/lib/failed";
 import { DataPath, DataPathHead, Share, Versions } from "./Versions";
 
 export interface Hunk {
@@ -170,15 +171,25 @@ export function ReviewView({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const annotations = d?.notes?.annotations ?? [];
-  // Opening the review makes merging the task's main action.
-  useEffect(() => markReviewed(taskId), [taskId]);
   const task = d?.notes?.tasks.find((t) => t.id === taskId);
+  // Opening the review makes merging the task's main action.
+  // What the person saw and chose is of this change, not of one the thread
+  // had merged before.
+  const changeId = changeKey(task, taskId);
+  const loaded = !!task;
+  useEffect(() => {
+    if (loaded) markReviewed(changeId);
+  }, [loaded, changeId]);
   // The agent's own steps say whether its last command failed.
   const { events } = useTaskEvents(repo, taskId);
   const failed = useMemo(() => (task ? whatFailed(task, events) : null), [task, events]);
+  const beyond = task ? beyondLimits(task) : null;
+  const unsure = task?.status === "needs_review" ? notVerified(task) : null;
   const reach = useReach(repo, task?.kind === "change" && task.worktree && task.status === "needs_review" ? repoPath(d, `/tasks/${task.id}`) : null, 0);
   const asked = annotations.find((a) => task?.inputs.includes(a.id));
-  const summary = annotations.find((a) => a.kind === "summary" && a.task === taskId);
+  // The summary is of the thread's first change: once that is merged and the
+  // thread went on, it says nothing of the change in review.
+  const summary = task?.landed?.length ? undefined : annotations.find((a) => a.kind === "summary" && a.task === taskId);
   const base = repoPath(d, `/tasks/${taskId}`);
 
   // Answers can overtake each other: one read while the agent worked must not
@@ -238,7 +249,7 @@ export function ReviewView({
   const keep = async (v: string) => {
     try {
       await call(repo, "POST", `${base}/versions/${v}/keep`);
-      choose(taskId, v);
+      choose(changeId, v);
       setPicked(v);
       await load();
     } catch (e) {
@@ -278,11 +289,11 @@ export function ReviewView({
     for (const h of hunks ?? []) if (withPulled || !h.pulled) by.set(h.path, [...(by.get(h.path) ?? []), h]);
     return [...by].map(([path, own]) => ({ path, own, lines: own.flatMap((h) => h.lines) }));
   }, [hunks, withPulled]);
-  const [seen, setSeen] = useState(() => seenFiles(taskId));
-  useEffect(() => setSeen(seenFiles(taskId)), [taskId]);
+  const [seen, setSeen] = useState(() => seenFiles(changeId));
+  useEffect(() => setSeen(seenFiles(changeId)), [changeId]);
   const see = useCallback(
-    (f: { path: string; lines: string[] }, yes: boolean) => setSeen(markSeen(taskId, f.path, f.lines, yes)),
-    [taskId],
+    (f: { path: string; lines: string[] }, yes: boolean) => setSeen(markSeen(changeId, f.path, f.lines, yes)),
+    [changeId],
   );
   // By what the program does, which the agent is asked to tell the first
   // time, or by file; as the person last chose.
@@ -298,7 +309,8 @@ export function ReviewView({
   // this worktree, so the review of its change shows none of it.
   const measured = trialsOf(task);
   const trials = measured?.source ? null : measured;
-  const [picked, setPicked] = useState(() => chosenOf(taskId));
+  const [picked, setPicked] = useState(() => chosenOf(changeId));
+  useEffect(() => setPicked(chosenOf(changeId)), [changeId]);
   // None of them once the agent went on with the code: then the change itself.
   const version = trials?.versions.find((v) => v.id === (picked ?? trials.now));
   const other = version && version.id !== trials?.now ? version : undefined;
@@ -447,7 +459,11 @@ export function ReviewView({
       <div className="review-head">
         <div className="note-who">
           {task && <StatusMark status={taskNeed(task, annotations)} />}
-          Change · you asked {agoSaid(asked?.created)}
+          <span>
+            <TakeLink repo={repo} task={task} />
+            Change
+          </span>{" "}
+          · you asked {agoSaid(asked?.created)}
         </div>
         <h2 className="review-title">{task ? taskTitle(task, annotations) : "A change"}</h2>
         <p className="review-sub">
@@ -483,6 +499,19 @@ export function ReviewView({
                 {failed.ended}
               </span>
             </span>
+          </p>
+        )}
+        {beyond && (
+          <p className="review-sub review-failed" role="status">
+            <AlertTriangle aria-hidden="true" />
+            <span>
+              Before you merge: {beyond.words}. <span className="mono">{beyond.detail}</span>
+            </span>
+          </p>
+        )}
+        {unsure && (
+          <p className="review-sub">
+            Not verified: {unsure}.
           </p>
         )}
         {designs.length > 0 && (
@@ -553,7 +582,7 @@ export function ReviewView({
           trials={trials}
           picked={version?.id ?? BEFORE}
           onPick={(v) => {
-            choose(taskId, v);
+            choose(changeId, v);
             setPicked(v);
           }}
           onKeep={

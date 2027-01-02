@@ -144,7 +144,7 @@ def _whole(repo: Path, task: Task, since: int = 0) -> Dict[str, Any]:
         **_brief(repo, task),
         **_said(repo, task, since),
         "files": [
-            {k: f.get(k) for k in ("path", "added", "removed", "deleted")}
+            {k: f.get(k) for k in ("path", "added", "deleted")}
             for f in (task.diff.get("files") or [])
             if isinstance(f, dict)
         ],

@@ -113,7 +113,7 @@ export function useTasks(repo: string, current: string | null = null): RecentThr
   const { data } = useStore();
   const d = data[repo];
   const [marks] = useThreadMarks(repo);
-  const live = useMemo(() => (d?.notes ? recentThreads(d.notes) : null), [d?.notes]);
+  const live = useMemo(() => (d?.notes ? recentThreads(d.notes, true) : null), [d?.notes]);
   const shown = (live ?? d?.recent ?? []).filter(
     (t) => t.id === current || !((t.need === "done" || t.need === "failed") && marks.archived.includes(t.id)),
   );

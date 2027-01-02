@@ -15,7 +15,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
       { keys: ["⌘", "N"], what: "New thread" },
       { keys: ["⌘", "["], what: "Back" },
       { keys: ["⌘", "]"], what: "Forward" },
-      { keys: ["⌘", "I"], what: "Inbox" },
+      { keys: ["⌘", "I"], what: "Board" },
       { keys: ["⇧", "⌘", "]"], what: "Next task (⇧⌘[ previous); also ⌥⌘↓ and ⌥⌘↑" },
       { keys: ["⌘", "\\"], what: "Show or hide the sidebar" },
       { keys: ["⌥", "⌘", "\\"], what: "Show or hide the task beside a file" },

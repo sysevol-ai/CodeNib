@@ -2,7 +2,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   FileDiff,
-  Inbox,
+  Columns3,
   MoreHorizontal,
   PenLine,
   Pin,
@@ -58,14 +58,14 @@ import {
 } from "@/components/ui/sidebar";
 import { backend, message, type RepoView } from "@/lib/backend";
 import { useAgent } from "@/lib/agent";
-import { ago, holdPlace, placeOf, type HeldPlace, type Need, taskNeed, threadNeeds, type RecentThread, type Subagent, type Task } from "@/lib/model";
+import { ago, holdPlace, placeOf, type HeldPlace, type Need, threadNeeds, type RecentThread, type Subagent, type Task } from "@/lib/model";
 import { listedSubagents, subagentNeed } from "@/lib/subagents";
-import { listedId, nameAside, placeName, projectName, projectsOnce, projectThreads, THIS_MAC, type ListedThread, type Once } from "@/lib/machines";
+import { listedId, nameAside, needsIn, placeName, projectKey, projectName, projectsOnce, projectThreads, THIS_MAC, type ListedThread, type Once } from "@/lib/machines";
 import { forgetPlacing, isGoing, stopPlacing, usePlacing } from "@/lib/placing";
 import { comingAt, comingProject, dropThread, type NewThread, ownThread, showThread, threadTitle, useAllNewThreads } from "@/lib/newThreads";
-import { useStore } from "@/lib/store";
+import { threadView, useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
-import { changeMarks, cleanTag, readMarks, tagsIn, toggleTag, useMarksVersion } from "@/lib/threadMarks";
+import { archiveThread, changeMarks, cleanTag, readMarks, tagsIn, toggleTag, useMarksVersion } from "@/lib/threadMarks";
 import { onTreeKey } from "@/lib/treeKeys";
 import { NibMark } from "./NibMark";
 import { RenameTask } from "./RenameTask";
@@ -101,6 +101,7 @@ function CopyActions({ repo }: { repo: RepoView }) {
 /** Each acts on one folder: with the project on several machines, the person
  *  says which one first. */
 function ProjectActions({ name, all }: { name: string; all: RepoView[] }) {
+  const { go } = useStore();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -109,6 +110,8 @@ function ProjectActions({ name, all }: { name: string; all: RepoView[] }) {
         </SidebarMenuAction>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="start">
+        <DropdownMenuItem onSelect={() => go({ kind: "inbox", project: projectKey(all[0]) })}>Open its board</DropdownMenuItem>
+        <DropdownMenuSeparator />
         {all.length === 1 ? (
           <CopyActions repo={all[0]} />
         ) : (
@@ -160,7 +163,7 @@ function NewTag({ thread, onClose }: { thread: ListedThread; onClose: () => void
         <DialogHeader>
           <DialogTitle>New tag</DialogTitle>
           <DialogDescription>
-            For “{thread.title.slice(0, 60)}”. Tags stay on this Mac; filter by them in the Inbox.
+            For “{thread.title.slice(0, 60)}”. Tags stay on this Mac; filter by them on the board.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -324,14 +327,18 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
       : view.kind !== "start" && agent.open
         ? (agent.talks[at.path] ?? null)
         : null;
-  const current = at && task ? listedId(at.path, task) : null;
+  // Versions of one card share a row, whichever of them is in view.
+  const inRow = listed.find(
+    (t) => t.versions && t.repo === at && (view.kind === "versions" ? t.versions.card === view.card : !!task && t.versions.ids.includes(task)),
+  );
+  const current = inRow?.id ?? (at && task ? listedId(at.path, task) : null);
   // Its row keeps the place it had when it was opened, until another is.
   const [held, setHeld] = useState<HeldPlace | null>(null);
   const place = current && current !== held?.id ? placeOf(listed, current) : null;
   if (place) setHeld(place);
   else if (!current && held) setHeld(null);
   const all = holdPlace(listed, held);
-  // The person's marks are kept for each copy, as the Inbox reads them.
+  // The person's marks are kept for each copy, as the board reads them.
   useMarksVersion();
   const marked = (t: ListedThread, as: "pinned" | "archived" | "folded") => readMarks(t.repo.path)[as].includes(t.task);
   const mark = (t: ListedThread, as: "pinned" | "archived" | "folded", on: boolean) =>
@@ -394,9 +401,8 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
   for (const t of firsts) add(t, 0);
   const lines = treeLines(rows.map((r) => r.depth));
   const archive = (t: ListedThread) => {
-    mark(t, "pinned", false);
-    mark(t, "archived", true);
-    toast("Archived; it stays in the Inbox", { action: { label: "Undo", onClick: () => mark(t, "archived", false) } });
+    archiveThread(t.repo.path, t.task);
+    toast("Archived; the board lists it under Archived", { action: { label: "Undo", onClick: () => archiveThread(t.repo.path, t.task, false) } });
   };
   // Go ▸ Pin, Rename, Tag and Archive Task act on the task in view,
   // as Delta's thread commands do.
@@ -480,7 +486,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
               <ContextMenuTrigger asChild>
                 <SidebarMenuSubButton
                   isActive={current === t.id && !inside}
-                  onClick={() => go({ kind: "task", repo: t.repo.path, task: t.task })}
+                  onClick={() => go(threadView(t.repo.path, t, t.task))}
                   className="sb-task"
                   data-task={t.task}
                   data-current={current === t.id && !inside ? "yes" : undefined}
@@ -503,7 +509,13 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
                     </span>
                   ))}
                   {isPinned && <Pin className="sb-pin" aria-label="Pinned" />}
-                  <span className="sb-task-age">{ago(t.at)}</span>
+                  {t.versions && t.need === "working" ? (
+                    <span className="sb-task-age" data-count="yes" title="Versions that are done">
+                      {t.versions.ended} of {t.versions.ids.length}
+                    </span>
+                  ) : (
+                    <span className="sb-task-age">{ago(t.at)}</span>
+                  )}
                   <Where place={place} />
                 </SidebarMenuSubButton>
               </ContextMenuTrigger>
@@ -639,10 +651,7 @@ function ProjectTree({ project, aside }: { project: Once; aside: string }) {
   useEffect(() => {
     if (arrives) setExpanded(true);
   }, [arrives]);
-  const needs = all.reduce((n, r) => {
-    const notes = data[r.path]?.notes;
-    return n + (notes?.tasks.filter((t) => taskNeed(t, notes.annotations) === "needs").length ?? 0);
-  }, 0);
+  const needs = all.reduce((n, r) => n + needsIn(data[r.path]), 0);
   const name = projectName(project);
   // Its name goes to the project, where a task starts, and opens its list;
   // named again there, or by the arrow, the list folds.
@@ -745,7 +754,6 @@ export function AppSidebar() {
     useStore();
   const needs = repos.reduce((sum, repo) => {
     const d = data[repo.path];
-    const annotations = d?.notes?.annotations ?? [];
     const proposals =
       (d?.revisions ?? []).filter((r) => r.status === "needs_review").length +
       (d?.docUpdates?.proposals ?? []).filter((p) => p.status === "needs_review" && p.thread.source !== "docs")
@@ -754,7 +762,7 @@ export function AppSidebar() {
       sum +
       proposals +
       threadNeeds(d?.threads) +
-      (d?.notes?.tasks ?? []).filter((t) => taskNeed(t, annotations) === "needs").length
+      needsIn(d)
     );
   }, 0);
   const using = "repo" in view ? view.repo : "";
@@ -797,8 +805,8 @@ export function AppSidebar() {
           </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton onClick={() => go({ kind: "inbox" })} isActive={view.kind === "inbox"}>
-              <Inbox />
-              <span>Inbox</span>
+              <Columns3 />
+              <span>Board</span>
               {needs > 0 && (
                 <span className="sb-count" aria-label={`${needs} ${needs === 1 ? "needs" : "need"} you`}>
                   <StatusMark status="needs" />

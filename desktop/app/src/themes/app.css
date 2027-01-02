@@ -1081,6 +1081,172 @@ mark.anchor.is-focus {
   color: var(--ink-2);
 }
 
+/* ---------- the versions of a card, side by side ---------- */
+.take-page {
+  max-width: 1160px;
+}
+
+.take-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.take {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  /* One left alone is no wider than two would be. */
+  max-width: 560px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.take p,
+.take-head {
+  margin: 0;
+}
+
+.take-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.take-head > span {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted-ink);
+}
+
+.take-said,
+.take-tests {
+  display: flex;
+  gap: 8px;
+  color: var(--ink-2);
+}
+
+.take-said > svg,
+.take-said > .status-mark,
+.take-tests > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+}
+
+.take-said > span:last-child {
+  min-width: 0;
+}
+
+.take-said.is-passed > svg {
+  color: var(--ok);
+}
+
+.take-said.is-failed > svg,
+.take-said.is-error > svg {
+  color: var(--warn);
+}
+
+.take-detail {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--muted-ink);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.take-size {
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.take-added {
+  color: var(--ok);
+}
+
+.take-deleted {
+  color: var(--danger);
+}
+
+.take-words {
+  overflow-wrap: anywhere;
+}
+
+.take-words.is-short {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+
+/* The buttons of all versions stand in one line. */
+.take-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+/* A button, and at its end the other thing it could do. */
+.take-split {
+  display: flex;
+}
+
+.take-split > [data-slot="button"] {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.take-other {
+  display: grid;
+  padding-inline: 4px;
+  border: 1px solid var(--primary-line);
+  border-left: 0;
+  border-radius: 0 4px 4px 0;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  place-items: center;
+}
+
+.take-other:hover {
+  background: var(--primary-hover);
+}
+
+.take-other:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.take-other > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.take-page .take-more > summary {
+  gap: 8px;
+  margin-left: -24px;
+  padding-inline: 0;
+}
+
+.take-more > summary > .task-chev {
+  margin-inline: 1px;
+}
+
+.take-more .take-grid {
+  margin-top: 8px;
+}
+
 .hunk {
   border: var(--box) solid var(--line);
   border-radius: var(--radius);
@@ -1206,6 +1372,10 @@ mark.anchor.is-focus {
   color: var(--ink);
 }
 
+.inbox-title .two-tone {
+  margin-left: 8px;
+}
+
 .two-tone {
   color: var(--muted-ink);
 }
@@ -1291,23 +1461,333 @@ mark.anchor.is-focus {
   font-variant-numeric: tabular-nums;
 }
 
-.task-row.is-dense {
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-}
-
 .board {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-top: 1px solid var(--line);
+  /* Keep all four columns reachable at the smallest window size. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  overflow-x: auto;
 }
 
 .board-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
-  padding: 14px 10px 0;
+  min-height: 240px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
 }
 
-.board-col + .board-col {
-  border-left: 1px solid var(--line);
+.board-col.takes {
+  border-color: var(--line);
+}
+
+.board-col.is-over {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+
+.board-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.board-does {
+  overflow: hidden;
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--muted-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-new,
+.board-start {
+  width: 24px;
+  height: 24px;
+}
+
+.board-new {
+  margin-left: auto;
+}
+
+.board-card {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.board-card:hover {
+  border-color: var(--line-strong);
+}
+
+.board-card[draggable="true"] {
+  cursor: grab;
+}
+
+.board-card.is-held {
+  opacity: 0.45;
+}
+
+/* Where the held card would go: a line in the gap above. */
+.board-card.is-before::before {
+  position: absolute;
+  inset: -5px 0 auto;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink-2);
+  content: "";
+}
+
+.board-open {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.board-title {
+  display: flex;
+  gap: 8px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.board-title > span:last-child {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.board-title > .status-mark {
+  flex: none;
+  margin-top: 1px;
+}
+
+.board-detail,
+.board-limit,
+.board-project {
+  color: var(--muted-ink);
+}
+
+/* Whose it is, and at the end what is done with it. */
+.board-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.board-top > .board-project + .board-kind {
+  flex: none;
+  margin-left: auto;
+}
+
+.board-project {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What an agent does now can be a long command. */
+.board-detail {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.board-kind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+}
+
+.board-kind svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.board-source {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.board-source svg {
+  width: 14px;
+  height: 14px;
+}
+
+.board-source.is-github {
+  color: var(--github);
+}
+
+.board-source.is-docs,
+.board-kind.is-docs {
+  color: var(--docs);
+}
+
+/* Something is being done: it stands out from the names of kinds. */
+.board-kind.is-checks {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--plate);
+}
+
+/* Its own button under the card's, as it opens something else. */
+.board-docs {
+  display: block;
+  margin: -4px 0 6px 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.board-docs:hover {
+  background: var(--hover);
+}
+
+.board-limit {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-wrong,
+.board-unsure {
+  display: flex;
+  gap: 6px;
+  color: var(--muted-ink);
+}
+
+.board-wrong {
+  color: var(--warn);
+}
+
+.board-wrong svg,
+.board-unsure svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}
+
+/* In the corner: the card's first line makes room for it. */
+.board-card:has(:is(.board-start, .board-source)) .board-open > :first-child {
+  padding-right: 20px;
+}
+
+.board-start {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+}
+
+.board-archive {
+  opacity: 0;
+}
+
+.board-card:is(:hover, :focus-within) .board-archive {
+  opacity: 1;
+}
+
+.task-row > button.task-main {
+  text-align: left;
+}
+
+.draft-text {
+  max-height: 50vh;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.card-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card-dialog textarea {
+  min-height: 96px;
+  max-height: 40vh;
+}
+
+.card-by {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.card-by svg {
+  width: 14px;
+  height: 14px;
+}
+
+.card-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.card-field small {
+  font-size: inherit;
+  color: var(--muted-ink);
+}
+
+/* Who makes each version, one line each. */
+.card-makers {
+  display: grid;
+  gap: 4px;
+  margin: -8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-makers .card-by {
+  align-items: center;
+}
+
+.card-n {
+  width: 20px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--muted-ink);
+}
+
+.card-asks {
+  margin: 0;
+  font-size: 13px;
+  color: var(--warn);
+}
+
+.card-asks.is-calm {
+  color: var(--muted-ink);
+}
+
+.card-foot .card-delete {
+  margin-right: auto;
 }
 
 /* ---------- dialogs ---------- */

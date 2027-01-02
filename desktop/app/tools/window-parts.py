@@ -665,7 +665,7 @@ step("20k-not", click=".composer >> text=Cancel", settle=300)
 # Notes in each state they have, beside the words they are about.
 page("21-notes", {"kind": "page", "page": PAGE}, {**DOCUMENT, **NOTED}, ".notes .note >> nth=2", rings=True,
      expect=f"{MARKED} === 3 && {says('.notes', 'You asked', 'Read the whole answer', 'Claude Code could not finish', 'Try again', 'Claude Code is working')}")
-step("21a-inbox", click=".app-sidebar >> text=Inbox", wait=".inbox-title", settle=500)
+step("21a-inbox", click=".app-sidebar >> text=Board", wait=".inbox-title", settle=500)
 # The words stay marked when the page is come back to: its notes are known then
 # before its text is drawn, and the marks went with the text they were put on.
 step("21b-back", run="window.__MENU__('go-back')", wait=".notes .note >> nth=2", timeout=10000, settle=700, expect=f"{MARKED} === 3")
@@ -759,7 +759,7 @@ page("29f-fork", {"kind": "task", "task": "T4"}, FORKED, ".tv-head .tv-failed",
      expect=f"{whole('.tv-head > .tp-sub')} && {says('.tv-head', 'Waiting for your review', 'its last command failed', 'forked from')}"
             " && ((row, said) => said.top >= row.bottom || said.right <= row.right + 1)(document.querySelector('.tv-forked').getBoundingClientRect(), document.querySelector('.tv-forked > span').getBoundingClientRect())")
 
-page("30-inbox", {"kind": "inbox"}, THREAD, ".inbox .task-row", settle=500, rings=True)
+page("30-inbox", {"kind": "inbox"}, THREAD, ".inbox .task-row", kept={"codenib.inbox.view": "list"}, settle=500, rings=True)
 # Its steps stood 24px to the right of its words.
 step("30a-thread", click=".inbox .task-row", wait=".inbox-steps .tp-group-head", timeout=10000, settle=500, rings=True, expect=edge(".inbox-steps .tp-say-text", ".inbox-steps .tp-group-what"))
 
@@ -814,7 +814,8 @@ GITHUB = {
         {"id": "r3", "page": PAGE, "page_title": "How a price is worked out", "quote": "A price is rounded once.", "comment": "Say why", "agent": "codex", "original": "A price is rounded once.", "status": "failed", "created": NOW.timestamp() - 7800},
     ]},
 }
-page("30b-github", {"kind": "inbox"}, {**GITHUB, **THREAD}, ".inbox-more", settle=500, rings=True,
+page("30a-board", {"kind": "inbox"}, {**GITHUB, **THREAD}, ".inbox-title", kept={"codenib.inbox.view": "board"}, settle=500)
+step("30b-github", click="[role=tab]:has-text('List')", wait=".inbox-more", settle=500, rings=True,
      expect=f"{says('.thread-draft', 'nothing reaches GitHub until you send it', 'Send to GitHub')} && {edge('.thread-draft .thread-text p')} && {q('.thread-text')}.dataset.more === 'below'"
             # Every age stands in one column.
             " && new Set([...document.querySelectorAll('.inbox .inbox-group > .task-row > .task-age')].map((e) => Math.round(e.getBoundingClientRect().right))).size === 1")
@@ -1119,7 +1120,7 @@ page("57-marks", {"kind": "task", "task": "T9"}, MARKED_TREE, ".tv-events[data-l
      # The marks of a row stand at its end, whichever it has.
      expect="((ends) => ends.length >= 4 && Math.max(...ends) - Math.min(...ends) <= 1)"
             "([...document.querySelectorAll('.rt-row')].map((r) => [...r.querySelectorAll('.rt-trail, .rt-changed, .rt-git')].pop()).filter(Boolean).map((m) => m.getBoundingClientRect().right))")
-step("57a-inbox", click=".app-sidebar >> text=Inbox", wait=".inbox-title", settle=500, expect=says(".inbox-title", "1 needs you, 0 working"))
+step("57a-inbox", click=".app-sidebar >> text=Board", wait=".inbox-title", settle=500, expect=says(".inbox-title", "1 needs your attention"))
 
 # Beside a document the panel says what is picked there, and a new thread has
 # its model and how it may act behind one key.

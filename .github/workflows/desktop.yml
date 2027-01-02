@@ -186,7 +186,7 @@ jobs:
       - name: Check which reads share a request
         run: node --experimental-strip-types desktop/app/tools/reads-check.mts
 
-      - name: Check where the Inbox's rows lead
+      - name: Check where the board's rows lead
         run: node --experimental-strip-types desktop/app/tools/inbox-check.mts
 
       - name: Check which version of a kernel is drawn as the best

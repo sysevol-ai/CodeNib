@@ -5,9 +5,13 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import sys
 from pathlib import Path
+
+import pytest
 
 from codenib.annotations import checks
 
@@ -255,7 +259,7 @@ def test_the_check_runs_the_tests_near_the_change(tmp_path, monkeypatch):
     (tmp_path / "a.py").write_text("A = 2\n")
     ran = {}
 
-    def run(argv, **kwargs):
+    def run(argv, *_):
         ran["argv"] = argv
 
         class Done:
@@ -264,7 +268,7 @@ def test_the_check_runs_the_tests_near_the_change(tmp_path, monkeypatch):
 
         return Done()
 
-    monkeypatch.setattr(checks.subprocess, "run", run)
+    monkeypatch.setattr(checks, "run_whole", run)
     monkeypatch.setattr(checks, "changed_files", lambda w, b: ["a.py"])
 
     found = checks.run_checks(tmp_path, tmp_path, tmp_path / "run", base=base)
@@ -275,3 +279,95 @@ def test_the_check_runs_the_tests_near_the_change(tmp_path, monkeypatch):
     monkeypatch.setattr(checks, "changed_files", lambda w, b: ["notes.txt"])
     quiet = checks.run_checks(tmp_path, tmp_path, tmp_path / "run", base=base)
     assert quiet["status"] == "none"
+
+
+def _node_project(root: Path, script: object, **more: object) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    package = {"name": "x", "scripts": {"test": script}, **more}
+    (root / "package.json").write_text(json.dumps(package))
+
+
+@pytest.mark.parametrize(
+    "lock, more, label",
+    [
+        ("package-lock.json", {}, "npm test"),
+        ("pnpm-lock.yaml", {}, "pnpm test"),
+        ("yarn.lock", {}, "yarn test"),
+        ("bun.lock", {}, "bun run test"),
+        ("yarn.lock", {"packageManager": "pnpm@9.1.0"}, "pnpm test"),
+        ("", {"packageManager": "other@1"}, "npm test"),
+    ],
+)
+def test_a_node_project_s_test_script_is_run(tmp_path, lock, more, label):
+    _node_project(tmp_path, "vitest", **more)
+    if lock:
+        (tmp_path / lock).write_text("")
+
+    argv, extra, found = checks.detect(tmp_path, tmp_path, tmp_path / "run")
+
+    assert (found, argv) == (label, [label.split()[0], "run", "test"])
+    assert extra["CI"] == "1"
+
+
+@pytest.mark.parametrize(
+    "script",
+    ['echo "Error: no test specified" && exit 1', "jest --watch", "", None, 3],
+)
+def test_a_script_that_tests_nothing_or_never_ends_is_not_run(tmp_path, script):
+    _node_project(tmp_path, script)
+    assert checks.detect(tmp_path, tmp_path, tmp_path / "run") is None
+
+
+def test_a_package_json_that_cannot_be_read_is_no_tests(tmp_path):
+    for text in ("{", "[]", '{"scripts": []}', "{}"):
+        (tmp_path / "package.json").write_text(text)
+        assert checks.detect(tmp_path, tmp_path, tmp_path / "run") is None
+
+
+@pytest.mark.parametrize(
+    "output, said",
+    [
+        ("Tests:       1 failed, 5 passed, 6 total\nTime: 1 s", None),
+        (" Test Files  1 passed (1)\n      Tests  6 passed (6)\n", "6 passed (6)"),
+        ("\u2139 tests 3\n\u2139 pass 2\n\u2139 fail 1\n", "2 passed, 1 failed"),
+        ("# pass 3\n# fail 0\n", "3 passed"),
+        ("  5 passing (4ms)\n  1 failing\n", "5 passed, 1 failed"),
+    ],
+)
+def test_what_a_node_runner_counted(output, said):
+    expected = said or "1 failed, 5 passed, 6 total"
+    assert checks._summary("npm test", output, 1) == expected
+
+
+@pytest.mark.skipif(not shutil.which("npm"), reason="needs npm")
+@pytest.mark.parametrize(
+    "script, status, summary",
+    [
+        ("node --test ok.test.js", "passed", "1 passed"),
+        ("node --test bad.test.js", "failed", "1 failed"),
+        ("no-such-runner-here", "error", "not run: the packages"),
+        ("echo No tests found; exit 1", "none", "it found no tests"),
+    ],
+)
+def test_a_node_project_s_tests_say_how_they_ended(tmp_path, script, status, summary):
+    _node_project(tmp_path, script)
+    for name, right in (("ok", 1), ("bad", 2)):
+        (tmp_path / f"{name}.test.js").write_text(
+            "require('node:test')('one', () => "
+            f"require('node:assert').strictEqual(1, {right}));\n"
+        )
+
+    found = checks.run_checks(tmp_path, tmp_path, tmp_path / "run")
+
+    assert (found["command"], found["status"]) == ("npm test", status)
+    assert found["summary"].startswith(summary)
+
+
+def test_tests_that_hang_are_stopped_with_all_they_started(tmp_path, monkeypatch):
+    late = ["/bin/sh", "-c", "sleep 30 & echo begun; sleep 30"]
+    monkeypatch.setattr(checks, "detect", lambda *a: (late, {}, "npm test"))
+
+    found = checks.run_checks(tmp_path, tmp_path, tmp_path / "run", timeout=0.5)
+
+    assert found["status"] == "timeout" and found["seconds"] < 10
+    assert found["output"] == "begun\n"

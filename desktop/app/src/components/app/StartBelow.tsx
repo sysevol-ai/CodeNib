@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { ago, latelySays, recentThreads } from "@/lib/model";
-import { useStore } from "@/lib/store";
+import { threadView, useStore } from "@/lib/store";
 import { StatusMark } from "./StatusMark";
 
 /** Threads listed under the box before the rest are left to the sidebar. */
@@ -30,7 +30,7 @@ export function StartBelow({ repo }: { repo: string }) {
           <ul>
             {threads.slice(0, FEW).map((t) => (
               <li key={t.id}>
-                <button type="button" className="start-row" onClick={() => go({ kind: "task", repo, task: t.id })}>
+                <button type="button" className="start-row" onClick={() => go(threadView(repo, t, t.id))}>
                   <StatusMark status={t.need} />
                   <span className="start-row-title">{t.title.split("\n")[0]}</span>
                   <span className="start-row-end">{t.need === "failed" ? "Failed" : ago(t.at)}</span>

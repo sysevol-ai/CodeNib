@@ -23,7 +23,7 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from ..work.git import toplevel
+from ..work.git import apart_from, toplevel
 from . import DEFAULT_COMMITS
 from .index import (
     MemoryIndex,
@@ -115,14 +115,21 @@ def ensure_index(cwd: Path | str, *, refresh: bool = True) -> Optional[MemoryInd
         return load_index(root)
 
 
-def _own(session: str, index: Optional[MemoryIndex] = None) -> set[str]:
-    """A session's own records, its subagents' included, never recalled to it."""
+def _own(session: str, index: Optional[MemoryIndex] = None, cwd: str = "") -> set[str]:
+    """What is never recalled to a session: its own records, its subagents'
+    included, and those of the worktrees kept apart from its own, ``cwd``."""
 
-    if not session:
-        return set()
-    own = {f"s:{session}"}
-    if index is not None:
+    own = {f"s:{session}"} if session else set()
+    if index is None:
+        return own
+    if session:
         own |= {entry.key for entry in index.sessions if entry.parent == session}
+    apart = [path.resolve() for path in apart_from(cwd)] if cwd else []
+    if apart:
+        for entry in index.sessions:
+            at = Path(entry.cwd).resolve() if entry.cwd else None
+            if at and any(at == path or path in at.parents for path in apart):
+                own.add(entry.key)
     return own
 
 
@@ -152,7 +159,7 @@ def prompt(payload: dict[str, Any]) -> tuple[str, str]:
     if state.get("prompted"):
         return "", "memory: not the first prompt"
     text = str(payload.get("prompt") or "")
-    told = set(state.get("told") or ()) | _own(session, index)
+    told = set(state.get("told") or ()) | _own(session, index, cwd)
     anchors = task_anchors(index, text)
     found = recall(index, text, anchors, told=told)
     block = render(index, found, about=text)
@@ -192,7 +199,8 @@ def post_tool(payload: dict[str, Any]) -> tuple[str, str]:
         return "", "memory: no tool input"
     # Never built here: an agent waits for this after every tool call, and a
     # large repository takes longer than the hook is given.
-    index = nearest_index(str(payload.get("cwd") or os.getcwd()))
+    cwd = str(payload.get("cwd") or os.getcwd())
+    index = nearest_index(cwd)
     if index is None:
         return "", "memory: no index"
     files = _tool_files(index, tool, tool_input)
@@ -200,7 +208,7 @@ def post_tool(payload: dict[str, Any]) -> tuple[str, str]:
         return "", "memory: no files"
     session = str(payload.get("session_id") or "")
     state = _told(index.root, session)
-    told = set(state.get("told") or ()) | _own(session, index)
+    told = set(state.get("told") or ()) | _own(session, index, cwd)
     anchors = file_anchors(index, files)
     focus = set(state.get("focus") or ()) & anchors.symbols
     if focus:

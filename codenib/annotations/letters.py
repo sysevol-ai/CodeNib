@@ -34,7 +34,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from . import travel
+from . import takes, travel
 from .model import AnnotationError, utc_now
 from .tasks import Task, TaskStore
 
@@ -224,7 +224,8 @@ def _relation(task: Task, other: Task) -> str:
 
 
 def threads(repo: Path, task: Task) -> List[Task]:
-    """The threads this one can write to: its family, then the newest."""
+    """The threads this one can write to: its family, then the newest. Never
+    another try at the same card, which is to be made without a look at it."""
 
     others = [
         each
@@ -233,6 +234,7 @@ def threads(repo: Path, task: Task) -> List[Task]:
         and each.kind == "change"
         and each.worktree
         and each.status in OPEN
+        and not takes.together(task, each)
     ]
     others.sort(key=lambda each: each.id, reverse=True)
     others.sort(key=lambda each: not _family(task, each))
@@ -298,6 +300,7 @@ def _find(repo: Path, task: Task, name: str) -> Optional[Task]:
         if each.kind == "change"
         and each.id != task.id
         and each.id.lower().endswith(name)
+        and not takes.together(task, each)
     ]
     return found[-1] if found else None
 

@@ -62,7 +62,18 @@ from urllib.parse import quote
 
 from ..control import home
 from ..tune import loop as tuning
-from . import comments, context, letters, pictures, previews, sharing, travel, workspace
+from . import (
+    comments,
+    context,
+    letters,
+    limits,
+    pictures,
+    previews,
+    sharing,
+    takes,
+    travel,
+    workspace,
+)
 from .agents import (
     NEW_SESSION,
     STOPPED,
@@ -98,7 +109,7 @@ from .events import (
 from .hunks import all_hunks, parse_patch, patch_for
 from .live_input import talk_in
 from .model import Annotation, AnnotationError, AnnotationStore, utc_now
-from .places import Place, PlaceError, branch_worktree, resolve
+from .places import BRANCH, Place, PlaceError, branch_worktree, resolve
 from .prompt import (
     COMMIT_NOTE,
     OWN_SYSTEM_PROMPT,
@@ -444,6 +455,18 @@ def _task_base(repo: Path, task_id: str) -> str:
     return _git(repo, *identity, "commit-tree", *parent, "-m", message, tree).strip()
 
 
+def _start_of(repo: Path, task: Task, place: Place) -> str:
+    """The commit a change starts from. One of several tries at a card has it
+    since the card was started; any other takes the files as they are now."""
+
+    return (
+        _fork_base(repo, task)
+        or place.commit
+        or (task.base if task.take else "")
+        or _task_base(place.folder or repo, task.id)
+    )
+
+
 def _tree_of(repo: Path, commit: str) -> str:
     return _git(repo, "rev-parse", f"{commit}^{{tree}}", check=False).strip()
 
@@ -690,6 +713,9 @@ def dispatch(
     model: str = "",
     effort: str = "",
     mode: str = "",
+    limits: Optional[Dict[str, Any]] = None,
+    take: Optional[Dict[str, Any]] = None,
+    base: str = "",
 ) -> Task:
     """Make one task of these annotations and mark them dispatched.
 
@@ -700,6 +726,10 @@ def dispatch(
     With another task queued or running, it is refused, unless ``wait``: then
     it is made ``queued`` all the same, for the caller to run when there is
     room (a local Wiki runs a few at once, each change in its own worktree).
+
+    ``limits`` are what the change may touch and has to pass (see ``limits``).
+    ``take`` marks one of several tries at a card, all of which start from the
+    commit ``base`` (see ``takes``).
     """
 
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
@@ -753,6 +783,10 @@ def dispatch(
         )
         if parent:
             task = tasks.update(task.id, parent=parent, parent_turn=parent_turn)
+        if limits:
+            task = tasks.update(task.id, limits=limits)
+        if take:
+            task = tasks.update(task.id, take=take, base=base)
         for annotation in annotations:
             store.update(annotation.id, status="dispatched", task=task.id)
     return task
@@ -1436,6 +1470,7 @@ def _make_workspace(
     shared: bool,
     edits_of: Optional[Path] = None,
     near: Sequence[Path] = (),
+    staged: str = "",
 ) -> None:
     """A worktree at ``base`` on the task's branch. With ``edits_of``, a
     checkout whose edits ``base`` records, they are left uncommitted in it.
@@ -1475,7 +1510,7 @@ def _make_workspace(
             _checked_out(worktree)
         _follow(edits_of or repo, worktree)
     if parent and edits_of:
-        workspace.show_edits(edits_of, worktree, base)
+        workspace.show_edits(edits_of, worktree, base, staged)
 
 
 def _drop_branch(repo: Path, task_id: str, shared: bool) -> None:
@@ -1973,6 +2008,7 @@ def run_task(
 ) -> Task:
     """Run one task to the end; never raises for a failure of the agent."""
 
+    clock = time.monotonic()
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
     task = tasks.update(
         task_id,
@@ -2007,11 +2043,7 @@ def run_task(
         if not shared:
             work_for(agent, theirs, repo)
         if edit:
-            base = (
-                _fork_base(repo, task)
-                or place.commit
-                or _task_base(place.folder or repo, task.id)
-            )
+            base = _start_of(repo, task, place)
             _make_workspace(
                 repo,
                 worktree,
@@ -2020,7 +2052,9 @@ def run_task(
                 shared,
                 place.folder,
                 _parent_worktree(repo, tasks, task),
+                staged=str(task.take.get("staged") or ""),
             )
+            takes.keep_apart(repo, task, worktree, state)
             made = True
             cwd = worktree
             if keep:
@@ -2115,7 +2149,7 @@ def run_task(
                     _fork_note(repo, task.parent, state, here, whole, until) + prompt
                 )
             if keep:
-                prompt += test_hint(worktree, repo, run_dir)
+                prompt += _to_pass(task, worktree, repo, run_dir)
                 prompt += "" if plain else COMMIT_NOTE
                 prompt += letters.directory(repo, task)
             command = (
@@ -2332,6 +2366,7 @@ def run_task(
             results=written,
             diff=diff,
             finished=utc_now(),
+            worked=_worked(task, clock),
             progress="",
             **cleared,
         )
@@ -2363,6 +2398,7 @@ def run_task(
             status="failed",
             error=message,
             finished=utc_now(),
+            worked=_worked(task, clock),
             progress="",
             **cleared,
         )
@@ -2370,6 +2406,12 @@ def run_task(
         may_start(worktree)
         if reading.exists():
             _remove_worktree(repo, reading, shared=True)
+
+
+def _worked(task: Task, clock: float) -> float:
+    """The seconds of all turns, with the one that began at ``clock``."""
+
+    return round(task.worked + time.monotonic() - clock, 1)
 
 
 def _only_asked(store: AnnotationStore, task: Task) -> bool:
@@ -2390,29 +2432,68 @@ def _only_asked(store: AnnotationStore, task: Task) -> bool:
 # --- Follow-up messages ----------------------------------------------------
 
 
-def _reopens(store: AnnotationStore, task: Task) -> bool:
-    """A request whose worktree went because it changed nothing: it was
-    answered, or the person stopped it to say something else first."""
+#: Told to the agent of a thread that goes on after its change was taken.
+TAKEN_FILE = "taken.json"
+
+
+def _taken(task: Task) -> bool:
+    """A change the person merged into their own branch: all of it is there,
+    and its branch is gone. Not one applied hunk by hunk, whose branch still
+    holds what was left out; nor one that went into the change it was forked
+    from, which goes on there; nor one with a pull request, which its branch
+    on the remote still serves."""
 
     return (
-        (task.status == "done" or (task.status == "failed" and task.error == STOPPED))
+        task.status == "done"
         and not task.worktree
+        and not task.pull_request
+        and bool(task.diff.get("merged"))
+    )
+
+
+def _reopens(store: AnnotationStore, task: Task) -> bool:
+    """A thread whose worktree went, and is made again for its next message:
+    a request that changed nothing (it was answered, or the person stopped it
+    to say something else first), or a change the person merged."""
+
+    if task.worktree or not (task.session or task.heard_to >= 0):
+        return False
+    if _taken(task):
+        # One asked on a branch was merged in whichever worktree had it
+        # then: there is no checkout of its own to go on from.
+        try:
+            at = _asked_at([store.get(i) for i in task.inputs])
+        except AnnotationError:
+            return False
+        return not at.startswith(BRANCH)
+    return (
+        (task.status == "done" or (task.status == "failed" and task.error == STOPPED))
         and not task.diff
-        and (bool(task.session) or task.heard_to >= 0)
         and _only_asked(store, task)
     )
 
 
 def _reopen(repo: Path, store: AnnotationStore, tasks: TaskStore, task: Task) -> Task:
-    """Make a request's worktree again, where its agent session expects it,
-    from the code as it is now."""
+    """Make a thread's worktree again, where its agent session expects it,
+    from the code as it is now.
 
+    A change that was merged is in that code. The thread starts a new change
+    on top of it, and keeps what it had merged in ``landed``.
+    """
+
+    taken = _taken(task)
     place = _place_of(repo, [store.get(i) for i in task.inputs])
-    base = (
-        _fork_base(repo, task)
-        or place.commit
-        or _task_base(place.folder or repo, task.id)
-    )
+    # The last change it had merged: this one, or one before a turn that
+    # changed nothing and left no worktree.
+    merged = str(task.diff.get("merged") or "") if taken else ""
+    if not merged and task.landed:
+        merged = str(task.landed[-1].get("commit") or "")
+    if merged:
+        # The checkout it was asked in, as it is now: the merge went there.
+        # For a fork that is not its parent's branch, which has no merge.
+        base = _task_base(place.folder or repo, task.id)
+    else:
+        base = _start_of(repo, task, place)
     worktree = task_worktree(repo, task.id)
     _drop_branch(repo, task.id, False)
     _make_workspace(
@@ -2423,10 +2504,72 @@ def _reopen(repo: Path, store: AnnotationStore, tasks: TaskStore, task: Task) ->
         False,
         place.folder,
         _parent_worktree(repo, tasks, task),
+        staged="" if merged else str(task.take.get("staged") or ""),
     )
-    workspace.carry(place.folder or repo, worktree, tasks.run_dir(task.id))
+    takes.keep_apart(repo, task, worktree, state=tasks.state)
+    run_dir = tasks.run_dir(task.id)
+    workspace.carry(place.folder or repo, worktree, run_dir)
+    again: Dict[str, Any] = {}
+    if taken:
+        went = {"commit": merged, "into": str(task.diff.get("merged_into") or "")}
+        was = {
+            "base": str(task.diff.get("base") or task.base),
+            "agent": str(task.diff.get("merged_by") or task.agent),
+            "at": task.finished,
+        }
+        # Its ignored files that did not fit the checkout are in no commit:
+        # their patch is kept, under a name of its own.
+        outside = run_dir / OUTSIDE_PATCH
+        if task.diff.get("outside_left") and outside.is_file():
+            was["left"] = f"outside-left-{len(task.landed) + 1}.patch"
+            outside.replace(run_dir / was["left"])
+        # Their checkout may be on another branch by now.
+        told = {**went, "here": _is_ancestor(repo, merged, base)}
+        # Its turns ended in commits that went with the branch, so there is
+        # none to fork; what was measured was of the code that is merged, and
+        # what its agent called the change is not what the next one is.
+        again = {
+            "diff": {},
+            "checks": {},
+            "trials": {},
+            "turns": [],
+            "change_title": "",
+            "change_body": "",
+            "landed": [*task.landed, {**went, **was}],
+        }
+        # What is left of the change that is done would be read as this one's.
+        for name in (LEFT_FILE, "diff.patch", TURN_PATCH, OUTSIDE_PATCH):
+            (run_dir / name).unlink(missing_ok=True)
+        shutil.rmtree(run_dir / "tune", ignore_errors=True)
+        (run_dir / TAKEN_FILE).write_text(json.dumps(told), encoding="utf-8")
     return tasks.update(
-        task.id, worktree=str(worktree), branch=branch_name(task.id), base=base
+        task.id, worktree=str(worktree), branch=branch_name(task.id), base=base, **again
+    )
+
+
+def _taken_note(run_dir: Path) -> str:
+    """Told once to the agent of a thread whose change was merged and whose
+    worktree was made again: the files are the person's as they are now, not
+    as the thread left them. It comes after what an agent that takes the
+    thread over is told of the work before it, and has the last word."""
+
+    path = run_dir / TAKEN_FILE
+    try:
+        was = json.loads(path.read_text(encoding="utf-8"))
+        path.unlink()
+    except (OSError, ValueError):
+        return ""
+    into = f" into `{was['into']}`" if was.get("into") else ""
+    has = "it has that change, and whatever else changed since"
+    if not was.get("here", True):
+        has = "they are on other code now, which does not have that change"
+    return (
+        f"The change made in this thread was merged{into} (commit "
+        f"{str(was.get('commit') or '')[:12]}), and its worktree was "
+        "removed. This is a new worktree at the same path, made from the "
+        f"person's code as it is now: {has}. Read a file again before you "
+        "edit it. What you change from here on is a new change for the "
+        "person to review.\n\n"
     )
 
 
@@ -2444,8 +2587,11 @@ def start_follow_up(
 ) -> Task:
     """Check a message can go to the task's agent; record it; mark it running.
 
-    Only a local change whose worktree is still there, whose agent saved a
-    session, and that is not running takes a message. Run ``follow_up`` next.
+    Only a local change whose agent saved a session, and that is not running,
+    takes a message. Its worktree is still there, or is made again: for a
+    request that changed nothing, and for a change the person merged, which
+    goes on from their code as it is now (``_reopen``). Run ``follow_up``
+    next.
     ``go``: the person told the agent to carry out its plan. ``by_letter``:
     other threads' messages carry it on, and the person said nothing.
     ``asked``: the comments the message is made of, by id.
@@ -2457,7 +2603,21 @@ def start_follow_up(
     if not text and not by_letter:
         raise AnnotationError("write a message for the agent")
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
-    _awake(repo, tasks.get(task_id), state)
+    with takes.going_on(repo, task_id, state):
+        _awake(repo, tasks.get(task_id), state)
+        return _start_turn(repo, store, tasks, task_id, text, go, by, asked)
+
+
+def _start_turn(
+    repo: Path,
+    store: AnnotationStore,
+    tasks: TaskStore,
+    task_id: str,
+    text: str,
+    go: bool,
+    by: str,
+    asked: Sequence[str],
+) -> Task:
     with tasks.lock:
         task = tasks.get(task_id)
         if task.kind != "change":
@@ -2466,6 +2626,8 @@ def start_follow_up(
             raise AnnotationError("the agent is still working on this task")
         worktree = own_worktree(repo, task)
         if worktree is None and _reopens(store, task):
+            # A message that cannot go is refused before anything is made.
+            comments.sendable(store, task.id, asked)
             task = _reopen(repo, store, tasks, task)
             worktree = own_worktree(repo, task)
         if worktree is None or not worktree.is_dir():
@@ -2541,9 +2703,11 @@ def _check_and_fix(
     error = message = ""
     _checks(tasks, task_id, worktree, repo, base, by=label)
     for _ in range(_fix_rounds() if fix else 0):
-        checks = tasks.get(task_id).checks or {}
+        now = tasks.get(task_id)
+        checks, astray = now.checks or {}, now.limits.get("outside") or []
+        failed = checks.get("status") in ("failed", "timeout")
         if (
-            checks.get("status") not in ("failed", "timeout")
+            not (failed or astray)
             or not session
             or session.startswith(NEW_SESSION)
             or not _takes_sessions(agent)
@@ -2552,7 +2716,13 @@ def _check_and_fix(
         said = (
             f"CodeNib ran `{checks.get('command') or 'the tests'}` and it failed "
             f"({checks.get('summary') or 'see the output'}); {label} is fixing it"
+            if failed
+            else f"The change touches {len(astray)} "
+            f"{'file' if len(astray) == 1 else 'files'} outside its limits; "
+            f"{label} is putting that right"
         )
+        asks = [limits.outside_prompt(now.limits)] if astray else []
+        asks += [checks_failed_prompt(checks)] if failed else []
         tasks.update(task_id, progress=said)
         if emit is not None:
             try:
@@ -2562,7 +2732,7 @@ def _check_and_fix(
                 log.exception("could not record the fix round")
         run = _run_agent(
             agent,
-            checks_failed_prompt(checks),
+            "\n\n---\n\n".join(asks),
             session=session,
             on_event=emit,
             cwd=worktree,
@@ -2603,14 +2773,38 @@ def check_again(repo: Path, task_id: str, state: Optional[Path] = None) -> Task:
     if worktree is None or not worktree.is_dir():
         raise AnnotationError("this change no longer has a worktree")
     before = task.progress
-    found = run_checks(
-        worktree,
-        repo,
-        tasks.run_dir(task_id),
-        base=task.base or "",
-        others=_others(worktree, task.base),
-    )
-    return tasks.update(task_id, checks=found, progress=before)
+    found = _look(task, worktree, repo, tasks.run_dir(task_id), task.base or "")
+    return tasks.update(task_id, **found, progress=before)
+
+
+def _to_pass(task: Task, worktree: Path, repo: Path, run_dir: Path) -> str:
+    """For the agent's prompt: what CodeNib checks once it is done."""
+
+    if task.limits.get("command"):
+        return limits.note(task.limits)
+    return test_hint(worktree, repo, run_dir) + limits.note(task.limits)
+
+
+def _look(
+    task: Task, worktree: Path, repo: Path, run_dir: Path, base: str, **tests: Any
+) -> Dict[str, Any]:
+    """The task's ``checks``, by the person's command or else the tests, and
+    its ``limits`` with what it touched besides."""
+
+    others = _others(worktree, base)
+    command = str(task.limits.get("command") or "")
+    if command:
+        checks = limits.run(command, worktree, repo, run_dir)
+    else:
+        checks = run_checks(worktree, repo, run_dir, base=base, others=others, **tests)
+    only = task.limits.get("only")
+    if not only:
+        return {"checks": checks}
+    changed = limits.changed(worktree, base)
+    if changed is None:
+        raise AnnotationError("git could not say what this change touches")
+    astray = limits.outside(only, changed - set(others))
+    return {"checks": checks, "limits": {**task.limits, "outside": astray}}
 
 
 def _others(worktree: Path, base: Optional[str]) -> List[str]:
@@ -2649,19 +2843,12 @@ def _checks(
     try:
         run_dir = tasks.run_dir(task_id)
         steps = EventLog(run_dir / EVENTS_FILE).read(limit=100_000)
-        found = run_checks(
-            worktree,
-            repo,
-            run_dir,
-            base=base,
-            events=steps,
-            by=by,
-            others=_others(worktree, base),
-        )
+        task = tasks.get(task_id)
+        found = _look(task, worktree, repo, run_dir, base, events=steps, by=by)
     except Exception as exc:  # noqa: BLE001 - tests are a bonus on the review
         log.exception("could not run the tests of task %s", task_id)
-        found = {"command": "", "status": "error", "summary": str(exc)}
-    tasks.update(task_id, checks=found)
+        found = {"checks": {"command": "", "status": "error", "summary": str(exc)}}
+    tasks.update(task_id, **found)
 
 
 def follow_up(
@@ -2686,6 +2873,7 @@ def follow_up(
 
     from . import parking
 
+    clock = time.monotonic()
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
     task = tasks.get(task_id)
     run_dir = tasks.run_dir(task.id)
@@ -2734,7 +2922,7 @@ def follow_up(
         # Those it was sent with, or, resumed after a restart, still has.
         notes = comments.note_for(comments.under_way(store, task.id))
         more = "".join(f"\n\n{part}" for part in (notes, given.text) if part)
-        hint = test_hint(worktree, repo, run_dir)
+        hint = _to_pass(task, worktree, repo, run_dir)
         intro = parking.lost_note(worktree, run_dir)
         bare = bool(getattr(agent, "trusted", False))
         hint += "" if bare else COMMIT_NOTE
@@ -2779,7 +2967,10 @@ def follow_up(
         else:
             told = follow_up_prompt(text, plain=bare) if text else ""
             told = "\n\n---\n\n".join(part for part in (told, news) if part)
-            prompt = intro + caught_up + told + more + (hint if text else "")
+            # Told in the first turn that carries it: a command does not.
+            taken = _taken_note(run_dir)
+            prompt = intro + caught_up + taken + told + more
+            prompt += hint if text else ""
             prompt += letters.directory(repo, task) if text else ""
             run = turn(agent, prompt, session)
         if task.planning and not command and says_go(run.text) and not run.error:
@@ -2882,6 +3073,7 @@ def follow_up(
             **_kept(task, run, asked),
             turns=turns,
             finished=utc_now(),
+            worked=_worked(task, clock),
             progress="",
         )
     except Exception as exc:  # noqa: BLE001 - a task must end in a state
@@ -2894,7 +3086,12 @@ def follow_up(
                 pass
         _give_back_comments(store, task.id)
         return tasks.update(
-            task.id, status="failed", error=message, finished=utc_now(), progress=""
+            task.id,
+            status="failed",
+            error=message,
+            finished=utc_now(),
+            worked=_worked(task, clock),
+            progress="",
         )
     finally:
         if worktree is not None:
@@ -3522,6 +3719,14 @@ def _aside(repo: Path, commit: str, run_dir: Path) -> Iterator[Path]:
         _remove_worktree(repo, path)
 
 
+def _merged(task: Task, commit: str, into: str) -> Dict[str, str]:
+    """What a merge records in the change's diff: the commit, the branch it
+    went into, and whose change it was, which a thread that goes on with
+    another agent would not tell any more."""
+
+    return {"merged": commit, "merged_into": into, "merged_by": task.agent}
+
+
 def _merge(repo: Path, task_id: str, state: Optional[Path]) -> Task:
     tasks = TaskStore(repo, state)
     with tasks.lock:
@@ -3572,7 +3777,7 @@ def _merge(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             task.id,
             status="done",
             finished=utc_now(),
-            diff={**diff, "merged": commit, "merged_into": target},
+            diff={**diff, **_merged(task, commit, target)},
             **changes,
         )
 
@@ -3667,7 +3872,7 @@ def _take_commits(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             task.id,
             status="done",
             finished=utc_now(),
-            diff={**diff, "merged": tip, "merged_into": target.strip()},
+            diff={**diff, **_merged(task, tip, target.strip())},
             **changes,
         )
 
@@ -3948,8 +4153,7 @@ def _merge_into_empty(
             **task.diff,
             "accepted": every,
             "rejected": [],
-            "merged": commit,
-            "merged_into": target,
+            **_merged(task, commit, target),
             **outside,
         },
         **changes,
@@ -4125,10 +4329,34 @@ def accept(
       and the branch stay, so a follow-up can update the pull request.
       ``title`` and ``body`` are the person's words for it, else its agent's
       (see ``pull_request_words``).
+
+    One of several tries at a card is taken once all have ended, and the
+    others are then put away (see ``takes``).
     """
 
     if mode not in ACCEPT_MODES:
         raise AnnotationError(f"accept mode must be one of {', '.join(ACCEPT_MODES)}")
+    task = TaskStore(repo, state).get(task_id)
+    if not task.take:
+        return _accept(repo, task_id, hunks, state, shared, mode, title, body)
+    with takes.picking(repo, task):
+        takes.wait_for_all(repo, task, state)
+        task = _accept(repo, task_id, hunks, state, shared, mode, title, body)
+        if task.status == "done" or mode == "pull_request":
+            return takes.pick(repo, task, state)
+        return task
+
+
+def _accept(
+    repo: Path,
+    task_id: str,
+    hunks: Optional[Sequence[str]],
+    state: Optional[Path],
+    shared: bool,
+    mode: str,
+    title: Optional[str],
+    body: Optional[str],
+) -> Task:
     if not shared and not hunks and mode in ("apply", "merge"):
         if TaskStore(repo, state).get(task_id).diff.get("commits"):
             return _take_commits(repo, task_id, state)
@@ -4165,7 +4393,16 @@ def reject(
     record stays.
     """
 
-    return _decide(repo, task_id, hunks, "reject", state, shared, keep_branch)
+    task = TaskStore(repo, state).get(task_id)
+    if not task.take:
+        return _decide(repo, task_id, hunks, "reject", state, shared, keep_branch)
+    with takes.picking(repo, task):
+        task = TaskStore(repo, state).get(task_id)
+        if task.diff.get("accepted"):
+            takes.wait_for_all(repo, task, state)
+        task = _decide(repo, task_id, hunks, "reject", state, shared, keep_branch)
+        # The rest of one that was taken in part: that part is the pick.
+        return takes.pick(repo, task, state) if task.status == "done" else task
 
 
 def drop_worktree(

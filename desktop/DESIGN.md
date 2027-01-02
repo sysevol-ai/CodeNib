@@ -56,6 +56,7 @@ is for.
   | `--warn` amber | the person should look at this, or has to do something first |
   | `--changed` violet | words whose code has moved on since they were written |
   | `--select` | words that are selected, in code, a page and a field alike; they keep their own colour |
+  | `--docs` teal, `--github` lilac | the sign of a card on the board that is no thread: an edit to the docs, a post on GitHub |
   | `--area-1` to `--area-5` | an area of the code map, and nothing else |
   | everything else | ink on dark, in three strengths |
 

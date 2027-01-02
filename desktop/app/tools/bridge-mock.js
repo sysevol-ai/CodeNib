@@ -23,9 +23,17 @@
     startDelayMs: r.startDelayMs || 0,
   }));
   // localStorage "codenib.mock-saved" = [path]: projects of the app that did not
-  // open yet when it came back; each is another copy of the first.
-  for (const path of JSON.parse(localStorage.getItem("codenib.mock-saved") || "[]"))
-    repos.push({ ...repos[0], path, clones: [], status: "stopped", port: undefined, session: undefined });
+  // open yet when it came back; each is another copy of the first, or a project
+  // of its own where it is { path, name, id }.
+  for (const saved of JSON.parse(localStorage.getItem("codenib.mock-saved") || "[]"))
+    repos.push({
+      ...repos[0],
+      ...(saved.path ? { remote: null, ...saved } : { path: saved }),
+      clones: [],
+      status: "stopped",
+      port: undefined,
+      session: undefined,
+    });
   const handlers = {};
   const usage = (window.__USAGE__ = Object.assign({ enabled: false, since: null, days: {} }, window.__MOCK_USAGE__ || {}));
   const usageStatus = () => ({

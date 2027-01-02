@@ -41,7 +41,7 @@ import subprocess
 import threading
 import time
 import zlib
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Literal, Optional
 
@@ -55,6 +55,7 @@ from ..annotations import (
     comments,
     letters,
     pictures,
+    takes,
     travel,
     versions,
 )
@@ -467,9 +468,15 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
     # By its id: its agent may have written to its record since `recent`.
     if active is not None and active.id not in {t.id for t in shown}:
         shown.append(active)
+    # The versions of one card are compared, so they come together.
+    cards = {t.take.get("card") for t in shown if t.take}
+    if cards:
+        known = {t.id for t in shown}
+        shown = [t for t in recent if t.id in known or t.take.get("card") in cards]
     return {
         "annotations": [a.to_json() for a in annotations],
         "tasks": [t.to_json() for t in shown],
+        **({} if space.hosted else {"cards": _cards(repo), "takes": takes.MOST}),
         "agents": _hosted_agents() if space.hosted else detect_agents(),
         "kinds": list(HUMAN_KINDS),
         "mode": "hosted" if space.hosted else "local",
@@ -477,6 +484,18 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
             _worktree.status() if _worktree is not None and not space.hosted else None
         ),
     }
+
+
+def _cards(repo: Path) -> List[Dict[str, Any]]:
+    """What the board has to do; a file that cannot be read hides no thread."""
+
+    from ..annotations import board
+
+    try:
+        return [asdict(card) for card in board.cards(repo)]
+    except AnnotationError:
+        log.exception("could not read the board of %s", repo)
+        return []
 
 
 @router.get("/api/repos/{repo_id}/annotations")
@@ -1152,7 +1171,13 @@ async def rename_task(
     tasks = TaskStore(space.repo, space.state)
     title = " ".join(body.title.split())
     try:
-        return (await asyncio.to_thread(tasks.update, task_id, title=title)).to_json()
+        task = await asyncio.to_thread(tasks.update, task_id, title=title)
+        # The versions of one card go by one name.
+        for other in await asyncio.to_thread(
+            takes.others, space.repo, task, space.state
+        ):
+            await asyncio.to_thread(tasks.update, other.id, title=title)
+        return task.to_json()
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

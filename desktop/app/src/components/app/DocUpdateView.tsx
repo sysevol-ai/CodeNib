@@ -182,7 +182,7 @@ export function DocUpdateView({ repo, id, tools }: { repo: string; id: string; t
             {fix ? "No fix proposed: the document is left as it is." : "Nothing here the docs need: no edit proposed."}
           </p>
         )}
-        {update.summary && <p className="review-sub">{update.summary}</p>}
+        {update.summary && <p className="review-sub"><Quoted text={update.summary} /></p>}
         {update.status === "applied" && (
           <p className="review-sub">
             Written to {(update.written ?? []).join(", ")}. Not committed: it is in your working tree.
@@ -241,7 +241,7 @@ export function DocUpdateView({ repo, id, tools }: { repo: string; id: string; t
             {hitAgain.map((l) => (
               <li key={l.id}>
                 <button type="button" className="doc-lesson-link" onClick={() => go({ kind: "docupdate", repo, id: l.proposal })}>
-                  <code>{l.path}</code> · {l.why}
+                  <code>{l.path}</code> · <Quoted text={l.why} />
                 </button>
                 {quote(l.id) && (
                   <blockquote className="doc-quote">
@@ -258,7 +258,7 @@ export function DocUpdateView({ repo, id, tools }: { repo: string; id: string; t
         const done = update.status === "applied" && update.applied?.includes(i);
         return (
           <section key={i} className={cn("doc-edit", skipped.has(i) && "is-skipped")} aria-label={edit.path}>
-            <p className="doc-why">{edit.why}</p>
+            <p className="doc-why"><Quoted text={edit.why} /></p>
             {edit.evidence && (
               <blockquote className="doc-quote">
                 <Quoted text={edit.evidence} />
@@ -335,7 +335,7 @@ export function DocUpdateView({ repo, id, tools }: { repo: string; id: string; t
           <ul>
             {update.dropped.map((d, i) => (
               <li key={i}>
-                <code>{d.path || "?"}</code>: {d.why || d.kind} <span className="muted">({d.reason})</span>
+                <code>{d.path || "?"}</code>: <Quoted text={d.why || d.kind} /> <span className="muted">({d.reason})</span>
               </li>
             ))}
           </ul>

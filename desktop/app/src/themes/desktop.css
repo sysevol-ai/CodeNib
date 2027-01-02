@@ -2159,8 +2159,8 @@ button.tp-checks-head:hover .tp-group-chev {
   padding-left: 72px;
 }
 
-/* The heading and the list at reading width; the board keeps the column. */
-.inbox-head,
+/* The list at reading width; the board and what stands over both keep the
+   column, so the switch between them does not move. */
 .inbox-sub,
 .inbox-list {
   max-width: 880px;
@@ -3561,10 +3561,6 @@ code.md-file:hover {
   border-radius: 6px;
 }
 
-.inbox .task-row.is-dense {
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-}
-
 .inbox .task-item + .task-item,
 .inbox .inbox-group > .task-row + .task-row {
   border-top: 1px solid var(--line-soft);
@@ -4867,6 +4863,39 @@ mark.match,
   font-size: 13px;
 }
 
+/* Whose board it is, before what is looked for on it. */
+.inbox-tags .wb-pick {
+  height: 28px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+/* Not a way to look at the board: other threads. It ends the row. */
+.inbox-away {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.inbox-away:hover,
+.inbox-away[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.inbox-tags :is(.wb-pick, .inbox-away) svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
 .inbox-tags:has(.inbox-find) {
   align-items: center;
 }
@@ -5180,6 +5209,12 @@ mark.match,
 .doc-told .doc-quote,
 .doc-edit-recur > .doc-lesson-quote {
   margin-top: 4px;
+}
+
+.doc-update .doc-why code,
+.doc-update .review-sub code {
+  font-family: var(--font-mono);
+  font-size: 13px;
 }
 
 .inbox-lessons {
