@@ -1725,6 +1725,12 @@ print(json.dumps([
     {"name": "16s2-escape", "press": "Escape", "settle": 100, "expect": "!document.querySelector('.is-held, .is-before, .is-after') && !window.__ARRANGED__"},
     {"name": "16s3-let-go", "release": True, "settle": 200, "expect": names + " === window.__WAS__.join() && !window.__ARRANGED__ && " + unfolded},
     {"name": "16s4-again", "carry": [last, first, {"x": 60, "y": 3}], "settle": 100},
+    # The list scrolls under the still pointer: the place is that of what came
+    # under it.
+    {"name": "16s4a-scrolled", "run": "((c, rows) => { const more = document.createElement('div'); more.id = 'more'; more.style.cssText = 'flex: none; height: 2000px'; c.append(more); c.scrollTop = rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top; })(document.querySelector('[data-sidebar=content]'), document.querySelectorAll('[data-row]'))", "settle": 200,
+     "expect": "document.querySelector('[data-sidebar=content]').scrollTop > 0 && document.querySelector('[data-row].is-before') === document.querySelectorAll('[data-row]')[1]"},
+    {"name": "16s4b-back", "run": "document.querySelector('[data-sidebar=content]').scrollTop = 0; document.getElementById('more').remove()", "settle": 200,
+     "expect": "document.querySelector('[data-row].is-before') === document.querySelector('[data-row]')"},
     {"name": "16s5-moved", "release": True, "settle": 300,
      "expect": names + " === [window.__WAS__.at(-1), ...window.__WAS__.slice(0, -1)].join() && /Hello-World/.test(window.__ARRANGED__[0]) && " + unfolded + " && /octocat.Hello-World/.test(document.querySelector('.start h1').textContent)"},
     # Beside its own place nothing moves, and a press alone is still a click.

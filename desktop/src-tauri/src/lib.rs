@@ -1320,14 +1320,17 @@ async fn remove_repository(app: AppHandle, path: String) -> Result<(), String> {
 /// The repositories with `config` in the place of the one at `old`, and only
 /// there: it may have been open on its own.
 fn replaced(repos: &[RepoConfig], old: &str, config: &RepoConfig) -> Vec<RepoConfig> {
-    let mut all: Vec<RepoConfig> = repos
-        .iter()
-        .filter(|repo| repo.path != config.path || repo.path == old)
-        .cloned()
-        .collect();
-    match all.iter().position(|repo| repo.path == old) {
-        Some(at) => all[at] = config.clone(),
-        None => all.push(config.clone()),
+    let at = repos.iter().position(|repo| repo.path == old);
+    let mut all = Vec::with_capacity(repos.len() + 1);
+    for (n, repo) in repos.iter().enumerate() {
+        if Some(n) == at {
+            all.push(config.clone());
+        } else if repo.path != old && repo.path != config.path {
+            all.push(repo.clone());
+        }
+    }
+    if at.is_none() {
+        all.push(config.clone());
     }
     all
 }
@@ -2378,14 +2381,21 @@ mod tests {
         assert_eq!(order(&[]), ["/a", "/home", "/b", "box:/c"]);
 
         // One whose Wiki is built from another checkout keeps its place.
-        let swap = |old: &str, new: &str| {
+        let swap_in = |repos: &[RepoConfig], old: &str, new: &str| {
             let config = serde_json::from_value(serde_json::json!({ "path": new })).unwrap();
-            replaced(&repos, old, &config)
+            replaced(repos, old, &config)
                 .into_iter()
                 .map(|repo| repo.path)
                 .collect::<Vec<_>>()
         };
+        let swap = |old: &str, new: &str| swap_in(&repos, old, new);
         assert_eq!(swap("/a", "/a2"), ["/a2", "/home", "/b", "box:/c"]);
+        // Opened twice at once: the old place is not left behind.
+        let twice = [&repos[..], &repos[..1]].concat();
+        assert_eq!(
+            swap_in(&twice, "/a", "/a2"),
+            ["/a2", "/home", "/b", "box:/c"]
+        );
         assert_eq!(swap("/a", "/b"), ["/b", "/home", "box:/c"]);
         assert_eq!(swap("/gone", "/d"), ["/a", "/home", "/b", "box:/c", "/d"]);
     }
