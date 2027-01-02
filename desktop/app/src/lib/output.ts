@@ -3,7 +3,8 @@
 // only a way to read it; what was printed stays a click away.
 
 export type Shaped =
-  | { kind: "table"; columns: string[]; rows: string[][]; more: number }
+  /** `numbers`: the columns that hold nothing but numbers, which end at one edge. */
+  | { kind: "table"; columns: string[]; numbers: boolean[]; rows: string[][]; more: number }
   | { kind: "fields"; pairs: [string, string][] }
   | { kind: "text"; lines: string[] };
 
@@ -14,7 +15,8 @@ const plain = (v: unknown) => v === null || ["string", "number", "boolean"].incl
 const cell = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v));
 
 export function shapeOf(output: string): Shaped {
-  const text = output.replace(/\s+$/, "");
+  // Empty lines at either end say nothing.
+  const text = output.replace(/^(?:[ \t]*\n)+|\s+$/g, "");
   const lines = text ? text.split("\n") : [];
   const first = text.trimStart()[0];
   if (first !== "[" && first !== "{") return { kind: "text", lines };
@@ -29,7 +31,13 @@ export function shapeOf(output: string): Shaped {
     if (value.length < 2 || objects.length !== value.length) return { kind: "text", lines };
     const columns = [...new Set(objects.flatMap((o) => Object.keys(o)))];
     if (!columns.length || columns.length > COLUMNS || !objects.every((o) => Object.values(o).every(plain))) return { kind: "text", lines };
-    return { kind: "table", columns, rows: objects.slice(0, ROWS).map((o) => columns.map((c) => cell(o[c]))), more: Math.max(0, objects.length - ROWS) };
+    return {
+      kind: "table",
+      columns,
+      numbers: columns.map((c) => objects.every((o) => o[c] == null || typeof o[c] === "number") && objects.some((o) => o[c] != null)),
+      rows: objects.slice(0, ROWS).map((o) => columns.map((c) => cell(o[c]))),
+      more: Math.max(0, objects.length - ROWS),
+    };
   }
   if (value && typeof value === "object") {
     const pairs = Object.entries(value as Record<string, unknown>);

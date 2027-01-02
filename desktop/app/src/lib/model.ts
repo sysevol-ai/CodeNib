@@ -805,11 +805,15 @@ export function isDocPage(id: string | null | undefined): boolean {
 export type TaskPlace =
   | { kind: "none" }
   | { kind: "page"; page: string }
-  | { kind: "file"; file: string; line?: number; at?: string };
+  | { kind: "file"; file: string; line?: number; end?: number; at?: string };
+
+/** A file and the lines of it that are meant: "shop/pricing.py:9-11". */
+export const linesIn = (path: string, from?: number | null, to?: number | null) =>
+  `${path}${from ? `:${from}${to && to !== from ? `-${to}` : ""}` : ""}`;
 
 export function taskPlace(task: Task, annotations: Annotation[]): TaskPlace {
   const on = taskInput(task, annotations)?.on;
-  if (!on?.page && on?.path) return { kind: "file", file: on.path, line: on.start_line, at: on.at };
+  if (!on?.page && on?.path) return { kind: "file", file: on.path, line: on.start_line, end: on.end_line, at: on.at };
   return on?.page && isDocPage(on.page) ? { kind: "page", page: on.page } : { kind: "none" };
 }
 
@@ -842,12 +846,6 @@ export function ago(iso: string): string {
   if (hours < 24) return `${hours} h`;
   const days = Math.round(hours / 24);
   return days === 1 ? "Yesterday" : `${days} days`;
-}
-
-/** The same in a sentence: "12 h ago", "just now", "yesterday". */
-export function since(iso: string): string {
-  const a = ago(iso);
-  return a === "now" ? "just now" : a === "Yesterday" ? "yesterday" : a ? `${a} ago` : "";
 }
 
 /** What a merge says: where it went, and the documents that link to the code

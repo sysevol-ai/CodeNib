@@ -130,11 +130,11 @@ function GitHubRow() {
               Copy
             </Button>
           </div>
-          <span className="add-sub">
-            <LoaderCircle className="status-spin" /> Waiting for GitHub…{" "}
-            <button type="button" className="sb-link" onClick={() => void backend.githubDeviceCancel()}>
+          <span className="add-sub acct-wait">
+            <LoaderCircle className="status-spin" /> Waiting for GitHub…
+            <Button variant="ghost" size="sm" onClick={() => void backend.githubDeviceCancel()}>
               Cancel
-            </button>
+            </Button>
           </span>
         </div>
       )}
@@ -320,13 +320,15 @@ export function AccountsDialog() {
           </DialogTitle>
           <DialogDescription>Your own sign-ins. CodeNib never sees your agents' credentials.</DialogDescription>
         </DialogHeader>
-        <GitHubRow />
-        {(agents ?? []).map((agent) => (
-          <AgentRow key={agent.id} agent={agent} />
-        ))}
-        {agents === null && <p className="add-sub">Checking your agents…</p>}
-        <HostsSection />
-        <UsageRow open={accountsOpen} />
+        <div className="acct-rows">
+          <GitHubRow />
+          {(agents ?? []).map((agent) => (
+            <AgentRow key={agent.id} agent={agent} />
+          ))}
+          {agents === null && <p className="add-sub">Checking your agents…</p>}
+          <HostsSection />
+          <UsageRow open={accountsOpen} />
+        </div>
       </DialogContent>
     </Dialog>
   );

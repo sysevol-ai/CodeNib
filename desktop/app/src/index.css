@@ -81,8 +81,10 @@
    dark variant reads. */
 @custom-variant dark (&:is(.dark *));
 
-/* One type scale: 13 for the interface, 16 for reading, 22 for headings,
-   34 for the page title. shadcn's text-xs and text-sm land on 13. */
+/* The type scale and the corners of desktop/DESIGN.md, for the parts that take
+   theirs from a class: 13 for the interface, 16 for the head of a section, 22
+   for a page's title and 28 for a document's. A box has one corner, whatever
+   its size. */
 @theme {
   --text-xs: 13px;
   --text-xs--line-height: 18px;
@@ -96,8 +98,8 @@
   --text-xl--line-height: 30px;
   --text-2xl: 22px;
   --text-2xl--line-height: 30px;
-  --text-3xl: 34px;
-  --text-3xl--line-height: 40px;
+  --text-3xl: 28px;
+  --text-3xl--line-height: 36px;
 }
 
 @theme inline {
@@ -105,8 +107,8 @@
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 2px);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -147,18 +149,24 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* What is not drawn yet is the page. The window opens on the same colour
+     (src-tauri/tauri.conf.json). */
   html,
   body {
     height: 100%;
-    background: var(--desk);
+    background: var(--sheet);
   }
   body {
-    background: var(--desk);
     color: var(--foreground);
     font-family: var(--font-sans);
     font-size: 13px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+  }
+  /* The heaviest weight there is a font for; a browser's own bold is 700. */
+  b,
+  strong {
+    font-weight: 600;
   }
   code,
   kbd,

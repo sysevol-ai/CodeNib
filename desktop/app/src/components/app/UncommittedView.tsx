@@ -1,9 +1,12 @@
 import { FileText, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { message } from "@/lib/backend";
 import { repoPath, useStore } from "@/lib/store";
 import { KIND_LETTER, refreshUncommitted, useUncommitted, type ChangedFile } from "@/lib/uncommitted";
+import { cn } from "@/lib/utils";
+import { IconButton } from "./IconButton";
 import { HunkDiff } from "./ReviewView";
 
 type Hunk = { id: string; path: string; header: string; added: number; deleted: number; lines: string[] };
@@ -55,7 +58,7 @@ interface ReachedDoc {
   broken?: { text: string; line: number; reason?: string }[];
 }
 
-export function UncommittedView({ repo }: { repo: string }) {
+export function UncommittedView({ repo, tools }: { repo: string; tools: HTMLElement | null }) {
   const { data, call, go } = useStore();
   const d = data[repo];
   const status = useUncommitted(repo);
@@ -117,27 +120,42 @@ export function UncommittedView({ repo }: { repo: string }) {
     document.getElementById(`unc-${file}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   return (
-    <section className="review uncommitted" aria-label={onBranch ? "Changes on this branch" : "Uncommitted changes"}>
-      <div className="segmented unc-scope" role="tablist" aria-label="Which changes">
-        {(
-          [
-            ["head", "Uncommitted"],
-            ["branch", `This branch vs ${against}`],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            className="segment"
-            aria-selected={scope === value}
-            data-active={scope === value ? "yes" : "no"}
-            onClick={() => choose(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+    <section className="review review-page uncommitted" aria-label={onBranch ? "Changes on this branch" : "Uncommitted changes"}>
+      {/* Which changes the page is of: a switch of its bar, as a file's is. */}
+      {tools &&
+        createPortal(
+          <>
+            <div className="seg" role="radiogroup" aria-label="Which changes">
+              {(
+                [
+                  ["head", "Uncommitted"],
+                  ["branch", `This branch vs ${against}`],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={scope === value}
+                  className={cn("seg-option", scope === value && "is-on")}
+                  onClick={() => choose(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <IconButton
+              label="Read them again"
+              onClick={() => {
+                refreshUncommitted(repo);
+                load();
+              }}
+            >
+              <RotateCw />
+            </IconButton>
+          </>,
+          tools,
+        )}
       <div className="review-head">
         <div className="note-who">
           {onBranch ? "This branch" : "Uncommitted"}
@@ -152,6 +170,12 @@ export function UncommittedView({ repo }: { repo: string }) {
                 : "Reading the branch…"
               : "Nothing to commit"
             : `${files.length} ${files.length === 1 ? "file" : "files"} changed`}
+          {changes && files.length > 0 && (
+            <span className="rv-sum">
+              {changes.added > 0 && <span className="is-add">+{changes.added}</span>}{" "}
+              {changes.deleted > 0 && <span className="is-del">−{changes.deleted}</span>}
+            </span>
+          )}
         </h2>
         <p className="review-sub">
           {onBranch
@@ -161,28 +185,7 @@ export function UncommittedView({ repo }: { repo: string }) {
             : files.length === 0
               ? "Your working tree matches the last commit."
               : "Your own edits in this checkout, not committed yet. CodeNib only shows them; commit from your editor or terminal."}
-          {changes && files.length > 0 && (
-            <>
-              {" "}
-              {changes.added > 0 && <span className="unc-plus">+{changes.added}</span>}
-              {changes.added > 0 && changes.deleted > 0 && " "}
-              {changes.deleted > 0 && <span className="unc-minus">−{changes.deleted}</span>}
-            </>
-          )}
         </p>
-        <div className="review-all">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              refreshUncommitted(repo);
-              load();
-            }}
-          >
-            <RotateCw />
-            Refresh
-          </Button>
-        </div>
       </div>
 
       {onBranch && (changes?.commits?.length ?? 0) > 0 && (
@@ -204,7 +207,7 @@ export function UncommittedView({ repo }: { repo: string }) {
           {files.map((f) => (
             <li key={f.path}>
               <button type="button" className="unc-file" onClick={() => jump(f.path)}>
-                <span className={`rt-git is-${f.kind}`} aria-label={KIND_WORD[f.kind]}>
+                <span className="rt-git" data-kind={f.kind} aria-label={KIND_WORD[f.kind]}>
                   {KIND_LETTER[f.kind]}
                 </span>
                 <span className="mono">{f.path}</span>
@@ -236,7 +239,7 @@ export function UncommittedView({ repo }: { repo: string }) {
                         : `${path} links to ${(p.files ?? []).join(", ")}, which ${onBranch ? "this branch" : "you"} changed`
                     }
                   >
-                    <span className={`rt-git ${edited ? "is-modified" : "is-stale"}`} aria-label={edited ? "edited too" : "not edited"}>
+                    <span className="rt-git" aria-label={edited ? "edited too" : "not edited"}>
                       {edited ? "M" : "?"}
                     </span>
                     <span className="mono">{path}</span>
@@ -261,7 +264,7 @@ export function UncommittedView({ repo }: { repo: string }) {
         files.map((f) => {
           const hunks = byFile.get(f.path) ?? [];
           return (
-            <div key={f.path} id={`unc-${f.path}`} className="hunk">
+            <section key={f.path} id={`unc-${f.path}`} className="hunk rv-file" aria-label={f.path}>
               <div className="hunk-head">
                 <span className="mono hunk-file">{f.path}</span>
                 <span className="hunk-range">{KIND_WORD[f.kind]}</span>
@@ -277,9 +280,16 @@ export function UncommittedView({ repo }: { repo: string }) {
               {hunks.length === 0 ? (
                 <p className="unc-none">No text changes to show.</p>
               ) : (
-                hunks.map((h) => <HunkDiff key={h.id} hunk={h} />)
+                hunks.map((h) => (
+                  <div key={h.id} className="rv-hunk">
+                    <div className="rv-hunk-head">
+                      <span className="mono rv-at">{h.header}</span>
+                    </div>
+                    <HunkDiff hunk={h} bare />
+                  </div>
+                ))
               )}
-            </div>
+            </section>
           );
         })}
     </section>

@@ -10,6 +10,8 @@ const check = (name: string, ok: boolean) => void (ok || problems.push(name));
 const table = shapeOf('[{"kernel":"blur","ns":0.088,"ok":true},{"kernel":"copy","ns":0.072}]\n');
 check("rows of the same fields are a table", table.kind === "table" && table.columns.join() === "kernel,ns,ok" && table.rows[1].join("|") === "copy|0.072|");
 
+check("only a column of numbers ends at one edge", table.kind === "table" && table.numbers.join() === "false,true,false");
+
 const fields = shapeOf('{"chip":"Apple M6","runs":7,"sizes":[64,128]}');
 check("one object is a list of fields", fields.kind === "fields" && fields.pairs[2][1] === "64, 128");
 

@@ -73,6 +73,9 @@ function icon(name: string, shapes: Shape[]): SVGSVGElement {
   return svg;
 }
 
+/** The ✕ that takes a part of the editor away. */
+export const cross = () => icon("x", AWAY);
+
 function key(label: string, title: string, face: SVGSVGElement | string, press: () => void): HTMLButtonElement {
   const b = document.createElement("button");
   b.type = "button";

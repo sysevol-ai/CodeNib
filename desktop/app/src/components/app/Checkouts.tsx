@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
+import { goesOn } from "@/hooks/use-box";
 import { backend, message, type CheckoutView, type HostView, type RepoView } from "@/lib/backend";
 import { branchKey, branchOf, placeOf, useShown } from "@/lib/places";
 import { agentName, ago, isDocPage, taskNeed, taskTitle, type Annotation, type Task } from "@/lib/model";
@@ -528,7 +529,7 @@ function ChangesBanner({
         files > 0 || !unread ? (
           <>
             {overlay.files.length > 0 && (
-              <ul className="cb-files">
+              <ul className="cb-files" ref={goesOn}>
                 {overlay.files.slice(0, 40).map((f) => (
                   <li key={f} className="mono">
                     {f}
@@ -682,17 +683,27 @@ export function NewWorktreeDialog() {
   );
 }
 
-function hostState(h: HostView): { text: string; ok: boolean | null } {
-  if (!h.probed) return { text: h.added ? "Not checked yet" : "Not added", ok: null };
-  if (!h.reachable) return { text: h.error ?? "Did not answer", ok: false };
-  if (!h.version) return { text: `Reachable · CodeNib not installed${h.herdr ? " · herdr" : ""}`, ok: false };
-  if (h.outdated) return { text: `${h.version} · needs an update`, ok: false };
+/** What is known of a machine, and whether it is ready: it is not ("no") when it
+ *  does not answer, and it needs something from the person first ("look") when
+ *  CodeNib there is missing or old. */
+function hostState(h: HostView): { text: string; ok?: "yes" | "look" | "no" } {
+  if (!h.probed) return { text: h.added ? "Not checked yet" : "Not added" };
+  if (!h.reachable) return { text: h.error ?? "Did not answer", ok: "no" };
+  if (!h.version) return { text: `Reachable · CodeNib not installed${h.herdr ? " · herdr" : ""}`, ok: "look" };
+  if (h.outdated) return { text: `${h.version} · needs an update`, ok: "look" };
   const agents = h.agents.filter((a) => a.installed && a.signed_in).map((a) => agentName(a.id));
   const stale = h.agents.filter((a) => a.problem).map((a) => `${agentName(a.id)} needs an update`);
   return {
     text: `${h.version}${agents.length ? ` · ${agents.join(", ")} signed in` : " · no agent signed in"}${stale.map((t) => ` · ${t}`).join("")}${h.herdr ? " · herdr" : ""}`,
-    ok: true,
+    ok: "yes",
   };
+}
+
+/** What is said of a machine in its own row, which has its name already: the
+ *  sentence goes on from the name instead of saying it again. */
+function afterName(name: string, text: string): string {
+  if (text.startsWith(`${name} `)) return text.slice(name.length + 1);
+  return text.startsWith(`${name}'s `) ? `Its ${text.slice(name.length + 3)}` : text;
 }
 
 /** SSH hosts in the Accounts dialog: add, check, install CodeNib. */
@@ -735,10 +746,10 @@ export function HostsSection() {
             const state = hostState(h);
             return (
               <li key={h.alias} className="host-row" data-added={h.added ? "yes" : "no"}>
-                <span className="sb-dot" data-ok={state.ok === null ? undefined : state.ok ? "yes" : "no"} />
+                <span className="sb-dot" data-ok={state.ok} />
                 <span className="host-what">
                   <span className="host-name">{h.alias}</span>
-                  <span className="host-state">{state.text}</span>
+                  <span className="host-state">{afterName(h.alias, state.text)}</span>
                 </span>
                 <span className="host-actions">
                   {!h.added && (
@@ -759,6 +770,7 @@ export function HostsSection() {
                   {h.added && h.probed && h.reachable && (!h.version || h.outdated) && (
                     <Button
                       size="sm"
+                      variant="outline"
                       disabled={checking === h.alias}
                       title={
                         h.outdated
@@ -867,12 +879,15 @@ export function HostSide({
   path,
   setPath,
   disabled,
+  onBare,
 }: {
   host: string;
   setHost: (alias: string) => void;
   path: string;
   setPath: (path: string) => void;
   disabled: boolean;
+  /** Told whether the folder is seen to be no checkout: nothing opens there. */
+  onBare: (bare: boolean) => void;
 }) {
   const { hosts, refreshHosts, probeHost, updateHost } = useStore();
   useEffect(() => {
@@ -902,13 +917,15 @@ export function HostSide({
   // Path completion: list the folder being typed in, as an editor's remote
   // Open Folder does. Listings are kept per folder while the dialog is open.
   const [listings, setListings] = useState<Record<string, { dir: string; entries: [string, boolean][] } | "error">>({});
-  const [focused, setFocused] = useState(false);
+  /** The list is there from the first look at the field on. Taken away when the
+   *  field is left, it would move the key to open from under the pointer. */
+  const [looked, setLooked] = useState(false);
   const [pick, setPick] = useState(0);
   const { dir, stem } = pathParts(path);
   const key = `${host}\u0000${dir}`;
   const listing = listings[key];
   useEffect(() => {
-    if (!host || !focused || !chosen?.reachable || listing) return;
+    if (!host || !looked || !chosen?.reachable || listing) return;
     const timer = window.setTimeout(() => {
       backend
         .listHostFolders(host, dir)
@@ -916,7 +933,7 @@ export function HostSide({
         .catch(() => setListings((was) => ({ ...was, [key]: "error" })));
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [host, dir, key, focused, chosen?.reachable, listing]);
+  }, [host, dir, key, looked, chosen?.reachable, listing]);
   const matches =
     listing && listing !== "error"
       ? listing.entries
@@ -931,6 +948,8 @@ export function HostSide({
   const exact = listing && listing !== "error" ? listing.entries.find(([name]) => name === stem) : undefined;
   // A path ending in "/" lists that folder itself: a checkout holds .git.
   const inside = path.endsWith("/") && listing && listing !== "error" ? listing.entries.some(([n]) => n === ".git") : null;
+  const bare = (!!exact && !exact[1]) || inside === false;
+  useEffect(() => onBare(bare), [bare, onBare]);
 
   return (
     <>
@@ -947,11 +966,11 @@ export function HostSide({
           disabled={disabled}
         />
         {state && (
-          <span className="add-sub" data-ok={state.ok === null ? undefined : state.ok ? "yes" : "no"}>
+          <span className="add-sub" data-ok={state.ok}>
             {chosen && !chosen.probed ? "Connecting…" : state.text}
             {chosen?.probed && chosen.reachable && (!chosen.version || chosen.outdated) && (
               <>
-                {" "}
+                {" · "}
                 <button type="button" className="sb-link" onClick={() => void install()} disabled={installing || disabled}>
                   {installing ? (
                     <>
@@ -967,9 +986,19 @@ export function HostSide({
             )}
           </span>
         )}
-        {installLog && <pre className="add-log">{installLog}</pre>}
+        {installLog && (
+          <>
+            <span className="add-sub" data-ok="no">
+              CodeNib did not install on {host}. What it said last:
+            </span>
+            {/* Why it stopped is at its end. */}
+            <pre className="add-log" ref={(log) => log?.scrollTo(0, log.scrollHeight)}>
+              {installLog}
+            </pre>
+          </>
+        )}
       </label>
-      <div className="add-field add-path">
+      <div className="add-field">
         <label className="add-label" htmlFor="host-path">
           Folder on the host
         </label>
@@ -981,10 +1010,9 @@ export function HostSide({
           autoComplete="off"
           spellCheck={false}
           onChange={(e) => setPath(e.target.value.trim())}
-          onFocus={() => setFocused(true)}
-          onBlur={() => window.setTimeout(() => setFocused(false), 120)}
+          onFocus={() => setLooked(true)}
           onKeyDown={(e) => {
-            if (!matches.length) return;
+            if (!matches.length || inside) return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
               setPick((p) => (p + 1) % matches.length);
@@ -998,7 +1026,8 @@ export function HostSide({
           }}
           disabled={disabled}
         />
-        {focused && host && matches.length > 0 && (
+        {/* In a checkout there is nothing more to pick. */}
+        {looked && host && !inside && matches.length > 0 && (
           <ul className="add-suggest" role="listbox">
             {matches.map(([name, git], index) => (
               <li
@@ -1006,6 +1035,7 @@ export function HostSide({
                 role="option"
                 aria-selected={index === pick}
                 data-active={index === pick ? "yes" : "no"}
+                onMouseMove={() => index !== pick && setPick(index)}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   complete(name);
@@ -1020,9 +1050,9 @@ export function HostSide({
         <span className="add-sub">
           {listing === "error"
             ? `${dir || "~"} is not a folder on ${host}.`
-            : (exact && !exact[1]) || inside === false
+            : bare
               ? "Not a git checkout: pick a folder marked git."
-              : inside
+              : inside || exact?.[1]
                 ? "A git checkout."
                 : "An absolute path to a git checkout. CodeNib runs there and keeps running while this Mac sleeps."}
         </span>

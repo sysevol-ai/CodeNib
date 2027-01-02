@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import { Children, isValidElement, lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { backend } from "@/lib/backend";
@@ -16,6 +17,9 @@ import { TalkPlace } from "./Pictures";
 
 // Mermaid is large; it loads the first time a page draws a diagram.
 const Mermaid = lazy(() => import("./Mermaid"));
+
+/** Whether a block is what the document says about itself, above its title. */
+export const isProperties = (b: MdBlock | undefined) => /^`{3,}yaml front-matter\b/.test(b?.text ?? "");
 
 /** One top-level block of a page: a heading, a paragraph, a list, a table or
  *  a code block. Each one gets its own handle for Ask, Change and Note. */
@@ -80,6 +84,14 @@ function textOf(node: ReactNode): string {
   return "";
 }
 
+/** What a cell of a table holds, for the room it gets (.md-table): a sentence
+ *  needs some to be read, and a header of three words two lines and not three;
+ *  a word or a number takes what it needs. */
+const holds = (cell: ReactNode) => {
+  const words = textOf(cell).trim();
+  return words.length > 24 ? { "data-holds": "sentence" } : words.split(/\s+/).length > 2 ? { "data-holds": "words" } : {};
+};
+
 /** A fenced code block, coloured for the language its fence names. */
 function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   const lines = useMemo(() => highlightLines(code.replace(/\n$/, ""), lang), [code, lang]);
@@ -112,6 +124,7 @@ function FrontMatter({ text }: { text: string }) {
     <details className="md-front">
       <summary>
         <span>Properties</span>
+        <ChevronRight />
         <span className="md-front-names">{names.join(", ")}</span>
       </summary>
       <CodeBlock code={text} lang="yaml" />
@@ -289,6 +302,13 @@ function ThreadLink({ project, id }: { project: string; id: string }) {
   );
 }
 
+/** Words quoted from a session, kept as they were written: a quote may end in
+ *  the middle of anything, so only what stands between backticks is drawn as
+ *  the code it is. */
+export function Quoted({ text }: { text: string }) {
+  return <>{text.split(/`([^`\n]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</>;
+}
+
 /** Words as Markdown: read again only when they, or what they are shown with,
  *  change. */
 export const Markdown = memo(function Markdown({
@@ -298,6 +318,7 @@ export const Markdown = memo(function Markdown({
   evidence,
   at = "",
   findFile,
+  whole = false,
 }: {
   text: string;
   /** Open another page of the same Wiki. */
@@ -309,6 +330,9 @@ export const Markdown = memo(function Markdown({
   at?: string;
   /** With this, files the words name look like the links they are. */
   findFile?: FindFile;
+  /** A document of its own: its first heading is its title. Within a page or
+   *  an answer, which has one already, that is a heading like the others. */
+  whole?: boolean;
 }) {
   const place = useContext(TalkPlace);
   // One map for the life of the page shown: a new one would make react-markdown
@@ -317,7 +341,7 @@ export const Markdown = memo(function Markdown({
   const now = useRef({ findFile, onPage, place });
   now.current = { findFile, onPage, place };
   const components: Components = useMemo(() => ({
-    h1: ({ children }) => <h2>{children}</h2>,
+    h1: ({ children }) => (whole ? <h1>{children}</h1> : <h2>{children}</h2>),
     a: ({ href, children }) => {
       const { findFile, onPage, place } = now.current;
       const target = href ?? "";
@@ -423,7 +447,7 @@ export const Markdown = memo(function Markdown({
       if (lang === "mermaid") {
         return (
           <Suspense fallback={<div className="mermaid-diagram is-loading">Drawing the diagram…</div>}>
-            <Mermaid chart={text.replace(/\n$/, "")} />
+            <Mermaid chart={text.replace(/\n$/, "")} instead={<CodeBlock code={text} />} />
           </Suspense>
         );
       }
@@ -435,7 +459,9 @@ export const Markdown = memo(function Markdown({
         <table>{children}</table>
       </div>
     ),
-  }), [repo, evidence, at]);
+    th: ({ node: _, children, ...rest }) => <th {...rest} {...holds(children)}>{children}</th>,
+    td: ({ node: _, children, ...rest }) => <td {...rest} {...holds(children)}>{children}</td>,
+  }), [repo, evidence, at, whole]);
   return (
     <ReactMarkdown remarkPlugins={MARKDOWN} components={components}>
       {compactCitations(text)}

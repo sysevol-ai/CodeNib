@@ -17,6 +17,7 @@ import {
   changedPaths,
 } from "@/lib/model";
 import { useContextPane } from "@/lib/panes";
+import { writeIn } from "@/hooks/use-box";
 import { repoPath, useStore } from "@/lib/store";
 import { IconButton } from "./IconButton";
 import { refuse, useAnswer } from "./AskBox";
@@ -129,7 +130,7 @@ export function AgentPanel({ repo, wide = false }: {
   useEffect(() => {
     if (seed.n === 0) return;
     if (seed.text) setText(seed.text);
-    const timer = window.setTimeout(() => box.current?.focus(), 40);
+    const timer = window.setTimeout(() => writeIn(box.current), 40);
     return () => window.clearTimeout(timer);
   }, [seed]);
   useEffect(() => {
@@ -285,19 +286,20 @@ export function AgentPanel({ repo, wide = false }: {
         text={text}
         setText={setText}
         box={box}
-        width={width}
         disabled={!ready}
         canSend={!busy}
         placeholder={
           !ready
-            ? "Starting CodeNib…"
+            ? repos.find((r) => r.path === repo)?.status === "failed"
+              ? "The project did not open"
+              : "Starting CodeNib…"
             : running
               ? workingHint(task, agentName(task?.agent))
               : task && planWaits(task)
-                ? "Go ahead, or say what to change in the plan"
+                ? ["Go ahead, or say what to change", "Go ahead, or change it"]
                 : task
-                  ? "Write here to follow up"
-                  : "Ask, or say what to change"
+                  ? "Follow up"
+                  : ["Ask, or say what to change", "Ask anything"]
         }
         running={running}
         hears={hearsAtOnce(task)}
@@ -312,7 +314,8 @@ export function AgentPanel({ repo, wide = false }: {
           along && (
             <span className="ag-chip" title={picked ? picked.quote.slice(0, 600) : (along.file ?? along.title)}>
               <FileText />
-              <span className={along.file ? "mono" : undefined}>{screenLabel(along, picked)}</span>
+              {/* A file's name is a name, as on its tab; lines of it are a place in code. */}
+              <span className={along.file && picked?.start ? "mono" : undefined}>{screenLabel(along, picked)}</span>
               {!along.file && picked && <span className="ag-chip-quote">“{picked.quote}”</span>}
               <button type="button" aria-label="Leave it out" onClick={() => (picked ? pick(null) : setLeft(here))}>
                 <X />
@@ -412,7 +415,7 @@ export function AgentPanel({ repo, wide = false }: {
                 {thread.root.on.start_line && (
                   <button
                     type="button"
-                    className="ag-about mono"
+                    className="ag-about"
                     onClick={(e) => {
                       e.stopPropagation();
                       go({ kind: "files", repo, page: "", file: screen!.file, line: thread.root.on.start_line });
@@ -421,12 +424,7 @@ export function AgentPanel({ repo, wide = false }: {
                     Line {thread.root.on.start_line}
                   </button>
                 )}
-                <NoteThread
-                  repo={repo}
-                  thread={thread}
-                  onReview={(id) => go({ kind: "review", repo, task: id })}
-                  onOpen={thread.task ? () => talkTo(repo, thread.task!.id) : undefined}
-                />
+                <NoteThread repo={repo} thread={thread} onReview={(id) => go({ kind: "review", repo, task: id })} />
               </section>
             ))}
           <div className="tv-tail">{last}</div>

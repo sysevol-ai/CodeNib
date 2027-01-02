@@ -51,9 +51,9 @@ import {
   mergedNote,
   GO_AHEAD,
   planWaits,
-  since,
   taskInput,
   taskNeed,
+  linesIn,
   taskPlace,
   taskTitle,
   threadRoot,
@@ -86,6 +86,7 @@ interface Run {
 const RUN_QUOTE_LINES = 40;
 /** What "Go on from here" sends after a run that failed. */
 const GO_ON = "Go on from where you stopped.";
+import { scrollOn, writeIn } from "@/hooks/use-box";
 import { LONG, useLongList } from "@/hooks/use-long-list";
 import { cn } from "@/lib/utils";
 import { AgentLogo } from "./AgentLogo";
@@ -93,7 +94,7 @@ import { Coloured } from "./CodeLines";
 import { Markdown } from "./markdown";
 import { changeKey, wasReviewed } from "@/lib/reviewed";
 import { useLineNotes } from "./LineNotes";
-import { FileRows, PulledFiles, type Changed, type Pulled } from "./ChangedFiles";
+import { FileLabel, FileRows, PulledFiles, type Changed, type Pulled } from "./ChangedFiles";
 import { HunkDiff, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
 import { TakeLink } from "./TakesView";
@@ -105,6 +106,7 @@ import { Impact, type Reached } from "./Impact";
 import { Versions } from "./Versions";
 import { GoalPart } from "./GoalPart";
 import { Picture, SentPictures, TalkPlace } from "./Pictures";
+import { useLookup } from "@/lib/lookup";
 import { bring, originOf } from "@/lib/machines";
 import { StepLetter } from "./StepLetter";
 import { SessionBar, useSession } from "./SessionBar";
@@ -125,6 +127,7 @@ import { firstLine, Folding, FoldMark, TalkContents } from "./TalkContents";
 import { PullRequest } from "./PullRequest";
 import { RunningHead } from "./RunningHead";
 import { SubagentAsked, SubagentView, WorkflowScript } from "./SubagentView";
+import { agoSaid } from "@/lib/when";
 import { soughtDone, soughtIn, stepThatWrote } from "@/lib/wrote";
 
 const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
@@ -174,12 +177,12 @@ const CATCH_UP = 40;
 const readSteps = new Map<string, TaskEvent[]>();
 const READ_KEPT = 40;
 
-function keepSteps(key: string, events: TaskEvent[]) {
-  readSteps.delete(key);
-  readSteps.set(key, events);
-  for (const old of readSteps.keys()) {
-    if (readSteps.size <= READ_KEPT) break;
-    readSteps.delete(old);
+function keepLatest<T>(all: Map<string, T>, key: string, one: T) {
+  all.delete(key);
+  all.set(key, one);
+  for (const old of all.keys()) {
+    if (all.size <= READ_KEPT) break;
+    all.delete(old);
   }
 }
 
@@ -240,7 +243,7 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
     const draw = () => {
       drawn = performance.now();
       setEvents(shown.current);
-      keepSteps(key, shown.current);
+      keepLatest(readSteps, key, shown.current);
       setReading(false);
     };
     try {
@@ -363,7 +366,7 @@ export function FirstWords({ first }: { first: Annotation | undefined }) {
   if (!first) return null;
   const { about, words } = splitAbout(first.text);
   const { path, start_line: from, end_line: to } = first.on;
-  const where = path ? `${path}${from ? `:${from}${to && to !== from ? `-${to}` : ""}` : ""}` : about;
+  const where = path ? linesIn(path, from, to) : about;
   return (
     <li className="tp-say" data-kind="you" data-turn="0">
       <FoldMark turn={0} />
@@ -508,20 +511,28 @@ function StepLooked({ events }: { events: TaskEvent[] }) {
 
 function StepRow({ e, onPage }: { e: TaskEvent; onPage: (page: string) => void }) {
   const docs = (e.pages ?? []).filter((p) => isDocPage(p.id));
+  // A search comes as a read: "grep needle", or its own words from an agent
+  // that tells a title. What was looked for is said, and not the tool's name.
+  const text = e.kind === "read" ? (e.text ?? "") : "";
+  const sought = /^(?:grep|glob) ([\s\S]+)/.exec(text)?.[1];
+  const verb = sought ? "Searched for" : text === "list" ? "Listed" : text && !e.path ? "" : (VERBS[e.kind] ?? e.kind);
   return (
     <li className="tp-event" data-kind={e.kind}>
       <span className="tp-icon" aria-hidden="true">
         {ICONS[e.kind] ?? <MessageSquare />}
       </span>
       <span className="tp-what">
-        <span className="tp-verb">{VERBS[e.kind] ?? e.kind}</span>{" "}
+        {verb && <span className="tp-verb">{verb} </span>}
+        {sought && <span className="mono">{sought}</span>}
+        {sought && e.path && <span className="tp-verb"> in </span>}
         {e.path && <span className="mono">{e.path}</span>}
         {e.command && <Command text={e.command} />}
-        {e.text && !e.path && !e.command && <span className="tp-text">{e.text}</span>}
+        {e.text && !e.path && !e.command && !sought && <span className="tp-text">{e.text}</span>}
         {docs.length > 0 && (
           <span className="tp-pages">
             {docs.slice(0, 3).map((p) => (
-              <button key={p.id} type="button" className="cb-chip" onClick={() => onPage(p.id)}>
+              <button key={p.id} type="button" className="cb-chip" onClick={() => onPage(p.id)} title="A document about this file">
+                <FileText aria-hidden="true" />
                 {p.title}
               </button>
             ))}
@@ -586,7 +597,7 @@ function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live:
           </span>
         )}
         {took && <span className="tp-tool-took">{took}</span>}
-        {failed && <span className="tp-tool-exit">{edit ? "not made" : `exit ${result.exit}`}</span>}
+        {failed && (edit ? <span className="tp-tool-bad">not made</span> : <span className="tp-tool-exit">{`exit ${result.exit}`}</span>)}
         {more && (
           <button
             type="button"
@@ -612,6 +623,36 @@ function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live:
   );
 }
 
+/** A command the person ran from the reply box. It is drawn as the agent's
+ *  own are, with a $ in the margin for who ran it; the last one is open. */
+function OwnRun({ run, last }: { run: Run; last: boolean }) {
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? last;
+  const toggle = () => setChosen(!open);
+  return (
+    <div className="tp-tool tv-run" data-kind="run" data-open={open ? "yes" : "no"}>
+      <div className="tp-tool-head">
+        <span className="tp-icon mono" aria-hidden="true">
+          $
+        </span>
+        <button type="button" className="tp-tool-command" onClick={toggle} aria-expanded={open}>
+          <Command text={run.command} />
+        </button>
+        {run.seconds >= 1 && <span className="tp-tool-took">{secondsSay(Math.round(run.seconds))}</span>}
+        {run.timed_out ? <span className="tp-tool-bad">stopped after 2 min</span> : !!run.exit && <span className="tp-tool-exit">{`exit ${run.exit}`}</span>}
+        <button type="button" className="tp-tool-more" onClick={toggle} aria-expanded={open} aria-label="What it printed">
+          <ChevronRight className="tp-group-chev" aria-hidden="true" />
+        </button>
+      </div>
+      {open && (
+        <div className="tp-tool-body">
+          <ToolOutput output={(run.truncated ? "…\n" : "") + run.output} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** "Read 4 files, searched 2 times, ran 3 commands", for steps in a row. */
 function saidOf(steps: TaskEvent[], results: Map<number, TaskEvent>): string {
   const reads = steps.filter((e) => e.kind === "read");
@@ -624,7 +665,7 @@ function saidOf(steps: TaskEvent[], results: Map<number, TaskEvent>): string {
   const said = [
     files && `read ${plural(files, "file", "files")}`,
     searches && `searched ${plural(searches, "time", "times")}`,
-    runs.length && `ran ${plural(runs.length, "command", "commands")}${failed ? ` (${failed} failed)` : ""}`,
+    runs.length && `ran ${plural(runs.length, "command", "commands")}${failed ? ` (${failed}\u00a0failed)` : ""}`,
     handed && `used ${plural(handed, "subagent", "subagents")}`,
     flows && `ran ${plural(flows, "workflow", "workflows")}`,
   ]
@@ -712,6 +753,13 @@ function subagentSays(e: TaskEvent, steps: TaskEvent[], result: TaskEvent | unde
   };
 }
 
+/** What a row says beside its name. */
+const Beside = ({ code, title, children }: { code?: boolean; title?: string; children: ReactNode }) => (
+  <span className={code ? "tp-handed-did mono" : "tp-handed-did"} title={title}>
+    <span>{children}</span>
+  </span>
+);
+
 /** Work handed to a subagent: one line that opens all it did. */
 function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
   const at = useContext(Subagents);
@@ -720,6 +768,7 @@ function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
   const there = steps.length > 0 || !!result?.output || !!e.text;
   // One that waits for the person's word has not started.
   const waits = says.live && !steps.length && isWorkflow(e) && !!at?.asks.some((ask) => ask.command === e.command);
+  const did = waits ? "Waits for your OK" : says.did;
   return (
     <button
       type="button"
@@ -731,9 +780,9 @@ function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
     >
       {isWorkflow(e) ? <Workflow className="tp-handed-mark" aria-label="Workflow" /> : <Split className="tp-handed-mark" aria-label="Subagent" />}
       <span className="tp-handed-name">{subagentName(e)}</span>
-      {says.now ? <span className="tp-handed-did mono">{says.now}</span> : <span className="tp-handed-did">{waits ? "Waits for your OK" : says.did}</span>}
+      {says.bad && <span className="tp-tool-bad">{says.bad}</span>}
+      {says.now ? <Beside code>{says.now}</Beside> : did && <Beside>{did}</Beside>}
       {says.took && <span className="tp-tool-took">{says.took}</span>}
-      {says.bad && <span className="tp-tool-exit">{says.bad}</span>}
       {there && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
     </button>
   );
@@ -765,11 +814,7 @@ function AppStepRow({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
       <Waypoints className="tp-handed-mark" aria-hidden="true" />
       <span className="tp-app-verb">{step.verb}</span>
       {does}
-      {failed && (
-        <span className="tp-handed-did" title={failed}>
-          {failed}
-        </span>
-      )}
+      {failed && <Beside title={failed}>{failed}</Beside>}
       {onOpen && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
     </button>
   );
@@ -788,9 +833,9 @@ function AppStepRow({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
           ref.id,
           <>
             <span className="tp-handed-name">{taskTitle(task, annotations)}</span>
-            <span className="tp-handed-did">
+            <Beside>
               {agentName((step.tool === "hand_over_thread" && handedTo(step.given.agent)) || task.agent)} in {repo.name.split("/").pop()}
-            </span>
+            </Beside>
             <StatusMark status={taskNeed(task, annotations)} />
           </>,
           () => go({ kind: "task", repo: repo.path, task: task.id }),
@@ -900,9 +945,9 @@ const StepSay = memo(function StepSay({
         <p className="tp-say-text">{text}</p>
       )}
       {onGoOn && (
-        <button type="button" className="cb-chip tp-go-on" onClick={onGoOn}>
+        <Button size="sm" variant="outline" className="tp-go-on" onClick={onGoOn}>
           Go on from here
-        </button>
+        </Button>
       )}
       {forkAt && (
         <button type="button" className="tp-fork" title="Start a new task from here; this one stays as it is" aria-label="Fork from here" onClick={() => onFork(forkAt)}>
@@ -955,7 +1000,30 @@ function StepSaying({ text, findFile, onGrow }: { text: string; findFile?: FindF
 
 /** How far down each conversation was read: opening a file from it, or
  *  coming back, shows the same lines in the same place. */
-const readTo = new Map<string, { top: number; end: boolean; width: number; step: number; off: number }>();
+interface ReadTo {
+  top: number;
+  end: boolean;
+  width: number;
+  height: number;
+  /** The step at the top, and how far it stood from the edge as the person left
+   *  it: read again each time it was put back, parts of a pixel added up. */
+  step: number;
+  off: number;
+  /** What lies below the window, while the whole of the box at the end is in
+   *  sight: that one stays there as the window changes its size. */
+  under: number | null;
+}
+const readTo = new Map<string, ReadTo>();
+const underBox = (el: HTMLElement) => {
+  const box = el.querySelector(".tv-box")?.getBoundingClientRect();
+  const { top, bottom } = el.getBoundingClientRect();
+  return box && box.top >= top && box.bottom <= bottom ? el.scrollHeight - el.scrollTop - el.clientHeight : null;
+};
+const atTop = (el: HTMLElement) => {
+  const edge = el.getBoundingClientRect().top;
+  const step = Math.max(0, [...el.children].findIndex((x) => x.getBoundingClientRect().bottom > edge));
+  return { step, off: (el.children[step]?.getBoundingClientRect().top ?? edge) - edge };
+};
 
 export function StepList({
   events: all,
@@ -975,6 +1043,7 @@ export function StepList({
   turns,
   onForkAt,
   tail,
+  acted,
   taskId = "",
   agent,
   onAnswer,
@@ -1013,6 +1082,9 @@ export function StepList({
   onForkAt?: (message: string) => void;
   /** What comes after the last step, such as the line to write on. */
   tail?: React.ReactNode;
+  /** The last that the person did there themselves, such as a command: the
+   *  list goes to its end for it, as for words they send. */
+  acted?: unknown;
   /** The task shown, for a page opened at one of its steps. */
   taskId?: string;
   agent?: string;
@@ -1038,12 +1110,23 @@ export function StepList({
   const setInside = useCallback((call: string | null) => (enter.current ?? setEntered)(call), []);
   const listRef = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
+  /** Where it was put back to, until the person moves it. Close to the end there,
+   *  it does not go on to the end: that may not all have come yet. */
+  const held = useRef(NaN);
+  const isHeld = (el: HTMLElement) => Math.abs(el.scrollTop - held.current) < 1;
+  const atEnd = (el: HTMLElement) => !isHeld(el) && el.scrollHeight - el.scrollTop - el.clientHeight < 24;
   const back = useRef(readTo.get(taskId));
   useLayoutEffect(() => {
     if (!back.current || !listRef.current) return;
     listRef.current.scrollTop = back.current.top;
+    // The page and the panel beside a file end differently. If the reply box
+    // takes focus before the first resize, keep the step being read, not the
+    // other view's distance to the bottom. The size observer measures this
+    // box for subsequent resizes.
+    back.current.under = null;
     // One that fit whole, and is at rest, stays at its top.
     stick.current = back.current.end && (running || back.current.top > 0);
+    if (!stick.current) held.current = listRef.current.scrollTop;
   }, []);
   /** How high the steps stood when they were last looked at. */
   const high = useRef(0);
@@ -1056,6 +1139,7 @@ export function StepList({
   const movedUp = useRef(-Infinity);
   const byHand = (up = true) => {
     moved.current = performance.now();
+    held.current = NaN;
     if (up) movedUp.current = moved.current;
   };
   const justMoved = useCallback(() => performance.now() - moved.current < 400, []);
@@ -1077,48 +1161,30 @@ export function StepList({
     high.current = el.scrollHeight;
     if (!inSight(el)) el.scrollTop = el.scrollHeight;
     put.current = el.scrollTop;
+    held.current = NaN;
   }, []);
   const bare = missing && events.length === 0;
   const settle = useLongList(listRef, justMoved, bare);
-  // At the end it stays at the end, whatever there folds, grows or comes late:
-  // the box the person writes in does not slip out of the window.
-  useLayoutEffect(() => {
-    if (stick.current) toEnd();
-  });
-  useLayoutEffect(() => {
-    const el = listRef.current;
-    if (!el) return;
-    const sizes = new ResizeObserver(() => {
-      if (stick.current) return toEnd();
-      high.current = el.scrollHeight;
-      stick.current = el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-    });
-    // By its border box, so that a step's own padding counts as it growing.
-    const watch = (step: Element) => sizes.observe(step, { box: "border-box" });
-    const steps = new MutationObserver((changes) => {
-      for (const change of changes) {
-        for (const gone of change.removedNodes) if (gone instanceof Element) sizes.unobserve(gone);
-        for (const come of change.addedNodes) if (come instanceof Element) watch(come);
-      }
-    });
-    sizes.observe(el);
-    for (const step of el.children) watch(step);
-    steps.observe(el, { childList: true });
-    return () => {
-      sizes.disconnect();
-      steps.disconnect();
-    };
-  }, [bare, toEnd]);
   // Where a file beside it changes its width, its lines break elsewhere; the
-  // step that was at the top stays there.
+  // step that was at the top stays there. The box that is written in stays in
+  // sight instead, also in a window that is made less tall. This comes before
+  // anything asks whether the list stands at its end: a shorter one is cut to
+  // its end by the browser, and would be taken there for good.
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el || !taskId) return;
-    const keep = (was: { step: number; off: number }) => {
+    const inBox = (was: ReadTo) => was.under !== null && !!el.querySelector(".tv-box")?.contains(document.activeElement);
+    const keep = (was: ReadTo) => {
       const step = el.children[was.step] as HTMLElement | undefined;
       if (stick.current) {
         if (!inSight(el)) el.scrollTop = el.scrollHeight;
-      } else if (step) el.scrollTop += step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
+        return;
+      }
+      if (inBox(was)) {
+        el.scrollTop = el.scrollHeight - el.clientHeight - was.under!;
+        Object.assign(was, atTop(el));
+      } else if (step) scrollOn(el, step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off);
+      held.current = el.scrollTop;
     };
     // While an edge is dragged only the steps near the window break their lines
     // anew; the others keep their height until it is let go.
@@ -1144,10 +1210,11 @@ export function StepList({
     };
     const watch = new ResizeObserver(() => {
       const was = readTo.get(taskId);
-      if (!was || was.width === el.clientWidth) return;
-      was.width = el.clientWidth;
+      if (!was || (was.width === el.clientWidth && was.height === el.clientHeight)) return;
+      const rewrapped = was.width !== el.clientWidth;
+      [was.width, was.height] = [el.clientWidth, el.clientHeight];
       if (!resting.length && document.documentElement.classList.contains("is-resizing")) rest();
-      keep(was);
+      if (rewrapped || inBox(was)) keep(was);
     });
     watch.observe(el);
     window.addEventListener("pointerup", wake);
@@ -1157,7 +1224,41 @@ export function StepList({
       window.removeEventListener("pointerup", wake);
       window.removeEventListener("pointercancel", wake);
     };
-  }, [taskId]);
+  }, [bare, taskId]);
+  // At the end it stays at the end, whatever there folds, grows or comes late:
+  // the box the person writes in does not slip out of the window.
+  useLayoutEffect(() => {
+    if (stick.current) toEnd();
+  });
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const sizes = new ResizeObserver(() => {
+      if (stick.current) return toEnd();
+      high.current = el.scrollHeight;
+      stick.current = el.scrollTop > 0 && atEnd(el);
+      // No scroll tells of these: a step that grew may have pushed the box out of
+      // the window, and a conversation that fits whole has it in sight, which one
+      // beside a file, where it was seen last, had not.
+      const was = readTo.get(taskId);
+      if (was) was.under = underBox(el);
+    });
+    // By its border box, so that a step's own padding counts as it growing.
+    const watch = (step: Element) => sizes.observe(step, { box: "border-box" });
+    const steps = new MutationObserver((changes) => {
+      for (const change of changes) {
+        for (const gone of change.removedNodes) if (gone instanceof Element) sizes.unobserve(gone);
+        for (const come of change.addedNodes) if (come instanceof Element) watch(come);
+      }
+    });
+    sizes.observe(el);
+    for (const step of el.children) watch(step);
+    steps.observe(el, { childList: true });
+    return () => {
+      sizes.disconnect();
+      steps.disconnect();
+    };
+  }, [bare, toEnd, taskId]);
   const { folded } = useTalkPlan(taskId);
   const said = useMemo(() => [0, ...events.filter((e) => e.kind === "you").map((e) => e.seq)], [events]);
   const turnOf = (seq: number) => said.filter((s) => s <= seq).pop() ?? 0;
@@ -1171,7 +1272,7 @@ export function StepList({
     const el = listRef.current;
     anchor.current = null;
     if (!was || !el) return;
-    el.scrollTop += (mine(was.turn)?.getBoundingClientRect().top ?? was.top) - was.top;
+    scrollOn(el, (mine(was.turn)?.getBoundingClientRect().top ?? was.top) - was.top);
   }, [away]);
   /** Where a jump scrolled to: while it stays there its message is the one
    *  being read, however late the browser says that it scrolled. */
@@ -1274,6 +1375,12 @@ export function StepList({
     }
     if (stick.current) toEnd();
   }, [events, toEnd]);
+  useEffect(() => {
+    if (!acted) return;
+    stick.current = true;
+    moved.current = -Infinity;
+    toEnd();
+  }, [acted, toEnd]);
   const follow = useCallback(() => {
     if (stick.current) toEnd();
   }, [toEnd]);
@@ -1480,7 +1587,11 @@ export function StepList({
       }}
       onScroll={(ev) => {
         const el = ev.currentTarget;
-        const end = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        // A scroll the browser made for another size is not the person's.
+        const was = readTo.get(taskId);
+        const { width, height } = was ?? { width: el.clientWidth, height: el.clientHeight };
+        if (width !== el.clientWidth || height !== el.clientHeight) return;
+        const end = atEnd(el);
         // Steps that fold pull the list up before what follows them has grown:
         // that scroll is not the person's. Theirs counts even as steps grow.
         if (!end && stick.current && el.scrollHeight !== high.current && !justLeft()) return toEnd();
@@ -1489,13 +1600,8 @@ export function StepList({
         if (!taskId) return;
         mark();
         tellHead.current();
-        // A scroll the browser made for a new width is not the person's.
-        const width = readTo.get(taskId)?.width ?? el.clientWidth;
-        if (width !== el.clientWidth) return;
-        const edge = el.getBoundingClientRect().top;
-        const step = Math.max(0, [...el.children].findIndex((x) => x.getBoundingClientRect().bottom > edge));
-        const off = (el.children[step]?.getBoundingClientRect().top ?? edge) - edge;
-        readTo.set(taskId, { top: el.scrollTop, end: stick.current, width, step, off });
+        const { step, off } = was && isHeld(el) ? was : atTop(el);
+        readTo.set(taskId, { top: el.scrollTop, end: stick.current, width, height, step, off, under: underBox(el) });
       }}
     >
       {lead}
@@ -1747,47 +1853,69 @@ export function Checks({ checks, onAgain, repo }: { checks: NonNullable<Task["ch
         </span>
       </div>
     );
+  const result = (
+    <>
+      {ok ? <CircleCheck /> : off ? <CircleDashed /> : <AlertTriangle />}
+      <span>
+        {checks.command ? <span className="mono">{checks.command}</span> : "Tests"}: {checks.summary || checks.status}
+      </span>
+    </>
+  );
   return (
     <div className={cn("tp-checks", ok ? "is-ok" : off ? "is-off" : "is-bad")}>
-      <button type="button" className="tp-checks-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        {ok ? <CircleCheck /> : off ? <CircleDashed /> : <AlertTriangle />}
-        <span>
-          {checks.command ? <span className="mono">{checks.command}</span> : "Tests"}: {checks.summary || checks.status}
-        </span>
-        {checks.output && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
-      </button>
-      {!ok && onAgain && (
-        <button
-          type="button"
-          className="tp-checks-again"
-          onClick={() => {
-            setAgain(true);
-            void onAgain().finally(() => setAgain(false));
-          }}
-        >
-          Run again
-        </button>
+      <div className="tp-checks-line">
+        {checks.output ? (
+          <button type="button" className="tp-checks-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+            {result}
+            <ChevronRight className="tp-group-chev" aria-hidden="true" />
+          </button>
+        ) : (
+          <span className="tp-checks-head">{result}</span>
+        )}
+        {!ok && onAgain && (
+          <button
+            type="button"
+            className="tp-checks-again"
+            onClick={() => {
+              setAgain(true);
+              void onAgain().finally(() => setAgain(false));
+            }}
+          >
+            Run again
+          </button>
+        )}
+        {!ok && repo && wantsPython(checks) && (
+          <button type="button" className="tp-checks-again" onClick={() => choosePython(repo)}>
+            Choose Python
+          </button>
+        )}
+      </div>
+      {open && checks.output && (
+        <div className="tp-tool-body">
+          <ToolOutput output={checks.output} />
+        </div>
       )}
-      {!ok && repo && wantsPython(checks) && (
-        <button type="button" className="tp-checks-again" onClick={() => choosePython(repo)}>
-          Choose Python
-        </button>
-      )}
-      {open && checks.output && <pre className="tp-checks-out">{checks.output}</pre>}
     </div>
   );
 }
 
 type DiffHunk = Hunk;
 
+/** The change of each task as it was last read: going back to one opens with it.
+ *  What is said at the end of its conversation hangs on the change, and came in a
+ *  moment later, over the box one had begun to write in. */
+const lastRead = new Map<string, { files: Changed[]; hunks: DiffHunk[]; pulled: Pulled | null }>();
+
 /** The files a task changed so far, from its worktree's diff: asked again
  *  after each edit, and now and then for what its commands changed. One that
  *  ended with `nothing` changed says so itself, whatever was read before. */
 function useChangedFiles(repo: string, base: string | null, running: boolean, nothing: boolean, turn = false, edits = 0) {
   const { call } = useStore();
-  const [files, setFiles] = useState<Changed[] | null>(null);
-  const [pulled, setPulled] = useState<Pulled | null>(null);
-  const [hunks, setHunks] = useState<DiffHunk[]>([]);
+  const asked = `${base}/diff${turn ? "?turn=1" : ""}`;
+  const key = `${repo} ${asked}`;
+  const [files, setFiles] = useState<Changed[] | null>(() => lastRead.get(key)?.files ?? null);
+  const [pulled, setPulled] = useState<Pulled | null>(() => lastRead.get(key)?.pulled ?? null);
+  const [hunks, setHunks] = useState<DiffHunk[]>(() => lastRead.get(key)?.hunks ?? []);
   useEffect(() => {
     if (!base) return;
     if (nothing) {
@@ -1800,9 +1928,8 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, no
     // An empty list from before is asked for again, not shown as the answer.
     setFiles((was) => (was?.length ? was : null));
     const load = () =>
-      call<{ hunks: DiffHunk[]; pulled?: Pulled }>(repo, "GET", `${base}/diff${turn ? "?turn=1" : ""}`)
+      call<{ hunks: DiffHunk[]; pulled?: Pulled }>(repo, "GET", asked)
         .then((r) => {
-          if (!alive) return;
           const by = new Map<string, Changed>();
           for (const h of r.hunks ?? []) {
             const f = by.get(h.path) ?? { path: h.path, added: 0, deleted: 0, pulled: h.pulled };
@@ -1810,9 +1937,12 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, no
             f.deleted += h.deleted;
             by.set(h.path, f);
           }
-          setFiles([...by.values()]);
-          setHunks(r.hunks ?? []);
-          setPulled(r.pulled ?? null);
+          const now = { files: [...by.values()], hunks: r.hunks ?? [], pulled: r.pulled ?? null };
+          keepLatest(lastRead, key, now);
+          if (!alive) return;
+          setFiles(now.files);
+          setHunks(now.hunks);
+          setPulled(now.pulled);
         })
         .catch(() => alive && setFiles((was) => was ?? []));
     void load();
@@ -1823,7 +1953,7 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, no
       window.clearInterval(timer);
     };
     // An edit just made shows at once, not at the next look.
-  }, [repo, base, running, nothing, turn, edits, call]);
+  }, [repo, base, asked, key, running, nothing, edits, call]);
   return { files, hunks, pulled };
 }
 
@@ -1835,43 +1965,13 @@ interface LeftBehind {
 }
 
 /** The documents the change made wrong, checked once the agent rests. */
-function useLeftBehind(repo: string, base: string | null, edits: number): LeftBehind[] {
-  const { call } = useStore();
-  const [docs, setDocs] = useState<LeftBehind[]>([]);
-  useEffect(() => {
-    if (!base) return setDocs([]);
-    let alive = true;
-    void call<{ docs: LeftBehind[] }>(repo, "GET", `${base}/docs`)
-      .then((r) => alive && setDocs(r.docs ?? []))
-      .catch(() => undefined); // an older service has none to give
-    return () => void (alive = false);
-  }, [repo, base, edits, call]);
-  return docs;
-}
+const useLeftBehind = (repo: string, base: string | null, edits: number): LeftBehind[] =>
+  useLookup<{ docs: LeftBehind[] }>(repo, base && `${base}/docs`, edits)?.docs ?? [];
 
 /** The code the change did not touch and may still affect, looked up again
  *  as it edits. */
-export function useReach(repo: string, base: string | null, edits: number): Reached[] {
-  const { call } = useStore();
-  const [places, setPlaces] = useState<Reached[]>([]);
-  useEffect(() => {
-    if (!base) return setPlaces([]);
-    let alive = true;
-    // Edits come in bursts: the last of them is the one worth asking about.
-    const timer = window.setTimeout(
-      () =>
-        void call<{ places: Reached[] }>(repo, "GET", `${base}/reach`)
-          .then((r) => alive && setPlaces(r.places ?? []))
-          .catch(() => undefined), // an older service has none to give
-      600,
-    );
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [repo, base, edits, call]);
-  return places;
-}
+export const useReach = (repo: string, base: string | null, edits: number): Reached[] =>
+  useLookup<{ places: Reached[] }>(repo, base && `${base}/reach`, edits, true)?.places ?? [];
 
 /** Where the agent has been, for the tree beside its conversation. */
 function trailOf(events: TaskEvent[], files: { path: string }[] | null, running: boolean): Trail {
@@ -2163,7 +2263,7 @@ export function TaskView({
   }, [taskId, here]);
   // ⌘L comes back to the box from anywhere on this screen.
   useEffect(() => {
-    const focus = () => box.current?.focus();
+    const focus = () => writeIn(box.current);
     window.addEventListener("codenib:focus-box", focus);
     return () => window.removeEventListener("codenib:focus-box", focus);
   }, []);
@@ -2200,7 +2300,7 @@ export function TaskView({
     place.kind === "page" ? (d?.tree?.docs?.find((p) => p.id === place.page)?.title ?? place.page) : "The project";
   const placeLabel =
     place.kind === "file"
-      ? `${place.file}${place.line ? `:${place.line}` : ""}${place.at ? ` in ${placeName(place.at)}` : ""}`
+      ? linesIn(place.file, place.line, place.end)
       : pageTitle;
   const openPlace = () => {
     if (place.kind === "file")
@@ -2250,7 +2350,8 @@ export function TaskView({
     [...staleDocs, ...reached].map((p) => {
       const names = wrong.get(p.path)?.broken.map((b) => b.text);
       const id = repoDocs.find((doc) => doc.path === p.path)?.id ?? p.id;
-      return [id, { ...p, id, tag: names ? `still says ${names[0]}` : changedPaths.has(p.path) ? "updated" : "may be stale" }];
+      const tag = names ? <>still says <code>{names[0]}</code></> : changedPaths.has(p.path) ? "updated" : "may be stale";
+      return [id, { ...p, id, tag }];
     }),
   );
   for (const e of events)
@@ -2329,7 +2430,7 @@ export function TaskView({
       const ran = await call<Run>(repo, "POST", `${base}/run`, { command });
       setRuns((was) => [...was.slice(-4), ran]);
       setText("");
-      const tail = ran.output.replace(/\s+$/, "").split("\n").slice(-RUN_QUOTE_LINES).join("\n");
+      const tail = ran.output.replace(/^(?:[ \t]*\n)+|\s+$/g, "").split("\n").slice(-RUN_QUOTE_LINES).join("\n");
       const said = `$ ${ran.command}${tail ? `\n${tail}` : ""}${ran.exit ? `\n(exit ${ran.exit})` : ""}`;
       setQuote((was) => (was ? `${was}\n${said}` : said));
     } catch (e) {
@@ -2398,7 +2499,7 @@ export function TaskView({
   };
   const stop = () => {
     // What waited was for later; stopping comes first, so it is in the box again.
-    void act(() => call(repo, "POST", `${base}/stop`), "Stopped");
+    void act(() => call(repo, "POST", `${base}/stop`));
     if (waiting) void takeWaiting();
   };
   // A path in the conversation opens beside it, at the line named.
@@ -2416,7 +2517,7 @@ export function TaskView({
               onEdit={() => {
                 const { paths } = splitPictures(text);
                 setText(joinPictures(`/goal ${session.goal!.text}`, paths));
-                box.current?.focus();
+                writeIn(box.current);
               }}
               onClear={() => {
                 if (!running) return void say("/goal clear");
@@ -2435,7 +2536,7 @@ export function TaskView({
                 <dd>
                   {place.kind === "none" ? placeLabel : <button
                     type="button"
-                    className="sb-link tv-where"
+                    className={cn("sb-link tv-where", place.kind === "file" && "mono")}
                     onClick={openPlace}
                     title={place.kind === "file" ? "Show the file beside the answer" : "Open where it was asked"}
                   >
@@ -2451,6 +2552,7 @@ export function TaskView({
                       </Fragment>
                     ))}
                   </button>}
+                  {place.kind === "file" && place.at && ` in ${placeName(place.at)}`}
                 </dd>
                 <dt>Agent</dt>
                 <dd>
@@ -2458,11 +2560,11 @@ export function TaskView({
                   {modelLabel(task.model, task.effort) ? ` · ${modelLabel(task.model, task.effort)}` : ""}
                 </dd>
                 <dt>Asked</dt>
-                <dd>{since(task.created)}</dd>
+                <dd>{agoSaid(task.created)}</dd>
                 {task.finished && task.status === "done" && (
                   <>
                     <dt>Answered</dt>
-                    <dd>{since(task.finished)}</dd>
+                    <dd>{agoSaid(task.finished)}</dd>
                   </>
                 )}
               </dl>
@@ -2569,7 +2671,7 @@ export function TaskView({
                       onClick={() => (wrong.has(p.path) ? readFile(p.path, wrong.get(p.path)!.broken[0].line) : go({ kind: "page", repo, page: p.id }))}
                       title={wrong.has(p.path) ? wrong.get(p.path)!.broken.map((b) => `${p.path}:${b.line} ${b.reason ?? `still names ${b.text}`}`).join("\n") : `${p.path}${p.sections?.length ? ` (${p.sections.join(", ")})` : ""} links to ${(p.files ?? []).join(", ")}${p.tag ? ", which this change edits" : ""}`}
                     >
-                      <span className="mono tv-path">{p.path}</span>
+                      <FileLabel path={p.path} />
                       {p.tag && <span className="tv-count">{p.tag}</span>}
                     </button>
                   </li>
@@ -2615,7 +2717,7 @@ export function TaskView({
           !e.altKey &&
           (e.target as HTMLElement).matches(".task-view, .tv-events")
         ) {
-          box.current?.focus();
+          writeIn(box.current);
           return;
         }
         // A menu opened from this page bubbles its keys here though it is drawn
@@ -2673,24 +2775,12 @@ export function TaskView({
               <Elapsed since={runSince(events, task.started)} />
             </>
           )}
-          {parentTask && (
-            <>
-              {" · forked from "}
-              <button
-                type="button"
-                className="tv-parent"
-                onClick={() => go({ kind: "task", repo, task: parentTask.id })}
-              >
-                {taskTitle(parentTask, annotations)}
-              </button>
-            </>
-          )}
         </span>
         {/* What failed is said where the eye rests, not only where it happened.
             It stands beside the state and not in it: a narrow bar cuts the
             state's words, never these. */}
         {!running && task.status === "needs_review" && failed && (
-          <span className="tv-failed" title={failed.detail}>
+          <span className="tv-failed" title={`${failed.command}${failed.ended}`}>
             {failed.words}
           </span>
         )}
@@ -2698,6 +2788,21 @@ export function TaskView({
           <span className="tv-sum" title={`${plural(ownFiles.length, "file", "files")} changed`}>
             <span className="is-add">+{ownFiles.reduce((n, f) => n + f.added, 0)}</span>{" "}
             {ownFiles.some((f) => f.deleted) && <span className="is-del">−{ownFiles.reduce((n, f) => n + f.deleted, 0)}</span>}
+          </span>
+        )}
+        {parentTask && (
+          <span className="tv-forked">
+            <span>
+              forked from
+              <button
+                type="button"
+                className="sb-link tv-parent"
+                title={taskTitle(parentTask, annotations)}
+                onClick={() => go({ kind: "task", repo, task: parentTask.id })}
+              >
+                {taskTitle(parentTask, annotations)}
+              </button>
+            </span>
           </span>
         )}
         <span className="tv-by">
@@ -2761,6 +2866,7 @@ export function TaskView({
           <StepList
             className="tv-events ag-steps"
             taskId={taskId}
+            acted={runs[runs.length - 1]}
             inside={inside}
             onInside={inside === undefined ? undefined : (call) => go({ kind: "task", repo, task: taskId, ...(call ? { inside: call } : {}) })}
             events={shownEvents} saying={saying} doing={doing}
@@ -2779,7 +2885,7 @@ export function TaskView({
               task.kind === "change" && task.branch
                 ? (message) => {
                     setForkAt(message);
-                    box.current?.focus();
+                    writeIn(box.current);
                   }
                 : undefined
             }
@@ -2801,7 +2907,7 @@ export function TaskView({
                     onPoint={(held) => {
                       const said = `${held.path}:${held.line}, ${Math.round(held.share * 100)}% of the time\n${held.text}`;
                       setQuote((was) => (was ? `${was}\n${said}` : said));
-                      box.current?.focus();
+                      writeIn(box.current);
                     }}
                     onKeep={task.worktree ? keepVersion : undefined}
                     working={running}
@@ -2834,17 +2940,9 @@ export function TaskView({
                   />
                 )}
                 {runs.length > 0 && (
-                  <div className="tv-runs" aria-label="Commands you ran">
+                  <div className="tp-tools tv-runs" role="group" aria-label="Commands you ran">
                     {runs.map((r, i) => (
-                      <details key={i} className={cn("tv-run", r.exit !== 0 && "is-bad")} open={i === runs.length - 1}>
-                        <summary>
-                          <span className="mono tv-run-cmd">$ {r.command}</span>
-                          <span className="tv-run-meta">
-                            {r.timed_out ? "stopped after 2 min" : r.exit === 0 ? "ok" : `exit ${r.exit}`} · {r.seconds}s
-                          </span>
-                        </summary>
-                        <pre className="tv-run-out">{(r.truncated ? "…\n" : "") + (r.output || "(no output)")}</pre>
-                      </details>
+                      <OwnRun key={i} run={r} last={i === runs.length - 1} />
                     ))}
                   </div>
                 )}
@@ -2864,10 +2962,8 @@ export function TaskView({
                       : running
                       ? workingHint(task, agentName(task.agent))
                       : planWaits(task)
-                        ? "Go ahead, or say what to change in the plan"
-                        : canRun
-                          ? "Write here to follow up · @ file, / command, ! shell"
-                          : "Write here to follow up · @ file, / command"
+                        ? ["Go ahead, or say what to change", "Go ahead, or change it"]
+                        : [`Follow up · @ file, / command${canRun ? ", ! shell" : ""}`, "Follow up"]
                   }
                   canSend={!busy && !(canRun && text.trim() === "!")}
                   sendLabel={command ? "Run" : "Send"}
@@ -2928,7 +3024,7 @@ export function TaskView({
                       type="button"
                       role="tab"
                       aria-selected={path === shown}
-                      className="tv-tab-name mono"
+                      className="tv-tab-name"
                       onClick={() => setShown(path)}
                       onAuxClick={(e) => e.button === 1 && closeTab(path)}
                       title={path}

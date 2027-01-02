@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { goesOn } from "@/hooks/use-box";
 import { pick, showOnScreen } from "@/lib/agent";
 import { message } from "@/lib/backend";
 import { PAGE, WHOLE_LINES, cachedDocument, cachedText, fileKey, filePages, joinPages, pagePaths, rawPath, readDocument, readPages, readText, rememberText } from "@/lib/fileCache";
@@ -12,13 +13,16 @@ import { showSource, showsSource, takeWanted, wantTool, type LineTool } from "@/
 import { placeOf } from "@/lib/openFiles";
 import { useShown, withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
+import { day, longAgo } from "@/lib/when";
 import { CODE_VIEW, flipCodeView, useCodeView } from "@/lib/codeView";
+import { titleFirst } from "@/lib/markdownPlugins";
 import { seekStep } from "@/lib/wrote";
 import type { LineNote } from "./blame";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { FileEditor, type EditorHandle, type LineComment } from "./FileEditor";
 import { FileHistory } from "./History";
 import { IconButton } from "./IconButton";
+import { NotOpened } from "./NotOpened";
 import { WroteMark } from "./WroteMark";
 import { Markdown } from "./markdown";
 import { useAnnotate } from "./WikiView";
@@ -40,26 +44,6 @@ interface Blame {
   error?: string;
   runs: { start: number; end: number; sha: string }[];
   commits: Record<string, BlameCommit>;
-}
-
-/** "Nov 28", or "Nov 28, 2025" for another year. */
-function shortDay(iso: string): string {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return "";
-  const year = at.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
-  return at.toLocaleDateString(undefined, { month: "short", day: "numeric", year });
-}
-
-/** "3 days ago", "1 month ago": how old a line's last change is. */
-function longAgo(iso: string): string {
-  const then = Date.parse(iso);
-  if (!Number.isFinite(then)) return "";
-  const days = Math.floor((Date.now() - then) / 86_400_000);
-  const say = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
-  if (days < 1) return "today";
-  if (days < 30) return say(days, "day");
-  if (days < 365) return say(Math.floor(days / 30), "month");
-  return say(Math.floor(days / 365), "year");
 }
 
 /** Who last changed each line of a file's text, as it is on disk. */
@@ -104,7 +88,7 @@ function useBlame(repo: string, file: string, at: string, text: string | null) {
           when: c.uncommitted ? "now" : ago(c.date),
           ...(c.uncommitted
             ? { text: `${who}, not committed`, title: `Not committed yet${in_}` }
-            : { text: `${who}, ${longAgo(c.date)}`, title: `${c.subject}\n${c.author} · ${shortDay(c.date)} · ${c.sha.slice(0, 10)}${in_}` }),
+            : { text: `${who}, ${longAgo(c.date)}`, title: `${c.subject}\n${c.author} · ${day(c.date)} · ${c.sha.slice(0, 10)}${in_}` }),
         };
         made.set(c.sha, note);
         return note;
@@ -127,6 +111,7 @@ function PictureFile({ repo, file, at }: { repo: string; file: string; at: strin
   const [shown, setShown] = useState<{ url: string; bytes: number } | null>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [error, setError] = useState("");
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!api) return;
     const key = `${repo}\0${at}\0${file}`;
@@ -149,8 +134,8 @@ function PictureFile({ repo, file, at }: { repo: string; file: string; at: strin
     };
     // The file names the picture; the API path only changes with the service.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, file, at, !!api]);
-  if (error) return <p className="file-error">{error}</p>;
+  }, [repo, file, at, !!api, tries]);
+  if (error) return <NotOpened what="This picture" why={error} onAgain={() => setTries((n) => n + 1)} />;
   const kb = shown ? (shown.bytes < 1024 ? `${shown.bytes} B` : `${Math.round(shown.bytes / 1024)} KB`) : "";
   return (
     <figure className="file-picture">
@@ -165,7 +150,7 @@ function PictureFile({ repo, file, at }: { repo: string; file: string; at: strin
           <span className="file-picture-wait" aria-label="Reading the picture" />
         )}
       </div>
-      <figcaption className="file-note-where mono">{size ? `${size.w} × ${size.h} · ${kb}` : kb}</figcaption>
+      <figcaption className="mono">{size ? `${size.w} × ${size.h} · ${kb}` : kb}</figcaption>
     </figure>
   );
 }
@@ -176,6 +161,7 @@ function MarkdownFile({ repo, file, at, checkout }: { repo: string; file: string
   const path = repoPath(d, withPlace(`/files/markdown?path=${encodeURIComponent(file)}`, at));
   const [text, setText] = useState<string | null>(() => cachedDocument(repo, path) ?? null);
   const [error, setError] = useState("");
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!path) return;
     let live = true;
@@ -190,12 +176,12 @@ function MarkdownFile({ repo, file, at, checkout }: { repo: string; file: string
     };
     // Read again when the file or the Wiki's view of the tree changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, file, at, !!path, d?.info?.id]);
-  if (error) return <p className="file-error">{error}</p>;
-  if (text === null) return <p className="file-note-where">Reading {file.split("/").pop()}…</p>;
+  }, [repo, file, at, !!path, d?.info?.id, tries]);
+  if (error) return <NotOpened what="This document" why={error} onAgain={() => setTries((n) => n + 1)} />;
+  if (text === null) return <p className="empty-wait">Reading {file.split("/").pop()}…</p>;
   return (
     <article className="article md-file">
-      <Markdown text={text} repo={repo} at={at} onPage={(page) => go({ kind: "page", repo, page, checkout })} />
+      <Markdown whole text={titleFirst(text)} repo={repo} at={at} onPage={(page) => go({ kind: "page", repo, page, checkout })} />
     </article>
   );
 }
@@ -249,7 +235,11 @@ function useText(repo: string, file: string, at: string, want: boolean) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repo, path, tree, working, asked, upTo, status]);
   const saved = useCallback((now: string) => (path && rememberText(repo, path, now), setText(now)), [repo, path]);
-  return { text, part, error, saved, showMore: () => setUpTo((n) => n + 5 * PAGE) };
+  const again = () => {
+    setError("");
+    setAsked((n) => n + 1);
+  };
+  return { text, part, error, again, saved, showMore: () => setUpTo((n) => n + 5 * PAGE) };
 }
 
 /** What the file defines, for the path bar: the class and function the
@@ -467,7 +457,7 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
   const where = placeOf(repo, checkout);
   const [asSource, setAsSource] = useState(() => showsSource(where, file));
   const rendered = markdown && !asSource && line == null;
-  const { text, part, error, saved, showMore } = useText(repo, file, at, !picture);
+  const { text, part, error, again, saved, showMore } = useText(repo, file, at, !picture);
   const disk = text ?? part?.text ?? null;
   const readOnly = shown.disk === null || text === null;
   const editor = useRef<EditorHandle>(null);
@@ -615,7 +605,9 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
       {aboutOpen && about}
       {history && (
         <div className="file-drawer">
-          <FileHistory repo={repo} file={file} at={at} bare onCommit={showCommit} />
+          <div className="file-past" ref={goesOn}>
+            <FileHistory repo={repo} file={file} at={at} bare onCommit={showCommit} />
+          </div>
           <IconButton label="Close" onClick={() => setHistory(false)}>
             <X />
           </IconButton>
@@ -672,7 +664,8 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
           />
         </>
       ) : (
-        <p className="file-wait">{error || ""}</p>
+        // Blank while it is read, which takes a moment: words would flash.
+        error && <NotOpened what="This file" why={error} onAgain={again} />
       )}
     </div>
   );

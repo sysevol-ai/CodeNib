@@ -1,5 +1,6 @@
 import { CornerDownRight, CornerUpLeft } from "lucide-react";
-import { useContext, useState } from "react";
+import { useContext, useRef, useState } from "react";
+import { useCut } from "@/hooks/use-box";
 import type { TaskEvent } from "@/lib/model";
 import { threadAt } from "@/lib/machines";
 import { useStore } from "@/lib/store";
@@ -15,6 +16,8 @@ export function StepLetter({ e, findFile }: { e: TaskEvent; findFile?: FindFile 
   const [whole, setWhole] = useState(false);
   const text = (e.text ?? "").trim();
   const long = text.length > 420 || text.split("\n").length > 7;
+  const words = useRef<HTMLDivElement>(null);
+  const cut = useCut(words, text, whole);
   const known = !repo || !e.thread
     ? null
     : e.thread.includes("--")
@@ -36,10 +39,10 @@ export function StepLetter({ e, findFile }: { e: TaskEvent; findFile?: FindFile 
           <span>{e.name || "another thread"}</span>
         )}
       </p>
-      <div className="tp-letter-text note-md" data-cut={long && !whole ? "yes" : undefined}>
+      <div ref={words} className="tp-letter-text note-md" data-clamped={long && !whole ? "yes" : undefined} data-cut={cut && !whole ? "yes" : undefined}>
         <Markdown text={text} findFile={findFile} />
       </div>
-      {long && (
+      {cut && (
         <button type="button" className="sb-link tp-letter-more" onClick={() => setWhole((w) => !w)}>
           {whole ? "Show less" : "Show all of it"}
         </button>

@@ -772,7 +772,10 @@ and without one it looks on your login shell's `PATH`, then in `~/.local/bin`,
 `app/tools/window-check.sh <out-dir> [codenib command]` does all of the following
 on a small repository with a changed worktree and checks the workbench's
 screens, and one task from its first words to its change, answered by a
-stand-in for the agent (`app/tools/stub-agent.py`); the Desktop workflow runs it in WebKit, the engine of the app's
+stand-in for the agent (`app/tools/stub-agent.py`). It then opens the parts that
+no stand-in makes, such as a thread that failed or a sign-in, with answers in
+the service's place (`app/tools/window-parts.py`), in a wide window and in the
+smallest one. The Desktop workflow runs it in WebKit, the engine of the app's
 window, against the app's own CodeNib, and keeps the screenshots.
 
 To check the window without a Mac, run `codenib wiki <repo> --no-open --api-port <port>`,
