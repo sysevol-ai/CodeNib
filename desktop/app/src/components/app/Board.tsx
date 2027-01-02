@@ -127,6 +127,9 @@ export function Board({ rows, every, items, words, open, archive, repos, project
   const named = !project && projects.length > 1;
 
   const [held, setHeld] = useState<Held | null>(null);
+  /** The same from the first moment: WebKit asks a column at once whether it
+   *  takes the card, before the board is drawn with it held, and a no ends it. */
+  const holding = useRef<Held | null>(null);
   const [over, setOver] = useState<Column | null>(null);
   /** The card the held one would stand before; "" for the end. */
   const [before, setBefore] = useState("");
@@ -173,6 +176,7 @@ export function Board({ rows, every, items, words, open, archive, repos, project
   };
 
   const drop = (to: Column) => {
+    const held = holding.current;
     const does = dropped(held, to);
     if (held && "card" in held) {
       if (does === "place") place(held.repo, held.card);
@@ -188,6 +192,7 @@ export function Board({ rows, every, items, words, open, archive, repos, project
     letGo();
   };
   const letGo = () => {
+    holding.current = null;
     setHeld(null);
     setOver(null);
     setBefore("");
@@ -197,8 +202,9 @@ export function Board({ rows, every, items, words, open, archive, repos, project
     onDragStart: (e: DragEvent) => {
       e.dataTransfer.effectAllowed = "move";
       e.dataTransfer.setData("application/x-codenib-card", id);
+      holding.current = what;
       // Safari takes the picture of the card first, and only then the change.
-      window.setTimeout(() => setHeld(what));
+      window.setTimeout(() => setHeld(holding.current));
     },
     onDragEnd: letGo,
   });
@@ -222,7 +228,7 @@ export function Board({ rows, every, items, words, open, archive, repos, project
             className={cn("board-col", does && "takes", does && over === key && "is-over")}
             aria-label={label}
             onDragOver={(e) => {
-              if (!does) return;
+              if (!dropped(holding.current, key)) return;
               e.preventDefault();
               e.dataTransfer.dropEffect = "move";
               setOver(key);
@@ -230,7 +236,7 @@ export function Board({ rows, every, items, words, open, archive, repos, project
             }}
             onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver((was) => (was === key ? null : was))}
             onDrop={(e) => {
-              if (!does) return;
+              if (!dropped(holding.current, key)) return;
               e.preventDefault();
               drop(key);
             }}
@@ -288,7 +294,7 @@ export function Board({ rows, every, items, words, open, archive, repos, project
                     source={item.from === "docs" || item.from === "github" ? item : undefined}
                     project={named && item.repoName}
                     mark={<StatusMark status={item.need} still={item.seen} />}
-                    title={item.title}
+                    title={item.from === "github" ? item.title.trim().split("\n", 1)[0].replace(/`([^`]+)`/g, "$1") : item.title}
                     detail={[item.from !== "versions" && item.kind, item.detail].filter(Boolean).join(" · ")}
                     end={item.archive && <ArchiveIt title={item.title} onClick={item.archive} />}
                   />
@@ -422,7 +428,7 @@ function Item({ id, className, project, kind, source, title, detail, mark, end, 
           {mark}
           <span>{title}</span>
         </span>
-        <span className="board-detail">{detail}</span>
+        <span className="board-detail">{detail.replace(/ · /g, "\u00a0· ")}</span>
         {children}
       </div>
       {source?.from && <Source from={source.from} kind={source.kind} />}

@@ -436,15 +436,16 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
             </>
           )}
         </span>
-        {onCancel && (
-          <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
-            Cancel
-          </Button>
-        )}
+        {/* Before the keys, which stay where they are. */}
         {busy && fork && (
           <span className="nt-state" role="status">
             Starting…
           </span>
+        )}
+        {onCancel && (
+          <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
+            Cancel
+          </Button>
         )}
         {fork && sendKey}
       </div>

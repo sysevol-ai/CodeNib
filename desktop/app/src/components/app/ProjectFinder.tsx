@@ -9,18 +9,9 @@ import { CommandGroup, CommandItem } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
 import { backend, message, type GitHubLookup, type GitHubRepository, type RepoView } from "@/lib/backend";
 import { useStore } from "@/lib/store";
+import { longAgo } from "@/lib/when";
 import { HostSide } from "./Checkouts";
 import { IconButton } from "./IconButton";
-
-function ago(iso: string | null): string {
-  if (!iso) return "";
-  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
-  if (days < 1) return "today";
-  if (days === 1) return "yesterday";
-  if (days < 30) return `${days} days ago`;
-  const months = Math.floor(days / 30);
-  return months < 12 ? `${months} mo ago` : `${Math.floor(months / 12)} yr ago`;
-}
 
 /** The person's GitHub list as last fetched, per account: it shows at once
  *  (fetching takes seconds) and is refreshed behind. */
@@ -185,7 +176,7 @@ export function GitHubRows({ it, onSlug }: { it: Found; onSlug: (slug: string) =
         <CommandItem key={r.full_name} value={`gh ${r.full_name}`} onSelect={() => onSlug(r.full_name)}>
           {r.private ? <Lock aria-label="Private" /> : <Github />}
           <span className="op-name">{r.full_name}</span>
-          <span className="op-what">{ago(r.pushed_at)}</span>
+          <span className="op-what">{longAgo(r.pushed_at)}</span>
         </CommandItem>
       ))}
       {!mine && <p className="op-note">{listError || "Reading your repositories…"}</p>}
@@ -213,7 +204,8 @@ export function Step({ title, onBack, children }: { title: string; onBack: () =>
 export function HostStep({ busy, first = "", onBack, onPath }: { busy?: string; first?: string; onBack: () => void; onPath: (path: string) => void }) {
   const [host, setHost] = useState(first);
   const [path, setPath] = useState("");
-  const ready = !busy && !!host && path.startsWith("/");
+  const [bare, setBare] = useState(false);
+  const ready = !busy && !!host && path.startsWith("/") && !bare;
   return (
     <Step title="A folder on another machine" onBack={onBack}>
       <form
@@ -223,7 +215,7 @@ export function HostStep({ busy, first = "", onBack, onPath }: { busy?: string; 
           if (ready) onPath(`${host}:${path.replace(/\/+$/, "") || "/"}`);
         }}
       >
-        <HostSide host={host} setHost={setHost} path={path} setPath={setPath} disabled={!!busy} />
+        <HostSide host={host} setHost={setHost} path={path} setPath={setPath} disabled={!!busy} onBare={setBare} />
         <Button type="submit" className="op-go" disabled={!ready}>
           {busy || "Open"}
         </Button>

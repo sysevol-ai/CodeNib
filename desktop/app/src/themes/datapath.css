@@ -159,7 +159,7 @@
 
 .dp-part-in:hover,
 .dp-part-in.is-on {
-  background: var(--well);
+  background: var(--hover);
 }
 
 .dp-part-name {
@@ -297,7 +297,7 @@
 
 button.dp-cell:hover,
 .dp-cell.is-on {
-  background: var(--well);
+  background: var(--hover);
 }
 
 .dp-cell.is-tight {
@@ -356,8 +356,9 @@ button.dp-cell:hover,
   white-space: nowrap;
 }
 
-.dp-place-at:hover {
-  color: var(--nib);
+.dp-place-at:hover > span {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .dp-why {
@@ -472,7 +473,7 @@ button.dp-cell:hover,
 }
 
 .start-row:hover {
-  background: var(--well);
+  background: var(--hover);
   color: var(--ink);
 }
 
@@ -731,11 +732,6 @@ button.dp-cell:hover,
   background: var(--hover);
 }
 
-.sw-version:focus-visible {
-  outline: 1px solid var(--nib);
-  outline-offset: -1px;
-}
-
 .sw-versions .sw-version-name {
   color: var(--ink);
   font-size: 14px;
@@ -897,16 +893,23 @@ button.dp-cell:hover,
   color: var(--muted-ink);
 }
 
-.ka-link:enabled:hover,
-.ka-entries button:hover,
-.ka-entries button[aria-pressed=true] {
-  color: var(--nib);
+.ka-link:enabled:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .ka-entries button {
   padding: 2px 7px;
   border-radius: 6px;
   background: var(--well);
+}
+
+.ka-entries button:hover {
+  background: var(--hover);
+}
+
+.ka-entries button[aria-pressed=true] {
+  background: var(--plate);
 }
 
 .ka-metrics,
@@ -1239,7 +1242,7 @@ button.dp-cell:hover,
 /* What happened here lately, in one sentence above what waits. */
 .start-lately {
   margin: 0;
-  padding: 0 8px;
+  padding: 0 8px 0 32px;
   color: var(--ink-2);
   font-size: 13px;
   line-height: 20px;
@@ -1375,12 +1378,6 @@ button.dp-cell:hover,
 .sw-read-words {
   fill: var(--ink);
   font-size: 13px;
-}
-
-.sw-chart:focus-visible {
-  outline: 1px solid var(--nib);
-  outline-offset: 4px;
-  border-radius: 6px;
 }
 
 .sw-chart:focus:not(:focus-visible) {

@@ -7,8 +7,8 @@
 An editor's project search: the lines of the person's files that hold the
 words, as they are on disk now, saved edits and new files included. It runs
 ``git grep`` over tracked and untracked files, so ignored files (builds,
-virtual environments) and binary files are left out, and it stops reading
-as soon as it has enough lines to show.
+virtual environments), binary files and CodeNib's own folder are left out, and
+it stops reading as soon as it has enough lines to show.
 """
 
 from __future__ import annotations
@@ -81,6 +81,9 @@ def search_text(
         *([commit] if commit else []),
         "--",
         ".",
+        # What CodeNib keeps of its own work in the project is no part of it:
+        # a machine's name was found in the record of every thread it ran.
+        ":(exclude).codenib",
     ]
     try:
         process = subprocess.Popen(

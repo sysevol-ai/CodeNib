@@ -536,10 +536,13 @@ def main() -> int:
             delta = {"type": "thinking_delta", "thinking": "The price first. " * 6}
             stream(type="content_block_delta", delta=delta)
 
-    def say(*blocks, thought=False):
+    def say(*blocks, thought=False, last=False):
         if not thought:
             think(pause)
-        hear()
+        # What comes in while it gives its answer is for the next turn. Heard at
+        # the end of this one, it was never answered.
+        if not last:
+            hear()
         for block in blocks:
             if block["type"] == "tool_use":
                 begin("tool_use", name=block["name"])
@@ -564,7 +567,7 @@ def main() -> int:
                 event = {"type": "content_block_delta", "delta": delta}
                 emit({"type": "stream_event", "event": event})
                 time.sleep(pause / 30)
-        say(text(words), thought="--include-partial-messages" in argv)
+        say(text(words), thought="--include-partial-messages" in argv, last=True)
 
     def came(ident, content, result, failed=False):
         """A call's result, as Claude Code records it."""

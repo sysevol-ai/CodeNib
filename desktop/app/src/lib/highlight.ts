@@ -18,7 +18,9 @@ import javascript from "highlight.js/lib/languages/javascript";
 import json from "highlight.js/lib/languages/json";
 import kotlin from "highlight.js/lib/languages/kotlin";
 import makefile from "highlight.js/lib/languages/makefile";
+import markdown from "highlight.js/lib/languages/markdown";
 import php from "highlight.js/lib/languages/php";
+import plaintext from "highlight.js/lib/languages/plaintext";
 import python from "highlight.js/lib/languages/python";
 import ruby from "highlight.js/lib/languages/ruby";
 import rust from "highlight.js/lib/languages/rust";
@@ -41,7 +43,11 @@ const cuda = dialect("__global__", "__device__", "__host__", "__shared__", "__co
 const metal = dialect("kernel", "vertex", "fragment", "device", "constant", "threadgroup", "thread", "threadgroup_imageblock", "texture2d", "sampler");
 const opencl = dialect("__kernel", "__global", "__local", "__constant", "__private", "kernel", "global", "local", "constant", "private");
 
+/** Words for a reader. What is known to be prose is never coloured as code. */
+const prose = { markdown, plaintext };
+
 const languages = {
+  ...prose,
   bash,
   c,
   cpp,
@@ -70,6 +76,8 @@ const languages = {
   yaml,
 };
 for (const [name, grammar] of Object.entries(languages)) hljs.registerLanguage(name, grammar);
+/** What a block that does not name its language is guessed to be. */
+const guessed = Object.keys(languages).filter((name) => !(name in prose));
 
 const aliases: Record<string, keyof typeof languages> = {
   "c#": "csharp",
@@ -90,6 +98,8 @@ const aliases: Record<string, keyof typeof languages> = {
   js: "javascript",
   jsx: "javascript",
   make: "makefile",
+  md: "markdown",
+  mdx: "markdown",
   mjs: "javascript",
   patch: "diff",
   console: "bash",
@@ -99,21 +109,25 @@ const aliases: Record<string, keyof typeof languages> = {
   pyi: "python",
   rb: "ruby",
   rs: "rust",
+  rst: "plaintext",
   scss: "css",
   sh: "bash",
   shell: "bash",
   svg: "xml",
+  text: "plaintext",
   toml: "ini",
   zsh: "bash",
   ts: "typescript",
   tsx: "typescript",
+  txt: "plaintext",
   yml: "yaml",
 };
 
 /** A highlight.js language for a file name or a fence's info string. */
 export function languageFor(nameOrFence?: string | null): string {
   const raw = (nameOrFence ?? "").trim().toLowerCase().split(/\s+/)[0] ?? "";
-  const key = raw.includes(".") || raw.includes("/") ? (raw.split(".").pop() ?? "") : raw;
+  const name = raw.split("/").pop() ?? "";
+  const key = name.includes(".") ? (name.split(".").pop() ?? "") : name;
   return aliases[key] ?? (key in languages ? key : "");
 }
 
@@ -189,7 +203,7 @@ export function highlightLines(code: string, language?: string): string[] {
   try {
     html = lang
       ? hljs.highlight(code, { language: lang, ignoreIllegals: true }).value
-      : hljs.highlightAuto(code, Object.keys(languages)).value;
+      : hljs.highlightAuto(code, guessed).value;
   } catch {
     html = escapeHtml(code);
   }

@@ -15,7 +15,8 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { message } from "@/lib/backend";
 import { numbered } from "@/lib/lineComments";
-import { agentName, isDocPage, mergedNote, since, taskNeed, taskTitle } from "@/lib/model";
+import { agentName, isDocPage, mergedNote, taskNeed, taskTitle } from "@/lib/model";
+import { agoSaid } from "@/lib/when";
 import { checkoutOf, mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,7 @@ import { CodeLine } from "./CodeLines";
 import { useDataPaths } from "./FarReads";
 import { useLineNotes } from "./LineNotes";
 import { Markdown } from "./markdown";
+import { NotOpened } from "./NotOpened";
 import { PullRequest } from "./PullRequest";
 import { StatusMark } from "./StatusMark";
 import { TakeLink } from "./TakesView";
@@ -348,10 +350,14 @@ export function ReviewView({
 
   if (error) {
     return (
-      <div className="empty-state">
-        <h2>This change did not open</h2>
-        <p>{error}</p>
-      </div>
+      <NotOpened
+        what="This change"
+        why={error}
+        onAgain={() => {
+          setError("");
+          void load();
+        }}
+      />
     );
   }
 
@@ -457,7 +463,7 @@ export function ReviewView({
             <TakeLink repo={repo} task={task} />
             Change
           </span>{" "}
-          · you asked {asked ? since(asked.created) : ""}
+          · you asked {agoSaid(asked?.created)}
         </div>
         <h2 className="review-title">{task ? taskTitle(task, annotations) : "A change"}</h2>
         <p className="review-sub">
@@ -483,16 +489,25 @@ export function ReviewView({
             </>
           )}
         </p>
-        {[failed, beyond].map(
-          (wrong) =>
-            wrong && (
-              <p key={wrong.words} className="review-sub review-failed" role="status">
-                <AlertTriangle aria-hidden="true" />
-                <span>
-                  Before you merge: {wrong.words}.{wrong.detail && <span className="mono"> {wrong.detail}</span>}
-                </span>
-              </p>
-            ),
+        {failed && (
+          <p className="review-sub review-failed" role="status">
+            <AlertTriangle aria-hidden="true" />
+            <span>
+              Before you merge: {failed.words}.{" "}
+              <span>
+                {failed.command && <span className="mono">{failed.command}</span>}
+                {failed.ended}
+              </span>
+            </span>
+          </p>
+        )}
+        {beyond && (
+          <p className="review-sub review-failed" role="status">
+            <AlertTriangle aria-hidden="true" />
+            <span>
+              Before you merge: {beyond.words}. <span className="mono">{beyond.detail}</span>
+            </span>
+          </p>
         )}
         {unsure && (
           <p className="review-sub">
@@ -597,7 +612,7 @@ export function ReviewView({
       {hunks === null && <p className="empty-wait">Reading the change…</p>}
       {hunks?.length === 0 && !trials && <p className="empty-wait">This task changed no code.</p>}
       {pulled && (
-        <p className="rv-count">
+        <p className="rv-pulled">
           Also pulled in: {pulledWords(pulled)}, which come along when you merge.{" "}
           <button type="button" className="sb-link" aria-pressed={withPulled} onClick={() => setWithPulled(!withPulled)}>
             {withPulled ? "Hide them" : "Show them"}
@@ -633,7 +648,7 @@ export function ReviewView({
           {files.length - unseen.length} of {files.length} files seen
           {unseen.length > 0 && (
             <span>
-              <Kbd>v</Kbd> marks the next one
+              Press <Kbd>v</Kbd> to mark the next one
             </span>
           )}
         </p>

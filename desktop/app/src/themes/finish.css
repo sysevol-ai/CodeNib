@@ -68,7 +68,7 @@ button.sb-service:hover {
   margin: 0;
   padding: 0 0 4px 16px;
   border: 0;
-  transform: none;
+  /* Without "transform: none": the build writes the two as one and drops this. */
   translate: none;
 }
 
@@ -109,6 +109,7 @@ button.sb-service:hover {
   --row-edge: 24px;
   position: relative;
   overflow: visible;
+  translate: none;
 }
 
 /* A subthread hangs from the thread it came from: a line comes down from that
@@ -219,12 +220,21 @@ button.sb-service:hover {
   pointer-events: none;
 }
 
-/* Names of files are names, not code. */
+/* Names of files and of branches are names, not code. */
+.sb-unc .sb-task-age {
+  font-family: inherit;
+}
+
 :is(.app-sidebar, .cx) .sb-sub .rt-row .mono,
 :is(.app-sidebar, .cx) .sb-sub .co-row > .co-name {
   font-family: inherit;
   font-size: 13px;
   color: inherit;
+}
+
+/* A copy on a machine that does not answer is listed, and not in reach. */
+:is(.app-sidebar, .cx) .co-row[data-offline="yes"] {
+  color: var(--muted-ink);
 }
 
 /* The foot of the sidebar and the bar under a task are one line. */
@@ -240,7 +250,7 @@ button.sb-service:hover {
 }
 
 .sb-update:hover:not(:disabled) {
-  background: var(--well);
+  background: var(--hover);
 }
 
 .sb-update:disabled {
@@ -250,6 +260,7 @@ button.sb-service:hover {
 .sb-update svg {
   width: 14px;
   height: 14px;
+  margin: 0 1px;
 }
 
 .sb-update .is-turning {
@@ -269,20 +280,44 @@ button.sb-service:hover {
   text-decoration-color: currentColor;
 }
 
-/* The rest of a project's threads: a quiet row under them, on their edge. */
-.app-sidebar .sb-sub > .sb-note:has(> .sb-link[aria-expanded]) {
+/* What a project says among its threads, with the key for it: quiet lines on
+   the threads' edge, an icon in the box of their marks. */
+.sb-note {
   padding: 0 8px 0 32px;
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }
 
-.app-sidebar .sb-note > .sb-link[aria-expanded] {
+.sb-note.is-failed {
+  padding-block: 5px;
+  color: var(--danger);
+}
+
+.sb-note > .sb-link {
   height: 28px;
-  margin: 0;
-  color: var(--muted-ink);
+  gap: 8px;
+  color: var(--ink-2);
   text-decoration: none;
 }
 
-.app-sidebar .sb-note > .sb-link[aria-expanded]:hover {
+.sb-note > .sb-link[aria-expanded] {
+  color: var(--muted-ink);
+}
+
+.sb-note > .sb-link:hover {
   color: var(--ink);
+}
+
+.sb-note.is-failed > .sb-link {
+  display: flex;
+  margin: 0 0 -5px -24px;
+}
+
+.sb-note > .sb-link svg {
+  width: 16px;
+  height: 16px;
+  padding: 1px;
 }
 
 .sb-foot {
@@ -356,6 +391,41 @@ button.sb-service {
   color: var(--ink);
 }
 
+/* A narrow bar names the place alone, and the name ends in an ellipsis before
+   it is cut inside a letter. */
+.toolbar-path {
+  container: path / inline-size;
+}
+
+.toolbar .crumb {
+  flex: none;
+}
+
+.toolbar .crumb:last-child {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.toolbar .crumb:last-child > :not(.crumb-sep) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container path (max-width: 160px) {
+  .toolbar .crumb:not(:last-child),
+  .toolbar .crumb:last-child > .crumb-sep,
+  .path-whole > :is(.path-within, .crumb-sep) {
+    display: none;
+  }
+}
+
+/* Three letters and an ellipsis name nothing. */
+@container path (max-width: 64px) {
+  .toolbar .crumbs {
+    display: none;
+  }
+}
+
 .toolbar > .pane-toggle + .pane-toggle {
   margin-left: -8px;
 }
@@ -372,6 +442,8 @@ button.sb-service {
 .window-body .window-main .task-view > .tv-head {
   order: 1;
   height: var(--bar);
+  /* Its mark stands under the prompt, its words under the words. */
+  padding-left: 24px;
   border-top: 1px solid var(--line);
   border-bottom: 0;
 }
@@ -434,6 +506,15 @@ button.sb-service {
   background: var(--primary-hover);
 }
 
+/* A filled key that cannot be pressed yet gives off no light. At half its own
+   it was still the brightest part of a dialog, and read as the one to press. */
+[data-slot="button"][data-variant="default"]:disabled {
+  opacity: 1;
+  border-color: transparent;
+  background: var(--plate);
+  color: var(--muted-ink);
+}
+
 [data-slot="button"][data-variant="outline"] {
   border: 1px solid var(--box-color);
   background: transparent;
@@ -457,6 +538,17 @@ button.sb-service {
 .sw-run :is(select, input),
 .ka select {
   height: 28px;
+}
+
+/* What is chosen in a form is pressed and not typed in: it stands on its
+   dialog as an outline key does, and a field is let into it. */
+.add-select {
+  border-color: var(--line);
+  background: transparent;
+}
+
+.add-select:not(:disabled):is(:hover, [data-state="open"]) {
+  background: var(--hover);
 }
 
 /* A switch between two ways to see one thing has one look, the seg's: words
@@ -521,19 +613,15 @@ button.sb-service {
   margin-inline: -6px;
 }
 
-/* The file shown: a plate, as the chosen row of the sidebar is. A hairline's
-   colour is no fill for what is chosen: the folder beside the name was under
-   4.5:1 on it. */
-.tv-files .tv-file.is-on,
-.tv-files .tv-file.is-on:hover {
-  border-color: transparent;
-  background: var(--plate);
-  box-shadow: none;
-}
-
 /* ---------- the thread ---------- */
 .tp-tools .tp-icon {
   visibility: hidden;
+}
+
+/* The commands the person ran: the agent's own part, and a $ for who ran it. */
+.tv-runs .tp-icon {
+  visibility: visible;
+  color: var(--muted-ink);
 }
 
 .tp-tool-head {
@@ -551,6 +639,7 @@ button.sb-service {
 
 .tp-group-steps {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 2px 0 4px;
   padding: 0;
@@ -600,6 +689,11 @@ button.sb-service {
 .note-md code:not(pre code) {
   border-radius: 3px;
   background: var(--hover);
+}
+
+/* Beside a document it is set as the document sets it, without the plate. */
+.notes .note-md code:not(pre code) {
+  background: none;
 }
 
 /* A file the agent names is a link and says so once: the nib's blue. The plate
@@ -700,6 +794,11 @@ code.md-file:hover {
 
 .nt-form .composer-row {
   padding-left: 16px;
+}
+
+/* The keys of a fork stand together at the end of its row. */
+.nt-form .composer-row > .ag-send {
+  margin-left: 0;
 }
 
 /* ---------- where it will run ---------- */
@@ -845,22 +944,13 @@ code.md-file:hover {
   font-size: 13px;
 }
 
-.ag-diff {
-  padding: 6px 0;
-  border: 0;
-}
-
-.ag-diff:hover {
-  background: none;
-  color: var(--ink);
-}
-
 /* ---------- pages ---------- */
 .review-title,
 .inbox-title,
-.view-title,
 .dp h1,
-.welcome h1 {
+.welcome h1,
+.opening h1,
+.empty-state h2 {
   font-size: 22px;
   line-height: 28px;
   font-weight: 500;
@@ -930,7 +1020,7 @@ code.md-file:hover {
 
 .inbox .task-row > .status-mark,
 .inbox .task-row > .task-chev {
-  margin-top: 2px;
+  margin: 3px 1px 0;
 }
 
 .inbox .task-row > .task-age {
@@ -943,14 +1033,35 @@ code.md-file:hover {
   border-top: 0;
 }
 
-.inbox .inbox-empty,
-.inbox .inbox-more > summary {
+.inbox .inbox-empty {
   padding-left: 32px;
+}
+
+/* What is folded away opens with the arrow where a row has its mark, and is
+   told where a row has its title. */
+.inbox .inbox-more > summary {
+  gap: 8px;
+  padding-left: 8px;
+}
+
+.inbox .inbox-more > summary > .task-chev {
+  margin: 0 1px;
 }
 
 /* A row opened in place: its steps begin where its title does. */
 .inbox .task-steps {
-  padding: 0 8px 12px 32px;
+  gap: 16px;
+  padding: 12px 8px 12px 32px;
+}
+
+/* In the Inbox a thread reads as on its own page, its marks in the 24px before
+   the words, and at full length: no box that scrolls inside a list that does.
+   Its agent's words stood 24px to the left of the steps between them. */
+.tp-events.inbox-steps {
+  margin-left: -24px;
+  padding: 0;
+  overflow: visible;
+  font-size: 14px;
 }
 
 /* The first column's head and cards begin at the page's edge, and the last
@@ -968,6 +1079,30 @@ code.md-file:hover {
   border-radius: 6px;
   background: var(--raised);
   box-shadow: var(--shadow-card);
+}
+
+/* The key that takes a dialog away: an icon key like every other, on the
+   title's line, its ✕ ending where the dialog's words do. */
+.dialog-away {
+  position: absolute;
+  top: 20px;
+  right: 19px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  color: var(--muted-ink);
+}
+
+.dialog-away:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.dialog-away svg {
+  width: 14px;
+  height: 14px;
 }
 
 .palette [cmdk-item],
@@ -997,6 +1132,12 @@ code.md-file:hover {
   padding-block: 4px;
   font-size: 13px;
   line-height: 20px;
+}
+
+/* What opens beside its row says so with a chevron among words. */
+:is([data-slot="dropdown-menu-sub-trigger"], [data-slot="context-menu-sub-trigger"]) > svg:last-child {
+  width: 14px;
+  height: 14px;
 }
 
 .palette [cmdk-item],
@@ -1065,6 +1206,11 @@ input:is([type="radio"], [type="checkbox"]) {
 .start :is(.nt-note, .nt-folder, .start-opening) {
   max-width: 836px;
   margin-left: 24px;
+}
+
+/* What is under way says so on the edge, with its mark in the 24px before. */
+.start :is(.nt-going, .start-opening p) {
+  margin-left: -24px;
 }
 
 /* How it runs, in the bar every page of the app ends in. */
@@ -1229,6 +1375,12 @@ input:is([type="radio"], [type="checkbox"]) {
   padding-top: 28px;
 }
 
+.rv-pulled {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
 .rv-count {
   display: flex;
   justify-content: space-between;
@@ -1256,13 +1408,21 @@ input:is([type="radio"], [type="checkbox"]) {
   border-bottom: 1px solid var(--line-soft);
 }
 
+/* A card that does not fold begins with its name, on the line of what is
+   written in it. */
+.rv-file > .hunk-head:not(:has(> .rv-name)) {
+  padding-left: 12px;
+}
+
 .rv-name {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
   height: 100%;
-  padding: 0;
+  /* Room for the keyboard's ring after the name. */
+  margin-right: -6px;
+  padding: 0 6px 0 0;
   border: 0;
   background: none;
   text-align: left;
@@ -1279,6 +1439,10 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .rv-name[aria-expanded="true"] svg {
   transform: rotate(90deg);
+}
+
+.rv-name:hover svg {
+  color: var(--ink);
 }
 
 .rv-name .hunk-file {
@@ -1316,6 +1480,10 @@ input:is([type="radio"], [type="checkbox"]) {
   cursor: pointer;
 }
 
+.rv-seen:hover {
+  color: var(--ink);
+}
+
 .rv-seen input {
   width: 14px;
   height: 14px;
@@ -1327,13 +1495,18 @@ input:is([type="radio"], [type="checkbox"]) {
   border-top: 1px solid var(--line-soft);
 }
 
-.rv-hunk:focus-visible {
-  outline: 1px solid var(--nib);
-  outline-offset: -1px;
+/* What is left out gives up its colours and not its words: it can be put back,
+   so it still has to be read. Faded as a whole its numbers stood at 2:1. */
+:is(.rv-hunk.is-discarded, .doc-edit.is-skipped) .diff-row * {
+  color: var(--muted-ink);
 }
 
-.rv-hunk.is-discarded .diff {
-  opacity: 0.45;
+:is(.rv-hunk.is-discarded, .doc-edit.is-skipped) .diff-row > .diff-n {
+  color: var(--gutter-ink);
+}
+
+:is(.rv-hunk.is-discarded, .doc-edit.is-skipped) :is(.diff-row, .lt) {
+  background: var(--code-bg);
 }
 
 .rv-hunk-head {
@@ -1391,11 +1564,6 @@ input:is([type="radio"], [type="checkbox"]) {
   transform: rotate(45deg);
 }
 
-.rv-seen input:focus-visible {
-  outline: 1px solid var(--nib);
-  outline-offset: 2px;
-}
-
 /* Fork from a reply: beside it, seen when the reply is pointed at. */
 .ag-steps .tp-say {
   position: relative;
@@ -1418,7 +1586,7 @@ input:is([type="radio"], [type="checkbox"]) {
   opacity: 1;
 }
 .tp-fork:hover {
-  background: var(--well);
+  background: var(--hover);
   color: var(--ink);
 }
 .tp-fork svg,
@@ -1437,7 +1605,7 @@ input:is([type="radio"], [type="checkbox"]) {
   container-type: inline-size;
 }
 .rv-hunk .diff-n-pick:hover {
-  color: var(--nib);
+  color: var(--ink);
 }
 .rv-notes {
   position: sticky;
@@ -1454,17 +1622,17 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 .rv-notes.is-loose {
   position: static;
-  width: auto;
+  width: min(640px, 100%);
 }
+/* Its words begin where the code it is about does. */
 .rv-note {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 2px 0 2px 10px;
+  padding: 2px 0;
   color: var(--ink);
 }
 .rv-note.is-sent {
-  border-left-color: var(--line);
   color: var(--ink-2);
 }
 .rv-note-text {
@@ -1491,13 +1659,14 @@ input:is([type="radio"], [type="checkbox"]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  margin-block: -2px;
+  border-radius: 4px;
   color: var(--muted-ink);
 }
 .rv-note-x:hover {
-  background: var(--well);
+  background: var(--hover);
   color: var(--ink);
 }
 .rv-note-x svg {
@@ -1516,6 +1685,11 @@ input:is([type="radio"], [type="checkbox"]) {
   background: none;
   color: var(--ink);
   outline: none;
+}
+/* A box to write in comes into sight with the keys under it, and clear of the
+   bar that sends. The one of a conversation stands at its end already. */
+.window-main textarea:not(.tv-box *) {
+  scroll-margin-block: 88px;
 }
 .rv-send {
   position: sticky;
@@ -1633,7 +1807,12 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--nib) !important;
 }
 
-.rt-trail + .rt-git {
+/* A row's marks stand at its end, beside each other. */
+.rt-row > .rt-changed {
+  margin-left: auto;
+}
+
+.rt-row > :is(.rt-trail, .rt-changed) ~ :is(.rt-changed, .rt-git) {
   margin-left: 0;
 }
 
@@ -1663,14 +1842,19 @@ input:is([type="radio"], [type="checkbox"]) {
   margin-inline: 0;
 }
 
-.tv-reach .tv-path,
-.tv-docs .tv-path {
-  font-family: inherit;
+.tv-reach .tv-count {
+  color: var(--muted-ink);
 }
 
-.tv-reach .tv-count,
+/* Said in words, and only what the document still names is code. */
 .tv-docs .tv-count {
+  font-family: inherit;
+  word-spacing: normal;
   color: var(--muted-ink);
+}
+
+.tv-docs .tv-count code {
+  font-family: var(--code-font);
 }
 
 .tv-note {
@@ -1698,17 +1882,11 @@ input:is([type="radio"], [type="checkbox"]) {
 .agent-panel .tv-box > .ag-row:last-child > .ag-foot {
   order: 3;
   grid-column: 2 / -1;
-  margin-left: -4px;
+  margin-left: -8px;
 }
 
 .agent-panel .tv-box > textarea {
   grid-column: 2;
-}
-
-.agent-panel .ag-diff {
-  margin: 0 0 0 24px;
-  padding: 0;
-  border: 0;
 }
 
 /* ---------- a repository opening ---------- */
@@ -1716,14 +1894,23 @@ input:is([type="radio"], [type="checkbox"]) {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0;
+  margin: 0 0 0 -24px;
   font-size: 13px;
+  line-height: 20px;
   color: var(--muted-ink);
 }
 
 .opening-quiet svg {
   width: 14px;
   height: 14px;
+  margin: 0 1px;
+}
+
+/* The box of what it said hangs past the edge: its lines stand on it. */
+.opening-log .opening-lines {
+  width: calc(100% + 13px);
+  margin-left: -13px;
+  padding: 8px 12px;
 }
 
 .opening-log {
@@ -1741,7 +1928,7 @@ input:is([type="radio"], [type="checkbox"]) {
   padding-top: 0;
 }
 
-.tv-events > :is(.tp-empty, .tp-asked) {
+.ag-steps > :is(.tp-empty, .tp-asked, .tp-rest) {
   padding-left: 24px;
 }
 
@@ -1828,6 +2015,7 @@ input:is([type="radio"], [type="checkbox"]) {
   --side-w: initial;
   --file-w: initial;
   --file: initial;
+  --under: initial;
 }
 
 /* In a long conversation only the steps near the window are laid out. The
@@ -1876,10 +2064,6 @@ input:is([type="radio"], [type="checkbox"]) {
   border-right: 0;
 }
 
-.agent-panel[data-wide] .ag-head {
-  padding: 0 14px;
-}
-
 .agent-panel[data-wide] .ag-title {
   flex: 0 1 auto;
   max-width: 420px;
@@ -1890,18 +2074,28 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 /* With a file open the conversation keeps its left edge, and its lines end
-   where the file begins: no word is cut. */
+   where the file begins: no word is cut. Nor is its head: in a small window
+   the file covered the keys at its end. */
 .agent-panel[data-wide] {
   --file: var(--file-w, clamp(480px, 30vw, 760px));
+  --under: min(var(--file), max(380px, 100% - 320px));
 }
 
+.window-body[data-context="yes"] .agent-panel[data-wide] {
+  --under: min(var(--file) + var(--side-w, 300px), max(380px + var(--side-w, 300px), 100% - 320px));
+}
 
 .agent-panel[data-wide] .ag-log {
-  margin-right: min(var(--file), max(380px, 100% - 320px));
+  margin-right: var(--under);
 }
 
-.window-body[data-context="yes"] .agent-panel[data-wide] .ag-log {
-  margin-right: min(var(--file) + var(--side-w, 300px), max(380px + var(--side-w, 300px), 100% - 320px));
+.agent-panel[data-wide] .ag-head {
+  padding-right: calc(14px + var(--under));
+}
+
+/* Its foot as well: how full the agent's context is lay under the file. */
+.agent-panel[data-wide] .ag-bar {
+  padding-right: calc(16px + var(--under));
 }
 
 .tv-body.has-file {
@@ -1919,7 +2113,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 /* What goes along is named under the words, which so stay on their line. */
-.agent-panel[data-wide] .tv-box > .ag-chip {
+.agent-panel .tv-box > .ag-chip {
   order: 2;
 }
 
@@ -1929,20 +2123,41 @@ input:is([type="radio"], [type="checkbox"]) {
   align-items: center;
   gap: 8px;
   height: var(--bar);
-  padding: 0 16px;
+  padding: 0 16px 0 24px;
   border-top: 1px solid var(--line-soft);
   font-size: 13px;
   color: var(--ink-2);
+  container: agbar / inline-size;
 }
 
-/* The diff beside a conversation runs the pane's whole width. */
+/* As in the thread's own bar: this Mac's name gives way before the state loses
+   a word, and the state's words before another machine's name. */
+.ag-bar > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container agbar (max-width: 348px) {
+  .ss-open .ss-machine[data-default] {
+    display: none;
+  }
+}
+
+/* The diff beside a conversation runs the pane's whole width, from its head
+   down. */
 .tv-file-pane .hunk {
   border-width: 0 0 1px;
   border-radius: 0;
 }
 
 .tv-file-pane .tv-file-body {
-  padding-inline: 0;
+  padding: 0 0 24px;
+}
+
+.tv-file-pane .tv-quiet {
+  margin-top: 12px;
 }
 
 .tv-file-pane .hunk-head {
@@ -1994,7 +2209,7 @@ input:is([type="radio"], [type="checkbox"]) {
   padding-left: 26px;
 }
 .note-md ul {
-  padding-left: 18px;
+  padding-left: 22px;
 }
 .note-md .md-code .code-row {
   padding-left: 0;
@@ -2016,10 +2231,22 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .md-front > summary {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 4px;
   color: var(--muted-ink);
   cursor: pointer;
   list-style: none;
+}
+
+.md-front > summary > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+}
+
+.md-front[open] > summary > svg {
+  transform: rotate(90deg);
 }
 
 .md-front > summary::-webkit-details-marker {
@@ -2097,6 +2324,20 @@ input:is([type="radio"], [type="checkbox"]) {
   height: 100%;
   overflow-x: auto;
   scrollbar-width: none;
+  /* The open file's tab stands clear of where the strip fades. */
+  scroll-padding-inline: 24px;
+}
+
+.file-tabs-row[data-more="right"] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+.file-tabs-row[data-more="left"] {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+
+.file-tabs-row[data-more="both"] {
+  mask-image: linear-gradient(to right, transparent, #000 24px calc(100% - 24px), transparent);
 }
 
 /* What acts on the file in view, at the end of its own row. */
@@ -2124,7 +2365,8 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .file-tab:not(.is-on):hover {
-  color: var(--ink-2);
+  color: var(--ink);
+  background: var(--hover);
 }
 
 .file-tab-name {
@@ -2154,7 +2396,12 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .file-tab-x:hover {
   opacity: 1;
-  background: var(--well);
+  background: var(--hover);
+}
+
+/* On a tab that is lit itself, the next step. */
+.file-tab:not(.is-on) .file-tab-x:hover {
+  background: var(--plate);
 }
 
 .file-tab-x svg {
@@ -2194,9 +2441,9 @@ input:is([type="radio"], [type="checkbox"]) {
   white-space: nowrap;
 }
 
-/* The conversation's foot runs on under the file: this stays where it shows. */
+/* At the end of its bar, as in the thread's own. */
 .ag-bar .ss-open {
-  margin-left: 4px;
+  margin-left: auto;
 }
 
 /* On a ground the pointer's step is the plate: the next surface, and not a
@@ -2279,33 +2526,48 @@ input:is([type="radio"], [type="checkbox"]) {
   text-align: left;
 }
 
-.ss-row.is-off .ss-name {
-  color: var(--muted-ink);
-}
-
+/* What is said of it is a word or two ("did not start") and is always whole:
+   the name gives way to it. A folder or a branch is long, keeps its end, the
+   part that tells it apart, and gives way to the name. */
 .ss-name {
-  flex: none;
-  max-width: 70%;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ss-what {
-  min-width: 0;
+  flex: none;
+  max-width: 70%;
+  text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ink-2);
 }
 
-/* A long folder keeps its end, the part that tells it apart. */
+.ss-row.is-off > * {
+  color: var(--muted-ink);
+}
+
 .ss-what:has(.ss-path) {
+  flex: 0 1000000 auto;
+  min-width: 5em;
+  max-width: none;
   direction: rtl;
 }
 
-.ss-link:hover .ss-name {
-  color: var(--nib);
+/* One that goes somewhere is a row of the panel, its ground 8px out. */
+.ss-link {
+  width: calc(100% + 16px);
+  margin: 0 -8px;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.ss-link:hover {
+  background: var(--hover);
 }
 
 .ss-none {
@@ -2340,6 +2602,21 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 /* ---------- what a change reaches, at the end of its conversation ---------- */
+/* What stands at the end comes in parts, each 28px below the one before, as a
+   part of a page does: the tail's own gap of 12 and 16 more, and after the
+   last words, which have 18 already, 10. */
+.tv-tail > :is(.vs, .tp-measure, .tp-checks, .tp-impact, .tv-runs) {
+  margin-block: 16px 0;
+}
+
+.tv-tail > :is(.vs, .tp-measure, .tp-checks, .tp-impact, .tv-runs):first-child {
+  margin-top: 10px;
+}
+
+.tv-tail > :is(.vs, .tp-measure, .tp-checks, .tp-impact, .tv-runs) + .tv-box {
+  margin-top: 16px;
+}
+
 .tp-impact {
   margin: 14px 0 6px;
   font-size: 13px;
@@ -2359,23 +2636,32 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .tp-impact ul {
-  margin: 2px 0 4px;
+  margin: 2px 0 0;
 }
 
 .tp-impact-row {
-  width: 100%;
+  width: calc(100% + 16px);
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 26px;
+  gap: 8px;
+  /* A line of the conversation that can be pressed is 24px, as a tree's row. */
+  min-height: 24px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: 4px;
   color: var(--ink-2);
   text-align: left;
+}
+
+.tp-impact-row:hover {
+  background: var(--hover);
 }
 
 .tp-impact-row > svg {
   flex: none;
   width: 14px;
   height: 14px;
+  margin: 0 1px;
   color: var(--muted-ink);
 }
 
@@ -2462,11 +2748,6 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .tp-impact-doc > .mono {
   color: var(--ink);
-}
-
-.tp-impact-row:hover .tp-impact-at,
-.tp-impact-row:hover .tp-impact-doc > .mono {
-  color: var(--nib);
 }
 
 .tp-impact > .tp-checks-again {
@@ -2661,6 +2942,12 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--muted-ink);
 }
 
+/* After the last request comes into view WebKit can hover the arrow again
+   on resize. Its tooltip would take the Esc meant for the request. */
+.tp-ask-count .icon-tool:disabled {
+  pointer-events: none;
+}
+
 .tp-ask-what {
   max-height: min(260px, 36vh);
   overflow: auto;
@@ -2673,6 +2960,20 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .tp-ask-what > .tp-output {
   padding-inline: 0;
+}
+
+/* A box of limited height fades where it goes on (goesOn() in use-box.ts). With
+   the keys in it its ring, and the one of its row, is whole. */
+:is(.tp-ask-what, .thread-text, .file-past, .tv-contents ul, .cb-files)[data-more="below"]:not(:focus-visible, :has(:focus-visible)) {
+  mask-image: linear-gradient(#000 calc(100% - 28px), transparent);
+}
+
+:is(.tp-ask-what, .thread-text, .file-past, .tv-contents ul, .cb-files)[data-more="above"]:not(:focus-visible, :has(:focus-visible)) {
+  mask-image: linear-gradient(transparent, #000 28px);
+}
+
+:is(.tp-ask-what, .thread-text, .file-past, .tv-contents ul, .cb-files)[data-more="both"]:not(:focus-visible, :has(:focus-visible)) {
+  mask-image: linear-gradient(transparent, #000 28px calc(100% - 28px), transparent);
 }
 
 .tp-ask-row {
@@ -2788,14 +3089,36 @@ input:is([type="radio"], [type="checkbox"]) {
   white-space: nowrap;
 }
 
-/* In a narrow title the file's name stays whole; the symbol after it gives way. */
-.path-whole > span:first-child {
+/* In a narrow title the file's name stays whole; the symbol after it gives way,
+   and of two the one that holds the other first. */
+.path-whole > .path-file {
   flex: 0 0 auto;
   max-width: 100%;
 }
 
-.tp-quiet-for {
-  opacity: 0.75;
+/* What the file is read from is a name and no code. It gives way first. */
+.path-whole > .path-within {
+  flex: 0 1000000 auto;
+  min-width: 0;
+  font-family: var(--font-sans);
+}
+
+.path-whole > .crumb-sep {
+  flex: none;
+  width: auto;
+  height: auto;
+  margin: 0 8px;
+}
+
+.crumb-symbol {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crumb-symbol:last-child {
+  flex-shrink: 1;
 }
 
 /* With the sidebar away the window's own buttons stand over the first head,
@@ -2893,6 +3216,11 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--ink);
 }
 
+.pic-drop:hover {
+  background: var(--plate);
+  color: var(--ink);
+}
+
 .pic-drop svg {
   width: 12px;
   height: 12px;
@@ -2901,7 +3229,15 @@ input:is([type="radio"], [type="checkbox"]) {
 .pic-whole {
   width: auto;
   max-width: min(94vw, 1400px);
-  padding: 12px;
+  gap: 8px;
+  padding: 8px 12px 12px;
+}
+
+/* Its name and the key that closes it are one line, and the key's mark ends
+   where the picture does. */
+.pic-whole > .dialog-away {
+  top: 6px;
+  right: 7px;
 }
 
 .pic-whole img {
@@ -2914,6 +3250,7 @@ input:is([type="radio"], [type="checkbox"]) {
 .pic-title {
   padding-right: 32px;
   font-size: 13px;
+  line-height: 20px;
   font-weight: 400;
   color: var(--muted-ink);
 }
@@ -2960,14 +3297,10 @@ input:is([type="radio"], [type="checkbox"]) {
   position: relative;
 }
 
-/* The machine a thread is on, at the end of its row. */
-.app-sidebar .sb-task > .co-host {
+/* The machine a thread is on, at the end of its row, and what tells a project
+   from another of its name, right after that. */
+.app-sidebar :is(.sb-task, .sb-repo) > .co-host {
   flex: none;
-  max-width: 96px;
-  padding: 0;
-  border: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sb-unsent:is(:hover, :has(.sb-unsent-x:focus-visible)):has(.sb-unsent-x) .co-host {
@@ -2999,7 +3332,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .sb-unsent-x:hover {
-  background: var(--line);
+  background: var(--plate);
   color: var(--ink);
 }
 
@@ -3018,7 +3351,9 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .tv-contents ul {
   position: relative;
-  max-height: 212px;
+  margin-inline: -20px;
+  padding-inline: 20px;
+  max-height: 224px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -3033,7 +3368,7 @@ input:is([type="radio"], [type="checkbox"]) {
 .tp-fold {
   position: absolute;
   top: 0;
-  left: -4px;
+  left: -2px;
   z-index: 1;
   display: grid;
   place-items: center;
@@ -3072,7 +3407,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 /* Who wrote each line: a column when asked for, and a thin line beside what
-   an agent wrote, brighter where its thread can be opened. */
+   an agent wrote, brighter where its thread can be opened. So is its name. */
 .cm-editor .cm-who {
   width: 176px;
   font-family: var(--font-sans);
@@ -3092,9 +3427,12 @@ input:is([type="radio"], [type="checkbox"]) {
   cursor: pointer;
 }
 
-.cm-who-row[data-task]:hover,
 .cm-who-row[data-task] > :first-child {
-  color: var(--nib);
+  color: var(--ink-2);
+}
+
+.cm-who-row[data-task]:hover > * {
+  color: var(--ink);
 }
 
 .cm-who-row > :first-child {
@@ -3139,10 +3477,6 @@ input:is([type="radio"], [type="checkbox"]) {
   margin-inline: -6px;
 }
 
-.tv-files li.tv-in > ul {
-  margin-top: 4px;
-}
-
 .near-room {
   display: block;
 }
@@ -3159,6 +3493,7 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* ---------- a message from one thread to another ---------- */
 .tp-letter {
+  position: relative;
   list-style: none;
   margin: 10px 0;
   padding: 2px 0 2px 24px;
@@ -3167,28 +3502,42 @@ input:is([type="radio"], [type="checkbox"]) {
   line-height: 20px;
 }
 
-.tp-letter {
-  position: relative;
+/* Its words are words of the conversation. */
+.tp-letter-text {
+  font-size: 14px;
+  line-height: 22px;
 }
 
+/* The name is cut at its end. As a key within the line it was left out whole,
+   and the line said "From …". */
 .tp-letter-who {
+  display: flex;
+  gap: 4px;
   color: var(--muted-ink);
+  white-space: nowrap;
+}
+
+.tp-letter-who > :is(button, span) {
+  display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .tp-letter-who svg {
   position: absolute;
   top: 5px;
-  left: 0;
+  left: 1px;
   width: 14px;
   height: 14px;
 }
 
-.tp-letter-text[data-cut] {
-  max-height: 120px;
+.tp-letter-text[data-clamped] {
+  max-height: 132px;
   overflow: hidden;
+}
+
+.tp-letter-text[data-cut] {
   mask-image: linear-gradient(#000 70%, transparent);
 }
 
@@ -3202,27 +3551,64 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 /* The status line gives way first in its words, never in what it runs on. */
-.tv-head > .tv-state {
-  min-width: 0;
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tv-head > :not(.tv-state, .tp-sub) {
+.tv-head > :not(.tp-sub) {
   flex-shrink: 0;
 }
 
 /* With those words gone, in the smallest window, the worktree's name is cut and
    not the buttons. */
 .tv-head > .tp-sub {
-  flex-shrink: 1000;
+  flex-shrink: 1000000;
 }
 
 .tv-head > .tv-where-runs {
   flex-shrink: 1;
   min-width: 48px;
+}
+
+@container tvbar (max-width: 900px) {
+  /* Its name is put away there: an icon takes the room of an icon. */
+  .tv-head > .tv-where-runs {
+    min-width: 16px;
+  }
+}
+
+/* The thread a fork came from goes before the state loses a letter: first its
+   name is cut, and with no room for a few letters of it, the whole of it falls
+   to a second line, which does not show. The sidebar tells it as well. */
+.tv-head > .tv-forked {
+  flex: 0 1000000000000 auto;
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: 20px;
+  margin-left: 4px;
+  overflow: hidden;
+  color: var(--muted-ink);
+}
+
+.tv-forked::before {
+  content: "";
+  height: 20px;
+}
+
+.tv-forked > span {
+  flex: 1 1 168px;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  max-width: max-content;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.sb-link.tv-parent {
+  display: block;
+  min-width: 0;
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---------- the project's web page, in a tab ---------- */
@@ -3247,7 +3633,7 @@ input:is([type="radio"], [type="checkbox"]) {
   align-items: center;
   gap: 4px;
   height: var(--bar);
-  padding: 0 10px;
+  padding: 0 10px 0 12px;
   border-bottom: 1px solid var(--line-soft);
 }
 
@@ -3283,8 +3669,8 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .web-start {
   width: 100%;
-  max-width: 560px;
-  padding: 32px 24px;
+  max-width: 584px;
+  padding: 32px 24px 32px 48px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -3297,12 +3683,26 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--muted-ink);
 }
 
+/* What it waits for stands on the edge, and the mark that turns before it. */
+.web-start p[role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-left: -23px;
+}
+
+.web-start .status-spin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
 .web-offer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  min-height: 36px;
+  min-height: 28px;
 }
 
 .web-offer > span {
@@ -3314,11 +3714,13 @@ input:is([type="radio"], [type="checkbox"]) {
 .web-offer small {
   margin-left: 10px;
   color: var(--muted-ink);
+  font-family: var(--font-mono);
   font-size: 13px;
 }
 
 .web-own {
   display: flex;
+  align-items: center;
   gap: 8px;
   margin-top: 12px;
 }
@@ -3357,8 +3759,8 @@ input:is([type="radio"], [type="checkbox"]) {
   font-size: 13px;
 }
 
-.ag-log > .tp-head {
-  padding: 0 0 0 24px;
+.agent-panel:not([data-wide]) .ag-log > .tp-head {
+  padding-right: 0;
 }
 
 .tp-head-words {
@@ -3504,17 +3906,36 @@ input:is([type="radio"], [type="checkbox"]) {
   flex: none;
 }
 
-/* The folder gives way long before the name does. */
+/* The folder gives way long before the name does. With no room for a few
+   letters the whole of it falls to a second line, which does not show: of
+   "shop/tax" one letter was left. */
 .tv-dir {
-  flex: 0 1000 auto;
+  flex: 0 1000000 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   min-width: 0;
+  height: 20px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--muted-ink);
 }
 
-.tv-files:not(.tv-contents) li > .tv-file {
+/* It holds the first line, and its baseline is the row's. */
+.tv-dir::before {
+  content: "\200b";
+  width: 0;
+}
+
+.tv-dir > span {
+  flex: 1 1 40px;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-files li > .tv-file {
   width: calc(100% + 12px);
 }
 
@@ -3618,7 +4039,7 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* Where it is gives way before its name does. */
 .op-what {
-  flex: 0 1000 auto;
+  flex: 0 1000000 auto;
   min-width: 0;
   margin-left: auto;
   overflow: hidden;
@@ -3665,6 +4086,7 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .op-busy .op-why {
   white-space: normal;
+  color: var(--ink);
 }
 
 .op-busy .sb-link {
@@ -3709,9 +4131,23 @@ input:is([type="radio"], [type="checkbox"]) {
   font-size: 13px;
 }
 
+/* A field that is switched off can still be read. */
+:is(input, textarea):disabled {
+  opacity: 1;
+  color: var(--muted-ink);
+}
+
+:is(input, textarea):disabled::placeholder {
+  color: var(--faint);
+}
+
+/* While one is opened it keeps its ink, and the others are out of reach. */
 .open-project[data-busy] [cmdk-list] {
-  opacity: 0.45;
   pointer-events: none;
+}
+
+.open-project[data-busy] [cmdk-item]:not([data-selected="true"]) * {
+  color: var(--muted-ink);
 }
 
 .op-host {
@@ -3827,7 +4263,7 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .origin h3 {
   display: flex;
-  gap: 8px;
+  gap: 4px;
   margin: 0;
   padding: 0 8px 2px;
   font-size: 13px;
@@ -3915,22 +4351,18 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .origin-ref {
   margin-left: 8px;
-  color: var(--nib);
-  cursor: pointer;
-}
-
-.origin-ref:hover {
-  text-decoration: underline;
 }
 
 /* ---------- work handed to a subagent ---------- */
+/* A row, so it hangs 8px on both sides: its ring ended at its time. */
 .tp-handed {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  width: calc(100% + 16px);
   min-width: 0;
-  padding: 2px 0;
+  margin-inline: -8px;
+  padding: 2px 8px;
   font-size: 14px;
   line-height: 20px;
   text-align: left;
@@ -3949,7 +4381,9 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--nib);
 }
 
-/* Its name is read before what it does, so that gives way first. */
+/* Its name is read before what it does, so that gives way first. With no room
+   for a few letters the whole of it falls to a second line, which does not
+   show: "did not finish S" said nothing with its last word. */
 .tp-handed-name {
   flex: 0 1 auto;
   max-width: 70%;
@@ -3961,17 +4395,32 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .tp-handed-did {
-  flex: 0 100 auto;
+  flex: 0 1000000 auto;
+  display: flex;
+  flex-wrap: wrap;
   min-width: 0;
+  height: 20px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 13px;
 }
 
-.tp-handed:not(:disabled):hover .tp-handed-name,
+.tp-handed-did::before {
+  content: "";
+  height: 20px;
+}
+
+.tp-handed-did > span {
+  flex: 1 1 48px;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-handed:not(:disabled):hover .tp-handed-did,
 .tp-handed:not(:disabled):hover .tp-group-chev {
-  color: var(--nib);
+  color: var(--ink);
 }
 
 /* A workflow's agents, under the phase they work in. */
@@ -4011,7 +4460,8 @@ input:is([type="radio"], [type="checkbox"]) {
   gap: 8px;
   height: var(--bar);
   min-width: 0;
-  padding: 0 24px 0 16px;
+  /* The way back stands where a mark does, its name on the edge. */
+  padding: 0 24px 0 20px;
   border-bottom: 1px solid var(--line-soft);
   font-size: 13px;
 }
@@ -4022,7 +4472,8 @@ input:is([type="radio"], [type="checkbox"]) {
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  margin-right: -4px;
+  border-radius: 4px;
   color: var(--muted-ink);
 }
 
@@ -4032,8 +4483,8 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .sub-back svg {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
 }
 
 .sub-name,
@@ -4079,11 +4530,13 @@ input:is([type="radio"], [type="checkbox"]) {
   overflow-wrap: anywhere;
 }
 
-.sub-asked p.is-cut {
-  display: -webkit-box;
+.sub-asked p[data-clamped] {
+  max-height: 7.5em;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
+}
+
+.sub-asked p[data-cut] {
+  mask-image: linear-gradient(#000 60%, transparent);
 }
 
 .sub-asked button {
@@ -4110,15 +4563,20 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--nib);
 }
 
+.sub-waits:hover {
+  background: var(--hover);
+}
+
 /* A report of a problem: what it holds is shown as it will be sent. */
 .report-text {
   margin: 0;
   max-height: 240px;
   overflow: auto;
   width: 100%;
-  padding: 10px 12px;
+  padding: 10px 11px;
+  border: 1px solid var(--line-soft);
   border-radius: 6px;
-  background: var(--well);
+  background: var(--desk);
   font-family: var(--font-mono);
   font-size: 13px;
   line-height: 18px;
@@ -4138,19 +4596,19 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .report-page {
-  padding: 48px 24px;
   overflow: auto;
+}
+
+/* The box hangs past the edge, so that the report in it stands on it. */
+.report-page .report-text {
+  width: calc(100% + 12px);
+  margin-left: -12px;
 }
 
 .report-page h1 {
   font-size: 22px;
   line-height: 28px;
   letter-spacing: -0.01em;
-}
-
-.report-page .lead {
-  font-size: 14px;
-  line-height: 22px;
 }
 
 /* ---- CodeNib as an agent -------------------------------------------------- */
@@ -4194,7 +4652,7 @@ input:is([type="radio"], [type="checkbox"]) {
 .tp-took-over {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 2px 0;
   font-size: 13px;
   line-height: 20px;
@@ -4205,6 +4663,7 @@ input:is([type="radio"], [type="checkbox"]) {
   flex: none;
   width: 14px;
   height: 14px;
+  margin: 0 1px;
 }
 
 /* ---------- what failed, said where the eye rests ---------- */
@@ -4237,7 +4696,7 @@ input:is([type="radio"], [type="checkbox"]) {
   margin-top: 3px;
 }
 
-.review-failed .mono {
+.review-failed > span > span {
   color: var(--ink-2);
 }
 
@@ -4252,7 +4711,8 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* What a command printed, read for its shape. */
 .to {
-  position: relative;
+  display: flow-root;
+  container: printed / inline-size;
 }
 
 .to-gap {
@@ -4281,12 +4741,15 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--muted-ink);
 }
 
+/* It stands beside the first row, and over the rows where they are as wide. */
 .to-raw {
+  float: right;
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin: 0 9px 4px auto;
-  padding: 1px 6px;
+  gap: 6px;
+  height: 24px;
+  margin: -2px 3px 0 12px;
+  padding: 0 6px;
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -4303,8 +4766,17 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .to-raw svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
+}
+
+/* In a narrow conversation it has a line of its own, or no room is left beside it. */
+@container printed (max-width: 380px) {
+  .to-raw {
+    float: none;
+    width: fit-content;
+    margin: -2px 3px 4px auto;
+  }
 }
 
 .to-table {
@@ -4333,15 +4805,22 @@ input:is([type="radio"], [type="checkbox"]) {
   white-space: nowrap;
 }
 
+.to-table .is-n {
+  text-align: right;
+}
+
 .to-more {
   margin: 4px 9px 0;
   color: var(--muted-ink);
   font-size: 13px;
 }
 
+/* The names share a column, as wide as the longest but never most of the line:
+   in a narrow conversation the values stood one letter under the other. */
 .to-fields {
   display: grid;
-  gap: 1px 0;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  gap: 1px 18px;
   margin: 0 9px;
   font-family: var(--code-font);
   font-size: 13px;
@@ -4349,13 +4828,13 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .to-fields > div {
-  display: grid;
-  grid-template-columns: minmax(120px, max-content) 1fr;
-  gap: 0 18px;
+  display: contents;
 }
 
 .to-fields dt {
+  min-width: 102px;
   color: var(--muted-ink);
+  overflow-wrap: anywhere;
 }
 
 .to-fields dd {
@@ -4377,7 +4856,7 @@ input:is([type="radio"], [type="checkbox"]) {
   position: relative;
 }
 
-.review-head .note-who > .status-mark {
+:is(.review-head, .ag-note) .note-who > .status-mark {
   position: absolute;
   left: -24px;
 }
@@ -4390,8 +4869,8 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .review .tp-impact-row {
-  width: calc(100% + 24px);
-  margin-left: -24px;
+  width: calc(100% + 40px);
+  margin-left: -32px;
 }
 
 /* What the agent said about its change is read, not glanced at. */
@@ -4474,14 +4953,6 @@ input:is([type="radio"], [type="checkbox"]) {
    ends on one line in both, the bars begin on one, and what the experiment
    was stands where the code does. Its time is a reading, in the ink of one,
    and not in the grey of a line's number. */
-.vs-line {
-  grid-template-columns: 40px 48px 32px minmax(0, 1fr);
-}
-
-.vs-probe {
-  padding-left: 42px;
-}
-
 .vs-probe > .vs-n {
   color: var(--muted-ink);
 }
@@ -4499,14 +4970,18 @@ input:is([type="radio"], [type="checkbox"]) {
 /* ---------- marks in the gutter ---------- */
 /* The mark of a block stands in the 24px before the words, so the words
    begin at the page's edge like every other line. */
+/* Where the two do not fit side by side, its key has a line of its own over the
+   other keys. */
 .doc-health h2 {
   position: relative;
+  flex-wrap: wrap;
+  gap: 6px 12px;
 }
 
 .doc-health h2 > svg {
   position: absolute;
-  top: 3px;
-  left: -22px;
+  top: 7px;
+  left: -23px;
 }
 
 /* ---------- readings ---------- */
@@ -4544,6 +5019,7 @@ input:is([type="radio"], [type="checkbox"]) {
 .vs-read dd,
 .vs-input,
 .vs-ms,
+.vs-at,
 .vs-saved,
 .vs-share,
 .tp-does-for,
@@ -4627,11 +5103,6 @@ input:is([type="radio"], [type="checkbox"]) {
   line-height: 20px;
 }
 
-/* A line of the conversation that can be pressed is 24px, as a tree's row. */
-.tp-impact-row {
-  min-height: 24px;
-}
-
 /* ---------- the roles, on every screen ---------- */
 /* The roles above were set on eleven pages. A sweep of every step of the
    window check found what those pages do not show: a dialog, a picker, the
@@ -4683,9 +5154,26 @@ input:is([type="radio"], [type="checkbox"]) {
   min-height: 28px;
 }
 
-.hist-sum {
-  min-height: 27px;
-  padding-block: 0;
+/* A machine with a long name takes two lines: its mark and its keys stand by
+   the first. */
+.host-row {
+  align-items: start;
+}
+
+.host-row > .sb-dot {
+  margin-top: 10px;
+}
+
+.host-row > .host-what {
+  padding-block: 4px;
+}
+
+.host-row > .host-actions {
+  min-height: 28px;
+}
+
+.host-row .host-command {
+  align-items: center;
 }
 
 .add-suggest > li {
@@ -4723,17 +5211,49 @@ input:is([type="radio"], [type="checkbox"]) {
   background: var(--hover);
 }
 
-.block-handle {
-  border-radius: 4px;
+/* What a toast offers is a key. */
+/* A message in the window's corner: its mark stands by the first line however
+   long it is, in the colour of what it says, and what a program said keeps
+   its lines. */
+[data-sonner-toast] {
+  align-items: flex-start !important;
 }
 
-/* What a toast offers is a key. */
+[data-sonner-toast] [data-icon] {
+  margin-top: 2px;
+}
+
+[data-sonner-toast][data-type="error"] [data-icon] {
+  color: var(--danger);
+}
+
+[data-sonner-toast][data-type="warning"] [data-icon] {
+  color: var(--warn);
+}
+
+[data-sonner-toast][data-type="success"] [data-icon] {
+  color: var(--ok);
+}
+
+[data-sonner-toast] [data-description] {
+  max-height: 200px;
+  overflow: hidden auto;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 [data-sonner-toast] [data-button] {
+  align-self: center;
   height: 24px !important;
   padding: 0 8px !important;
   border-radius: 4px !important;
   font-size: 13px !important;
   font-weight: 500 !important;
+}
+
+[data-sonner-toaster] [data-sonner-toast] [data-button]:hover {
+  background: var(--hover);
+  color: var(--ink);
 }
 
 /* A choice the system draws keeps the app's chevron, not the browser's
@@ -4774,11 +5294,33 @@ select:not([multiple]) {
   rotate: 0deg;
 }
 
+/* A line that opens what is under it answers the pointer as words do. */
+:is(.doc-dropped, .cb-sessions, .opening-log, .inbox-more, .ka-system, .ka details) > summary:hover {
+  color: var(--ink);
+}
+
+/* On a page it stands in the 24px before the words, in the middle of a mark's
+   box there. */
+details:is(.doc-dropped, .cb-sessions, .opening-log) > summary::before {
+  margin: 0 10px 0 -22px;
+}
+
 /* A row of two lines in a floating box is 44px: two lines of 18px and 4px
    around them. The turns of a thread had lines of 20px and stood at 48 beside
-   the choices of a setting at 44. */
-.tp-head-row {
+   the choices of a setting at 44. Its mark is on the first line, as a row's is
+   on a page. */
+.tp-head-row,
+.tlist-row,
+.palette-step {
   line-height: 18px;
+}
+
+.palette [cmdk-item]:has(> .palette-step) {
+  align-items: flex-start;
+}
+
+.palette [cmdk-item]:has(> .palette-step) > .status-mark {
+  margin-top: 1px;
 }
 
 /* A line the time goes to is a row of the sheet's list, as a version is, and
@@ -4803,6 +5345,7 @@ select:not([multiple]) {
    of it: the fields of a new worktree touched each other. */
 .add-dialog form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -4836,12 +5379,6 @@ select:not([multiple]) {
   font-variant-numeric: tabular-nums;
 }
 
-/* A row under a hairline is 56px with it: the rows of what the inbox folds
-   away stood at 57. */
-.inbox .inbox-more > .task-row {
-  padding-top: 7px;
-}
-
 /* ---------- the plate in a box that floats ---------- */
 /* On a page the plate marks what is chosen, and what the pointer is on is a
    step under it. A box that floats lies two steps above the page already:
@@ -4864,7 +5401,7 @@ select:not([multiple]) {
 .ag-menu-item.is-on,
 .folder-item[aria-selected="true"],
 .py-row:is(:hover, :focus-visible),
-.add-suggest > li:is(:hover, [data-active="yes"]),
+.add-suggest > li[data-active="yes"],
 .tlist-row:is(:hover, [data-highlighted]) {
   background: var(--plate);
 }

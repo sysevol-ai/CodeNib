@@ -60,23 +60,64 @@
   color: var(--ink);
 }
 
-/* Focus: a crisp ink ring everywhere, never the accent. Menu rows and palette
-   options show focus with their background instead, and a menu as a whole holds
-   it only until a row does. */
-:is(button, a, input, textarea, [role="tab"], [tabindex]):focus-visible {
-  outline: 2px solid var(--ink) !important;
-  outline-offset: 2px !important;
+/* What an empty field says is read like any other words. Without this it takes
+   half of the field's own colour, and "localhost:3000" stood at 3.4:1. */
+::placeholder {
+  color: var(--muted-ink);
+  opacity: 1;
+}
+
+/* Where the keyboard is: a fine ring of ink on the part's own edge, never the
+   accent. It is drawn inside, where nothing can cut it: two pixels outside, it
+   lost its top and bottom on the rows of a list, and a side at the edge of a
+   pane. Menu rows and palette options show focus with their background instead,
+   and a menu as a whole holds it only until a row does. */
+:is(button, a, input, textarea, summary, [role="tab"], [tabindex]):focus-visible {
+  outline: 1.5px solid var(--ink) !important;
+  outline-offset: -1.5px !important;
+}
+
+/* Words that can be pressed have no edge of their own, and the ink does not
+   show on a key filled with the accent: their ring stands just outside. */
+:is(
+    a,
+    summary,
+    .sb-link,
+    .ag-about,
+    .note-more,
+    .src-mark,
+    .rail-link,
+    .doc-lesson-link,
+    .tp-head-words,
+    .tp-head-all,
+    .tp-tool-command,
+    .tp-checks-again,
+    .sub-asked > button,
+    .thread-text,
+    [data-slot="button"][data-variant="default"],
+    [data-slot="button"][data-variant="link"]
+  ):focus-visible {
+  outline-offset: 1.5px !important;
+  border-radius: 4px;
 }
 
 :is([role="menu"], [role="menuitem"], [role="option"], [cmdk-input], [data-slot="dialog-content"]):focus-visible {
   outline: none !important;
 }
 
+/* None for the pointer: see ringForKeys() in lib/press.ts. */
+html:root [data-pointed]:focus-visible {
+  outline: none !important;
+}
+
 /* A field being typed in shows it with a thin accent edge on its own border,
-   as an editor's inputs do, not the offset ink ring buttons get. */
+   as an editor's inputs do, not the ink ring that buttons get. */
 /* Fields with no border of their own (the search panel's, the find bar's)
    sit in a surface that already shows where typing goes: no edge on them. */
-:is(input:not([type="checkbox"]):not([type="radio"]):not([cmdk-input]), textarea):not(.find-bar *, .fe-comment *, .ag-box *, .nt-form *, .rv-note *):focus-visible {
+:is(
+    input:not([type="checkbox"]):not([type="radio"]):not([cmdk-input]),
+    textarea
+  ):not(.find-bar *, :is(.fe-comment, .ag-box, .nt-form, .rv-note) textarea):focus-visible {
   outline: 1px solid var(--nib-line) !important;
   outline-offset: -1px !important;
 }
@@ -110,7 +151,18 @@
   background: color-mix(in oklab, var(--desk) 42%, transparent);
 }
 
-
+/* A menu or a card that closes is gone at once: what its row began is not kept
+   waiting for a fade. */
+:is(
+    [data-slot="popover-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="context-menu-content"],
+    [data-slot="context-menu-sub-content"],
+    [data-slot="tooltip-content"]
+  )[data-state="closed"] {
+  animation: none;
+}
 
 [data-slot="tooltip-content"] {
   background: var(--ink);
@@ -148,8 +200,6 @@
 
 [data-slot="input"]:focus-visible,
 [data-slot="textarea"]:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 1px;
   box-shadow: none;
   border-color: var(--box-color);
 }
@@ -228,8 +278,9 @@
   padding: 0 5px;
 }
 
+/* Selected words are one colour everywhere, and keep their own. */
 ::selection {
-  background: var(--nib-soft);
+  background: var(--select);
 }
 
 /* An off switch still reads as a control. */

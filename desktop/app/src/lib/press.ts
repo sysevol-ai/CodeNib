@@ -1,3 +1,42 @@
+/** The keyboard's ring is for who uses the keyboard. What closes hands the
+ *  focus back by script, and the browser then rings the key as if it had been
+ *  reached with Tab: a file's "⋯" kept a ring after each use with the pointer.
+ *  A part that takes the focus while the pointer is what is used says so, until
+ *  the next key; the field being typed in shows it in its own way. */
+export function ringForKeys() {
+  const mark = "data-pointed";
+  let pointed = false;
+  const forget = (e: Event) => e.target instanceof Element && e.target.removeAttribute(mark);
+  window.addEventListener("pointerdown", () => (pointed = true), true);
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+      pointed = false;
+      // A shortcut such as ⌘C goes nowhere from here.
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) document.activeElement?.removeAttribute(mark);
+    },
+    true,
+  );
+  window.addEventListener(
+    "focusin",
+    (e) => {
+      const on = e.target;
+      if (pointed && on instanceof HTMLElement && !on.isContentEditable && !on.matches("input, textarea, select")) on.setAttribute(mark, "");
+    },
+    true,
+  );
+  window.addEventListener("focusout", forget, true);
+}
+
+/** A menu that closes gives the focus back to its key, unless what its row
+ *  began has it: from a submenu, the field of the dialog it opened lost it
+ *  again, and a new tag's name was typed into nothing. */
+export function backToKey(e: Event) {
+  const has = document.activeElement;
+  if (has && has !== document.body) e.preventDefault();
+}
+
 /** A press on a button is a click on that button, also where the page moved it
  *  away from under a still pointer before it was let go: a conversation moves
  *  while its agent writes, and a list when a row comes. The browser then

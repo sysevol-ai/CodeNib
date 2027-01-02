@@ -69,7 +69,8 @@ export function MachinePick({ repo, to, onMachine, box, disabled }: { repo: stri
   const detail = (m: Machine) => {
     const host = hosts.find((h) => h.alias === m.alias);
     if (host?.probed && !host.reachable) return "offline";
-    return m.folder ? short(m.folder) : to?.fresh ? undefined : "not there yet";
+    if (m.folder) return <span className="mono">{short(m.folder)}</span>;
+    return to?.fresh ? undefined : "not there yet";
   };
   return (
     <Pick
