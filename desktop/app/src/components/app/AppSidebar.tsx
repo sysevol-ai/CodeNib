@@ -13,7 +13,7 @@ import {
   Waypoints,
   X,
 } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type UIEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type UIEvent } from "react";
 import { toast } from "sonner";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
@@ -63,10 +63,12 @@ import { listedSubagents, subagentNeed } from "@/lib/subagents";
 import { listedId, nameAside, needsIn, placeName, projectKey, projectName, projectsOnce, projectThreads, THIS_MAC, type ListedThread, type Once } from "@/lib/machines";
 import { forgetPlacing, isGoing, stopPlacing, usePlacing } from "@/lib/placing";
 import { comingAt, comingProject, dropThread, type NewThread, ownThread, showThread, threadTitle, useAllNewThreads } from "@/lib/newThreads";
+import { useReorder } from "@/lib/reorder";
 import { threadView, useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
 import { archiveThread, changeMarks, cleanTag, readMarks, tagsIn, toggleTag, useMarksVersion } from "@/lib/threadMarks";
 import { onTreeKey } from "@/lib/treeKeys";
+import { cn } from "@/lib/utils";
 import { NibMark } from "./NibMark";
 import { RenameTask } from "./RenameTask";
 import { UpdateRow } from "./UpdateRow";
@@ -625,7 +627,7 @@ function AskCodeNib() {
 /** One project, once, whatever machines it is open on. What starts from its name
  *  is on the machine in use, or where the person last worked on it. `aside`
  *  tells it from another of its name. */
-function ProjectTree({ project, aside }: { project: Once; aside: string }) {
+function ProjectTree({ project, aside, id, className, press, step }: { project: Once; aside: string; id: string; className?: string; press: (e: PointerEvent<HTMLElement>) => void; step: (by: -1 | 1) => void }) {
   const { repo, on, all } = project;
   const { data, view, go, open, restart, startTask } = useStore();
   const unsent = useAllNewThreads();
@@ -665,9 +667,23 @@ function ProjectTree({ project, aside }: { project: Once; aside: string }) {
 
   return (
     <Collapsible open={expanded} onOpenChange={toggle} asChild>
-      <SidebarMenuItem>
+      <SidebarMenuItem data-row={id} className={className}>
         <CollapsibleTrigger asChild>
-          <SidebarMenuButton className="sb-repo" isActive={isHere && !expanded} title={on.some((m) => m !== THIS_MAC) ? `On ${on.join(", ")}` : undefined}>
+          <SidebarMenuButton
+            className="sb-repo"
+            onPointerDown={press}
+            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+            onKeyDown={(e) => {
+              if (!e.altKey || e.metaKey || e.ctrlKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+              e.preventDefault();
+              step(e.key === "ArrowUp" ? -1 : 1);
+              // Its row is put elsewhere in the page, which can lose the focus.
+              const row = e.currentTarget;
+              window.requestAnimationFrame(() => row.focus());
+            }}
+            isActive={isHere && !expanded}
+            title={on.some((m) => m !== THIS_MAC) ? `On ${on.join(", ")}` : undefined}
+          >
             <ChevronRight
               className="sb-chev"
               data-open={expanded ? "yes" : "no"}
@@ -733,6 +749,25 @@ function ProjectTree({ project, aside }: { project: Once; aside: string }) {
       </SidebarMenuItem>
     </Collapsible>
   );
+}
+
+/** The person's projects, in the order they drag them into. */
+function Projects({ once }: { once: Once[] }) {
+  const { arrangeProjects } = useStore();
+  const byId = new Map(once.map((project) => [project.all[0].id ?? project.all[0].path, project]));
+  const ids = [...byId.keys()];
+  const { held, before, press, step } = useReorder(ids, (now) => void arrangeProjects(now.flatMap((id) => byId.get(id)?.all.map((r) => r.path) ?? [])));
+  return ids.map((id, i) => (
+    <ProjectTree
+      key={id}
+      id={id}
+      project={byId.get(id)!}
+      aside={nameAside(byId.get(id)!, once)}
+      className={cn(id === held && "is-held", before === i && "is-before", before === ids.length && i === ids.length - 1 && "is-after")}
+      press={press(id)}
+      step={(by) => step(id, by)}
+    />
+  ));
 }
 
 /** The sidebar's scrollbar shows only while it scrolls, then hides again. */
@@ -823,9 +858,7 @@ export function AppSidebar() {
         <SidebarGroup>
           <SidebarGroupLabel className="sb-label">Projects</SidebarGroupLabel>
           <SidebarMenu>
-            {once.map((project) => (
-              <ProjectTree key={project.all[0].id ?? project.all[0].path} project={project} aside={nameAside(project, once)} />
-            ))}
+            <Projects once={once} />
             <ComingProjects />
             <SidebarMenuItem>
               <SidebarMenuButton onClick={() => openAdd()} className="sb-quiet">

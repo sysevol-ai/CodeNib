@@ -332,6 +332,8 @@ export const backend = {
   /** Look again which project it is, for one that had no commits. */
   identify: (path: string) => invoke<RepoView>("identify_repository", { path }),
   remove: (path: string) => invoke<void>("remove_repository", { path }),
+  /** Keep the projects in this order. */
+  arrange: (paths: string[]) => invoke<void>("arrange_repositories", { paths }),
   start: (path: string) => invoke<RepoView>("start_repository", { path }),
   restart: (path: string) => invoke<RepoView>("restart_repository", { path }),
   api: <T>(repo: string, method: string, path: string, body?: unknown) => callApi<T>(repo, method, path, body),

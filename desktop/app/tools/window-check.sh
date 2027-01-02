@@ -432,6 +432,10 @@ bar = ("[...document.querySelectorAll('.toolbar-tools, .file-tools')].every((b) 
 # them back, in the sidebar's place.
 # The docs and files stand beside the code: neither covers the other.
 apart = "((side, main) => side.left >= main.right - 1 && main.width > 300)(document.querySelector('.context-pane').getBoundingClientRect(), document.querySelector('.file-editor').getBoundingClientRect())"
+# The sidebar's projects: the first, the second and the last, and all names.
+first, second, last = (f".app-sidebar [data-row] >> nth={n} >> .sb-repo" for n in (0, 1, -1))
+names = "[...document.querySelectorAll('.sb-repo-name')].map((n) => n.textContent).join()"
+unfolded = "[...document.querySelectorAll('[data-row] .sb-chev')].filter((c) => c.dataset.open === 'yes').length === window.__OPEN__"
 follows = ("window.__drag.every((d, i, all) => Math.abs(d.end - d.edge) < 6"
            " && (!i || d.end < all[i - 1].end && d.words < all[i - 1].words + 1))"
            # Its left margin is small, and no drag touches it.
@@ -1892,6 +1896,33 @@ print(json.dumps([
      "expect": "window.__PLACED__.folder === '~/CodeNib/octocat/Hello-World' && window.__PLACED__.alias === 'gpu-01' && !document.querySelector('.add-dialog') && /octocat.Hello-World/.test(document.querySelector('.start h1').textContent)"
                # It stands open, with the new thread in it.
                " && document.querySelector(\".sb-repo[title='On gpu-01'] .sb-chev\").dataset.open === 'yes' && /New thread/.test(document.querySelector('.app-sidebar [data-current=yes]').textContent)"},
+    # Projects stand in the order the person drags them into. One held shows
+    # where it would go, Escape leaves it, and letting go does not open it.
+    {"name": "16s0-was", "run": "window.__OPEN__ = [...document.querySelectorAll('[data-row] .sb-chev')].filter((c) => c.dataset.open === 'yes').length; window.__WAS__ = [...document.querySelectorAll('.sb-repo-name')].map((n) => n.textContent)", "settle": 50},
+    {"name": "16s1-held", "carry": [last, first, {"x": 60, "y": 3}], "settle": 200,
+     "expect": "window.__WAS__.length > 2 && !!document.querySelector('[data-row].is-before') && document.querySelector('[data-row].is-before') === document.querySelector('[data-row]') && /Hello-World/.test(document.querySelector('[data-row].is-held').textContent)"},
+    {"name": "16s2-escape", "press": "Escape", "settle": 100, "expect": "!document.querySelector('.is-held, .is-before, .is-after') && !window.__ARRANGED__"},
+    {"name": "16s3-let-go", "release": True, "settle": 200, "expect": names + " === window.__WAS__.join() && !window.__ARRANGED__ && " + unfolded},
+    {"name": "16s4-again", "carry": [last, first, {"x": 60, "y": 3}], "settle": 100},
+    # The list scrolls under the still pointer: the place is that of what came
+    # under it.
+    {"name": "16s4a-scrolled", "run": "((c, rows) => { const more = document.createElement('div'); more.id = 'more'; more.style.cssText = 'flex: none; height: 2000px'; c.append(more); c.scrollTop = rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top; })(document.querySelector('[data-sidebar=content]'), document.querySelectorAll('[data-row]'))", "settle": 200,
+     "expect": "document.querySelector('[data-sidebar=content]').scrollTop > 0 && document.querySelector('[data-row].is-before') === document.querySelectorAll('[data-row]')[1]"},
+    {"name": "16s4b-back", "run": "document.querySelector('[data-sidebar=content]').scrollTop = 0; document.getElementById('more').remove()", "settle": 200,
+     "expect": "document.querySelector('[data-row].is-before') === document.querySelector('[data-row]')"},
+    {"name": "16s5-moved", "release": True, "settle": 300,
+     "expect": names + " === [window.__WAS__.at(-1), ...window.__WAS__.slice(0, -1)].join() && /Hello-World/.test(window.__ARRANGED__[0]) && " + unfolded + " && /octocat.Hello-World/.test(document.querySelector('.start h1').textContent)"},
+    # Beside its own place nothing moves, and a press alone is still a click.
+    {"name": "16s5a-told", "run": "window.__ARRANGED__ = null", "settle": 50},
+    {"name": "16s6-own-place", "carry": [first, second, {"x": 60, "y": 3}], "settle": 100, "expect": "!!document.querySelector('.is-held') && !document.querySelector('.is-before, .is-after')"},
+    {"name": "16s7-stays", "release": True, "settle": 100, "expect": "!window.__ARRANGED__ && " + unfolded + " && /octocat.Hello-World/.test(document.querySelector('.start h1').textContent)"},
+    {"name": "16s8-click", "click": second, "settle": 300, "expect": "document.querySelector('.start h1').textContent.includes(window.__WAS__[0])"},
+    # To the end, and back up by the keyboard, which stays on it.
+    {"name": "16s9-end", "carry": [first, ".app-sidebar .sb-quiet >> text=Open a project", {"x": 40, "y": 8}], "settle": 100, "expect": "!!document.querySelector('[data-row].is-after')"},
+    {"name": "16s10-ended", "release": True, "settle": 300, "expect": names + " === window.__WAS__.join()"},
+    {"name": "16s11-up", "run": "[...document.querySelectorAll('[data-row] .sb-repo')].at(-1).focus()", "press": "Alt+ArrowUp", "settle": 300,
+     "expect": "[...document.querySelectorAll('.sb-repo-name')].at(-2).textContent === window.__WAS__.at(-1) && document.activeElement.textContent.includes(window.__WAS__.at(-1))"},
+    {"name": "16s12-down", "press": "Alt+ArrowDown", "settle": 300, "expect": names + " === window.__WAS__.join() && document.activeElement.textContent.includes(window.__WAS__.at(-1))"},
     # The project is chosen beside the machine, from wherever it is. Picking one
     # that is not in CodeNib yet does nothing until the words are sent.
     {"name": "16t-shop", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".where-bar .wb-pick >> nth=1", "timeout": 30000, "settle": 1000},

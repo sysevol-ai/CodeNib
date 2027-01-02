@@ -78,6 +78,13 @@ export function projectsOnce(projects: RepoView[], using: string): Once[] {
   });
 }
 
+/** The projects with those at `paths` in that order, in the places these had,
+ *  as the app keeps them. */
+export function arranged(repos: RepoView[], paths: string[]): RepoView[] {
+  const named = repos.filter((r) => paths.includes(r.path)).sort((a, b) => paths.indexOf(a.path) - paths.indexOf(b.path));
+  return repos.map((r) => (paths.includes(r.path) ? named.shift()! : r));
+}
+
 export interface Once {
   repo: RepoView;
   /** The machines that have it, by name. */

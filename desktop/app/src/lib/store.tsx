@@ -21,7 +21,7 @@ import {
   type Setup,
   type WriterId,
 } from "./backend";
-import { useMachines } from "./machines";
+import { arranged, useMachines } from "./machines";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
 import { isDocPage, recentThreads, type DocUpdates, type NotesState, type Card, type RecentThread, type RepoInfo, type Revision, type Task, type ThreadsInbox, type Tree } from "./model";
 import { agentState, dropDeletedTalk, showAgent, talkTo } from "./agent";
@@ -245,6 +245,8 @@ interface Store {
   taskAgent: WriterId;
   setTaskAgent: (id: WriterId) => void;
   removeRepository: (path: string) => Promise<void>;
+  /** Put the projects in this order, by their paths. */
+  arrangeProjects: (paths: string[]) => Promise<void>;
   restart: (path: string) => Promise<void>;
   palette: Palette;
   setPalette: (palette: Palette) => void;
@@ -1052,6 +1054,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [refreshNotes],
   );
 
+  const arrangeProjects = useCallback(
+    async (paths: string[]) => {
+      setRepos((all) => arranged(all, paths));
+      try {
+        await backend.arrange(paths);
+      } catch (error) {
+        toast.error(message(error));
+        await refreshRepos();
+      }
+    },
+    [refreshRepos],
+  );
+
   const removeRepository = useCallback(
     async (path: string) => {
       await backend.remove(path);
@@ -1171,6 +1186,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       taskAgent,
       setTaskAgent,
       removeRepository,
+      arrangeProjects,
       restart,
       palette,
       setPalette,
@@ -1221,6 +1237,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       taskAgent,
       setTaskAgent,
       removeRepository,
+      arrangeProjects,
       restart,
       palette,
       goBack,

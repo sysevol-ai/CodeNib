@@ -251,6 +251,12 @@
       if (i >= 0) repos.splice(i, 1);
       return null;
     },
+    arrange_repositories: ({ paths }) => {
+      const named = repos.filter((r) => paths.includes(r.path)).sort((a, b) => paths.indexOf(a.path) - paths.indexOf(b.path));
+      repos.forEach((r, i) => paths.includes(r.path) && (repos[i] = named.shift()));
+      window.__ARRANGED__ = repos.map((r) => r.path);
+      return null;
+    },
     open_external: ({ url }) => (window.__OPENED__ = url) && null,
     about_app: () => ({ version: "0.1.0", system: "15.1", last_error: window.__LAST_ERROR__ || null }),
     update_check: () => window.__UPDATE__ || null,

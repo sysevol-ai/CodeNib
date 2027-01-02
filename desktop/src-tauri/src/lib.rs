@@ -1294,8 +1294,7 @@ async fn set_wiki_source(
     {
         let state = app.state::<State>();
         let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
-        repos.retain(|r| r.path != old && r.path != checkout);
-        repos.push(config.clone());
+        *repos = replaced(&repos, &old, &config);
         save_repos(&app, &repos);
     }
     start_backend(&app, &config)?;
@@ -1314,6 +1313,49 @@ async fn remove_repository(app: AppHandle, path: String) -> Result<(), String> {
     let state = app.state::<State>();
     let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
     repos.retain(|repo| repo.path != path);
+    save_repos(&app, &repos);
+    Ok(())
+}
+
+/// The repositories with `config` in the place of the one at `old`, and only
+/// there: it may have been open on its own.
+fn replaced(repos: &[RepoConfig], old: &str, config: &RepoConfig) -> Vec<RepoConfig> {
+    let at = repos.iter().position(|repo| repo.path == old);
+    let mut all = Vec::with_capacity(repos.len() + 1);
+    for (n, repo) in repos.iter().enumerate() {
+        if Some(n) == at {
+            all.push(config.clone());
+        } else if repo.path != old && repo.path != config.path {
+            all.push(repo.clone());
+        }
+    }
+    if at.is_none() {
+        all.push(config.clone());
+    }
+    all
+}
+
+/// The repositories with those at `paths` in that order, in the places these
+/// had. One that is not named stays where it is: it may have come since.
+fn arranged(repos: &[RepoConfig], paths: &[String]) -> Vec<RepoConfig> {
+    let place = |repo: &RepoConfig| paths.iter().position(|path| *path == repo.path);
+    let mut named: Vec<&RepoConfig> = repos.iter().filter(|r| place(r).is_some()).collect();
+    named.sort_by_key(|repo| place(repo));
+    let mut named = named.into_iter();
+    repos
+        .iter()
+        .map(|repo| place(repo).and_then(|_| named.next()).unwrap_or(repo))
+        .cloned()
+        .collect()
+}
+
+/// Keep the order the person gave their projects. Not async, so that one move
+/// after another is kept in that order.
+#[tauri::command]
+fn arrange_repositories(app: AppHandle, paths: Vec<String>) -> Result<(), String> {
+    let state = app.state::<State>();
+    let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
+    *repos = arranged(&repos, &paths);
     save_repos(&app, &repos);
     Ok(())
 }
@@ -2115,6 +2157,7 @@ pub fn run() {
             identify_repository,
             start_git,
             remove_repository,
+            arrange_repositories,
             start_repository,
             restart_repository,
             api,
@@ -2310,6 +2353,51 @@ mod tests {
         assert_eq!(first(None, Some("/gone")), None);
         assert!(is_remote("box:/srv/c"));
         assert_eq!(first(None, Some("box:/srv/c")), None);
+    }
+
+    #[test]
+    fn projects_stand_in_the_order_they_were_given() {
+        let repos: Vec<RepoConfig> = serde_json::from_str(
+            r#"[{"path": "/a"}, {"path": "/home"}, {"path": "/b"}, {"path": "box:/c"}]"#,
+        )
+        .unwrap();
+        let order = |paths: &[&str]| {
+            let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
+            arranged(&repos, &paths)
+                .into_iter()
+                .map(|repo| repo.path)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            order(&["box:/c", "/a", "/b"]),
+            ["box:/c", "/home", "/a", "/b"]
+        );
+        // One removed since, one named twice, and none at all.
+        assert_eq!(
+            order(&["/b", "/gone", "/a"]),
+            ["/b", "/home", "/a", "box:/c"]
+        );
+        assert_eq!(order(&["/b", "/a", "/b"]), ["/b", "/home", "/a", "box:/c"]);
+        assert_eq!(order(&[]), ["/a", "/home", "/b", "box:/c"]);
+
+        // One whose Wiki is built from another checkout keeps its place.
+        let swap_in = |repos: &[RepoConfig], old: &str, new: &str| {
+            let config = serde_json::from_value(serde_json::json!({ "path": new })).unwrap();
+            replaced(repos, old, &config)
+                .into_iter()
+                .map(|repo| repo.path)
+                .collect::<Vec<_>>()
+        };
+        let swap = |old: &str, new: &str| swap_in(&repos, old, new);
+        assert_eq!(swap("/a", "/a2"), ["/a2", "/home", "/b", "box:/c"]);
+        // Opened twice at once: the old place is not left behind.
+        let twice = [&repos[..], &repos[..1]].concat();
+        assert_eq!(
+            swap_in(&twice, "/a", "/a2"),
+            ["/a2", "/home", "/b", "box:/c"]
+        );
+        assert_eq!(swap("/a", "/b"), ["/b", "/home", "box:/c"]);
+        assert_eq!(swap("/gone", "/d"), ["/a", "/home", "/b", "box:/c", "/d"]);
     }
 
     #[test]

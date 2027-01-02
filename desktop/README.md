@@ -188,6 +188,9 @@ is not on this Mac has its machine's name at the end of its row. When a machine
 does not answer, its threads stay in the list as they were last seen. The **…**
 menu asks which machine you mean before it restarts or removes anything.
 
+Projects stand in the order you opened them. Drag one up or down to put it
+elsewhere, or press ⌥↑ or ⌥↓ on its name; the app keeps the order.
+
 Each machine still keeps its own notes, tasks and agent sign-ins.
 
 ### Open a project that is on a host
