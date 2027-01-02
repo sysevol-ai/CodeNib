@@ -329,7 +329,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
         : null;
   // Versions of one card share a row, whichever of them is in view.
   const inRow = listed.find(
-    (t) => t.versions && t.repo === at && (view.kind === "versions" ? t.versions.card === view.card : !!task && t.versions.ids.includes(task)),
+    (t) => t.versions && t.repo === at && (view.kind === "versions" ? t.versions.card === view.card : !!task && (t.versions.ids.includes(task) || t.versions.compare === task)),
   );
   const current = inRow?.id ?? (at && task ? listedId(at.path, task) : null);
   // Its row keeps the place it had when it was opened, until another is.
@@ -509,7 +509,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
                     </span>
                   ))}
                   {isPinned && <Pin className="sb-pin" aria-label="Pinned" />}
-                  {t.versions && t.need === "working" ? (
+                  {t.versions && t.versions.ended < t.versions.ids.length ? (
                     <span className="sb-task-age" data-count="yes" title="Versions that are done">
                       {t.versions.ended} of {t.versions.ids.length}
                     </span>

@@ -1094,6 +1094,10 @@ mark.anchor.is-focus {
   font-variant-numeric: tabular-nums;
 }
 
+.take-took {
+  font-family: var(--font-mono);
+}
+
 .take-added {
   color: var(--ok);
 }
@@ -1155,6 +1159,16 @@ mark.anchor.is-focus {
 .take-other > svg {
   width: 14px;
   height: 14px;
+}
+
+/* Read before the answers, and as wide as they are together. */
+.take-compared {
+  max-width: none;
+  margin-bottom: 12px;
+}
+
+.take-compared .take-words {
+  max-width: 76ch;
 }
 
 .take-more > summary {

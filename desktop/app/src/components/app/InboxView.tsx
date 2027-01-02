@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ago,
   isAnswer,
+  hasEnded,
   laneNeed,
   lanesOf,
   planWaits,
@@ -100,8 +101,8 @@ function rowsOf(
   const titles = new Map<string, string>([
     ...(d?.tree?.docs ?? []).map((doc) => [doc.id, doc.path === "README.md" ? "README" : doc.title] as [string, string]),
   ]);
-  return lanesOf(d?.notes?.tasks ?? []).map(({ task, versions }) => {
-    const need = laneNeed({ task, versions }, annotations);
+  return lanesOf(d?.notes?.tasks ?? []).map(({ task, versions, compare }) => {
+    const need = laneNeed({ task, versions, compare }, annotations);
     const place = taskPlace(task, annotations);
     const tree = worktrees.find((c) => c.task === task.id.toUpperCase());
     return {
@@ -115,7 +116,7 @@ function rowsOf(
       place,
       placeTitle:
         place.kind === "file" ? place.file : place.kind === "page" ? (titles.get(place.page) ?? place.page) : "",
-      what: versions.length ? tally(versions, annotations) : what(task, need, annotations),
+      what: compare && !hasEnded(compare) ? "Comparing the answers" : versions.length ? tally(versions, annotations) : what(task, need, annotations),
       versions,
       age: ago(task.finished || task.created),
       docs: (d?.docUpdates?.proposals ?? []).filter(

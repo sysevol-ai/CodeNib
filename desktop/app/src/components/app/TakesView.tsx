@@ -1,17 +1,20 @@
-import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, FlaskConical, GitMerge, GitPullRequest, LoaderCircle, MessageSquare, Undo2 } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, CircleDashed, FlaskConical, GitMerge, GitPullRequest, LoaderCircle, MessageSquare, Scale, Undo2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { backend, message, type WriterId } from "@/lib/backend";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { AGENT_IDS, backend, message, type WriterId } from "@/lib/backend";
+import { agentProblem } from "@/lib/agentProblem";
 import { beyondLimits, notVerified, whatFailed } from "@/lib/failed";
-import { agentName, hasEnded, mergedNote, taskInput, taskTitle, threadRoot, versionsOf, type Annotation, type Task } from "@/lib/model";
+import { agentName, comparisonOf, hasEnded, mergedNote, taskInput, taskTitle, threadRoot, versionsOf, type Annotation, type Task } from "@/lib/model";
+import { useAgentsAt } from "@/lib/machines";
 import { mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
-import { isShown, outcomeOf, sizeOf, tally, testsChanged, tookOf, type Outcome } from "@/lib/takes";
-import { effortLabel } from "@/lib/taskModel";
+import { isShown, outcomeOf, pageName, sizeOf, tally, testsChanged, tookOf, worksAlone, type Outcome } from "@/lib/takes";
+import { effortLabel, taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { cn } from "@/lib/utils";
+import { AgentLogo } from "./AgentLogo";
 import { Markdown } from "./markdown";
 import { modelName } from "./ModelPick";
 import { PullRequest } from "./PullRequest";
@@ -51,6 +54,12 @@ function useTakes(repo: string) {
       act(() => post(`/tasks/${task.id}/accept`, { mode: "merge" }), mergedNote(task, target(task))),
     bringBack: (task: Task) => act(() => post(`/board/takes/${task.id}/back`)),
     takeNone: (task: Task) => act(() => post(`/board/takes/${task.id}/none`)),
+    /** Have an agent read the answers against each other. */
+    compare: (task: Task, agent: WriterId) => {
+      const mode = taskMode(agent);
+      const how = { agent, model: taskModel(agent), effort: taskEffort(agent), mode: worksAlone(mode) ? mode : "auto" };
+      return act(() => post(`/board/takes/${task.id}/compare`, how));
+    },
     /** The answers were read: nothing of them waits any more. */
     read: (tasks: Task[]) =>
       act(async () => {
@@ -66,7 +75,7 @@ function useTakes(repo: string) {
  *  chosen or ranked here, and what did not pass is folded away, with why. */
 export function TakesView({ repo, card, tools }: { repo: string; card: string; tools: HTMLElement | null }) {
   const { data, repos } = useStore();
-  const { busy, annotations, target, pushed, merge, bringBack, takeNone, read } = useTakes(repo);
+  const { busy, annotations, target, pushed, merge, bringBack, takeNone, compare, read } = useTakes(repo);
   /** The version whose pull request is being written. */
   const [pulling, setPulling] = useState("");
   const onGitHub = !!repos.find((r) => r.path === repo)?.remote;
@@ -86,7 +95,10 @@ export function TakesView({ repo, card, tools }: { repo: string; card: string; t
   const folded = open.filter((t) => !shown.includes(t));
   const away = all.filter((t) => t.outcome === "away");
   const answers = open.filter((t) => t.outcome === "answer");
-  const unread = answers.map((t) => t.task).filter((t) => {
+  const onlyAnswers = answers.length > 1 && answers.length === open.length;
+  const compared = comparisonOf(data[repo]?.notes?.tasks ?? [], card);
+  const comparing = !!compared && !hasEnded(compared);
+  const unread = [...answers.map((t) => t.task), ...(compared && !comparing ? [compared] : [])].filter((t) => {
     const first = taskInput(t, annotations);
     return first && threadRoot(first, annotations).status !== "resolved";
   });
@@ -123,9 +135,11 @@ export function TakesView({ repo, card, tools }: { repo: string; card: string; t
     />
   );
   return (
-    <section className="review review-page take-page" aria-label="Pick a version">
+    <section className="review review-page take-page" aria-label={pageName(every, annotations)}>
       <div className="review-head">
-        <div className="note-who">{picked.length ? `${picked.length > 1 ? "Versions" : "Version"} ${picked.map((t) => t.take?.n).join(" and ")} ${picked.length > 1 ? "were" : "was"} picked` : open.length ? tally(open.map((t) => t.task), annotations) : "None was picked"}</div>
+        {!onlyAnswers && (
+          <div className="note-who">{picked.length ? `${picked.length > 1 ? "Versions" : "Version"} ${picked.map((t) => t.take?.n).join(" and ")} ${picked.length > 1 ? "were" : "was"} picked` : open.length ? tally(open.map((t) => t.task), annotations) : "None was picked"}</div>
+        )}
         <h2 className="review-title">{taskTitle(every[0], annotations)}</h2>
         {(picked.length > 0 || !open.length) && <p className="review-sub">The versions not picked keep their branch and conversation, and can be brought back.</p>}
         {(limits?.only || limits?.command) && (
@@ -149,23 +163,31 @@ export function TakesView({ repo, card, tools }: { repo: string; card: string; t
         open.length > 0 &&
         createPortal(
           <div className="tv-actions">
-            {unread.length > 0 && !works && answers.length === shown.length && (
-              <Button size="sm" disabled={busy} onClick={() => void read(unread)}>
-                Mark as read
+            {unread.length > 0 && !works && !comparing && answers.length === shown.length && (
+              <Button size="sm" disabled={busy} title="You are done with these answers: the card moves to Done" onClick={() => void read(unread)}>
+                <Check />
+                Done
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy || works}
-              title={works ? "Once all versions are done" : "Put all of them away; each can be brought back"}
-              onClick={() => void takeNone(every[0])}
-            >
-              Take none
-            </Button>
+            {answers.length > 1 && !works && !comparing && (
+              <CompareBy repo={repo} versions={answers.map((t) => t.task)} again={!!compared} disabled={busy} onPick={(agent) => void compare(every[0], agent)} />
+            )}
+            {/* Of answers there is none to take. */}
+            {!onlyAnswers && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy || works}
+                title={works ? "Once all versions are done" : "Put all of them away; each can be brought back"}
+                onClick={() => void takeNone(every[0])}
+              >
+                Take none
+              </Button>
+            )}
           </div>,
           tools,
         )}
+      {compared && <Compared repo={repo} task={compared} versions={every} annotations={annotations} />}
       {shown.length > 0 && <div className="take-grid">{shown.map((t) => line(t.task, t.outcome))}</div>}
       {folded.length > 0 && (
         // Once nothing passed, why is what there is to read.
@@ -182,6 +204,84 @@ export function TakesView({ repo, card, tools }: { repo: string; card: string; t
     </section>
   );
 }
+
+/** Who reads the answers against each other: one that gave none of them comes
+ *  first, as it has no answer of its own to favour. */
+function CompareBy({ repo, versions, again, disabled, onPick }: { repo: string; versions: Task[]; again: boolean; disabled: boolean; onPick: (agent: WriterId) => void }) {
+  const agents = useAgentsAt(repo);
+  const wrote = (id: WriterId) => versions.filter((v) => v.agent === id).map((v) => v.take?.n);
+  const able = AGENT_IDS.filter((id) => !agentProblem(agents, id));
+  const ordered = [...able.filter((id) => !wrote(id).length), ...able.filter((id) => wrote(id).length)];
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm" variant="outline" disabled={disabled || !ordered.length} title="Another agent reads the answers and checks where they differ">
+          <Scale />
+          {again ? "Compare again" : "Compare"}
+          <ChevronDown />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="wb-menu">
+        <DropdownMenuLabel>Compared by</DropdownMenuLabel>
+        {ordered.map((id) => (
+          <DropdownMenuItem key={id} onSelect={() => onPick(id)}>
+            <AgentLogo id={id} />
+            {agentName(id)}
+            <span className="wb-detail">{wrote(id).length ? `wrote version ${wrote(id).join(" and ")}` : "wrote none of them"}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** What came of reading the answers against each other, above them. */
+function Compared({ repo, task, versions, annotations }: { repo: string; task: Task; versions: Task[]; annotations: Annotation[] }) {
+  const { go } = useStore();
+  const found = annotations.filter((a) => a.task === task.id && a.kind === "answer").pop();
+  const works = !hasEnded(task);
+  const since = versions.some((v) => task.compares?.versions?.includes(v.id) && (v.finished ?? "") > task.created);
+  return (
+    <article className="take take-compared" aria-label="Comparison">
+      <h3 className="take-head">
+        Comparison
+        <span>{madeBy(task)}</span>
+      </h3>
+      {works ? (
+        <p className="take-said">
+          <StatusMark status="working" />
+          <span>{task.progress || "Reading the answers"}</span>
+        </p>
+      ) : (
+        !found && (
+          <p className="take-said is-error">
+            <AlertTriangle aria-hidden="true" />
+            <span>
+              Did not finish
+              {task.error && <span className="take-detail">{task.error}</span>}
+            </span>
+          </p>
+        )
+      )}
+      {!works && found && since && <p className="take-size">A version answered again since. Compare again to include that.</p>}
+      {!works && found && (
+        <div className="take-words note-text note-md">
+          <Markdown text={found.text} />
+        </div>
+      )}
+      <div className="take-acts">
+        <OpenConversation onClick={() => go({ kind: "task", repo, task: task.id })} />
+      </div>
+    </article>
+  );
+}
+
+const OpenConversation = ({ onClick }: { onClick: () => void }) => (
+  <Button size="sm" variant="outline" title="What its agent read and did. Write there to go on with this one alone" onClick={onClick}>
+    <MessageSquare />
+    Open conversation
+  </Button>
+);
 
 /** Take a version: as a pull request where the project is on GitHub, with the
  *  merge a click further; else the merge, which says where it goes. */
@@ -281,7 +381,7 @@ function Take({ repo, task, outcome, annotations, acts }: { repo: string; task: 
             </>
           )}
           {files > 0 && took && " · "}
-          {took}
+          {took && <span className="take-took">{took}</span>}
         </p>
       )}
       {tests.length > 0 && (
@@ -308,9 +408,7 @@ function Take({ repo, task, outcome, annotations, acts }: { repo: string; task: 
             Review
           </Button>
         )}
-        <Button size="sm" variant="outline" onClick={() => go({ kind: "task", repo, task: task.id })}>
-          Thread
-        </Button>
+        <OpenConversation onClick={() => go({ kind: "task", repo, task: task.id })} />
       </div>
     </article>
   );
@@ -321,6 +419,16 @@ function Take({ repo, task, outcome, annotations, acts }: { repo: string; task: 
 export function TakeLink({ repo, task }: { repo: string; task: Task | undefined }) {
   const { go } = useStore();
   const take = task?.take;
+  const compares = task?.compares;
+  if (compares?.card)
+    return (
+      <>
+        <button type="button" className="tv-parent" title="Back to the answers it compares" onClick={() => go({ kind: "versions", repo, card: compares.card! })}>
+          Compares {compares.versions?.length} answers
+        </button>
+        {" · "}
+      </>
+    );
   if (!take?.card) return null;
   return (
     <>

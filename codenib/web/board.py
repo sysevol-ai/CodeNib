@@ -153,6 +153,29 @@ async def start_card(repo_id: str, card_id: str, request: Request) -> dict:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@router.post("/api/repos/{repo_id}/board/takes/{task_id}/compare")
+async def compare(repo_id: str, task_id: str, body: MakerIn, request: Request) -> dict:
+    """Have an agent read the answers of this version's card against each
+    other: a thread of its own, which it gives back."""
+
+    space = await _local(request, repo_id)
+    _check(body)
+    if body.mode not in takes.ALONE:
+        raise HTTPException(
+            status_code=422, detail="Comparing needs Auto or Bypass permissions"
+        )
+
+    def begin() -> dict:
+        task = takes.compare(space.repo, task_id, **body.model_dump())
+        wiki._launch(space, task.id, wiki._agent_of(task))
+        return task.to_json()
+
+    try:
+        return await asyncio.to_thread(begin)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.post("/api/repos/{repo_id}/board/takes/{task_id}/back")
 async def bring_back(repo_id: str, task_id: str, request: Request) -> dict:
     """Open a version again that was put away when another was picked."""

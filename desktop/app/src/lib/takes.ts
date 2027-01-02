@@ -33,6 +33,14 @@ export function tally(versions: Task[], annotations: Annotation[]): string {
   return `None of ${n} passed`;
 }
 
+/** What the page of a card's versions is called: there is one to pick only
+ *  where files were changed. */
+export function pageName(versions: Task[], annotations: Annotation[]): string {
+  const open = versions.filter((v) => v.status !== "rejected");
+  const answers = open.length > 1 && open.every((v) => outcomeOf(v, annotations) === "answer");
+  return answers ? `${open.length} answers` : "Pick a version";
+}
+
 const TEST = /(^|\/)(tests?|__tests__|specs?|e2e)\/|(^|\/)(test_[^/]*|conftest)\.py$|_test\.(py|go|rb|cc|cpp|exs)$|[.-](test|spec)\.[cm]?[jt]sx?$|(Test|Tests|Spec)\.(java|kt|cs|swift|scala)$/;
 
 /** The tests it changed, by their names: a check can pass because of that. */

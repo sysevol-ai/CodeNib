@@ -1896,7 +1896,7 @@ print(json.dumps([
      "expect": "/2 not picked/.test(document.querySelector('.take-more summary').textContent) && !document.querySelector('.tv-actions')"},
     {"name": "20l-away", "click": ".take-more summary", "wait": ".take-more .take >> text=Bring back", "settle": 300},
     # A message to one put away makes no new thread of it.
-    {"name": "20l0-thread", "click": ".take-more .take >> text=Thread", "wait": ".tv-box textarea[placeholder^='Bring this version back']", "settle": 300},
+    {"name": "20l0-thread", "click": ".take-more .take >> text=Open conversation", "wait": ".tv-box textarea[placeholder^='Bring this version back']", "settle": 300},
     {"name": "20l0a-sent", "click": ".tv-box textarea", "type": "Go on", "press": "Enter", "wait": "[data-sonner-toast] >> text=bring it back first", "timeout": 15000, "settle": 300, "allowErrors": True,
      "expect": "document.querySelector('.tv-box textarea').value === 'Go on'"},
     {"name": "20l0b-page", "run": "window.__MENU__('go-back')", "wait": ".take-more summary", "settle": 300},
@@ -1938,6 +1938,22 @@ print(json.dumps([
     {"name": "20p8-again", "click": ".card-foot [type=submit]", "wait": ".board-col[aria-label='In progress'] .board-card:has-text('for a fig') >> text=1 of 2 done", "timeout": 20000, "settle": 50,
      "expect": "!document.querySelector('.card-dialog')"},
     {"name": "20p9-there", "wait": ".board-col[aria-label='Review'] .board-card:has-text('for a fig') >> text=2 answers", "timeout": 60000, "settle": 300},
+    # Answers are not picked. An agent reads them against each other, and what
+    # it found stands above them; the card stays one until the person is done.
+    {"name": "20p10-page", "click": ".board-col[aria-label='Review'] .board-card:has-text('for a fig'):has-text('2 versions') .board-open", "wait": ".take >> nth=1", "settle": 400,
+     "expect": "/2 answers$/.test(document.querySelector('.toolbar-path').textContent) && !/Take none/.test(document.querySelector('.tv-actions').textContent) && document.querySelectorAll('.take').length === 2"},
+    {"name": "20p11-who", "click": ".tv-actions >> text=Compare", "wait": item + "Claude Code", "settle": 200,
+     "expect": "/wrote version 1 and 2/.test(document.querySelector('[role=menu]').textContent)"},
+    {"name": "20p12-works", "click": item + "Claude Code", "wait": ".take-compared", "timeout": 20000, "settle": 50},
+    {"name": "20p13-there", "wait": ".take-compared >> text=Where they differ", "timeout": 60000, "settle": 400,
+     "expect": "document.querySelectorAll('.take').length === 3 && document.querySelector('.take').matches('.take-compared') && /Compare again/.test(document.querySelector('.tv-actions').textContent)"},
+    {"name": "20p14-thread", "click": ".take-compared >> text=Open conversation", "wait": ".tv-head >> text=Compares 2 answers", "timeout": 20000, "settle": 400},
+    {"name": "20p15-back", "click": ".tv-head >> text=Compares 2 answers", "wait": ".take-compared", "settle": 300},
+    {"name": "20p16-one", "run": "window.__MENU__('inbox')", "wait": ".board-col[aria-label='Review'] .board-card:has-text('for a fig'):has-text('2 versions')", "settle": 300,
+     "expect": "!/Compare the 2 answers/.test(document.querySelector('.board').textContent + document.querySelector('.app-sidebar').textContent)"},
+    {"name": "20p17-open", "click": ".board-col[aria-label='Review'] .board-card:has-text('for a fig'):has-text('2 versions') .board-open", "wait": ".take-compared", "settle": 200},
+    {"name": "20p18-done", "click": ".tv-actions >> text=Done", "settle": 1200, "expect": "![...document.querySelectorAll('.tv-actions button')].some((b) => b.textContent.trim() === 'Done')"},
+    {"name": "20p19-board", "run": "window.__MENU__('inbox')", "wait": ".board-col[aria-label='Done'] .board-card:has-text('for a fig'):has-text('2 versions')", "settle": 300},
     # A second project, which is not open: the board shows what it had without
     # opening it, and says whose each card is.
     {"name": "20q-saved", "run": f"localStorage.setItem('codenib.mock-saved', {json.dumps(json.dumps([till]))}); localStorage.setItem('codenib.snapshot:{till['path']}', {json.dumps(json.dumps(had))})"},

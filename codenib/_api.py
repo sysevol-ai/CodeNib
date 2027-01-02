@@ -31,6 +31,6 @@ from __future__ import annotations
 #: each turn of a version took (``pairs``). 11: the board's cards (board/cards),
 #: kept with the notes, what a change may touch (``limits``), and a card done in
 #: several versions (``takes`` in the notes, board/takes).
-API_LEVEL = 11
+API_LEVEL = 12
 
 __all__ = ["API_LEVEL"]

@@ -646,6 +646,15 @@ stay, and **Bring back** opens one again. A worktree that holds something its br
 cannot keep, such as an ignored file you wrote, stays. **Take none** puts all of
 them away. If none passed, open the thread of one and tell its agent what to change.
 
+When the card was a question, each version is an answer, and there is none to
+pick. Read them, or press **Compare** and choose an agent to do it: it is given the
+answers without being told who wrote them, looks up in the code what they disagree
+on, and says where they differ, what only one of them says, and where they agree.
+That stands above the answers and costs as much as one more thread. It can be wrong
+as well, so it gives the place of what it checked. An agent that wrote none of the
+answers has none of its own to favour, and is listed first. **Done** moves the card
+on, and **Open conversation** under an answer lets you go on with that one alone.
+
 Each version has to work without asking you, so a card with several needs *Auto* or
 *Bypass permissions*.
 

@@ -249,3 +249,25 @@ def test_versions_that_would_ask_are_refused(client: TestClient) -> None:
         made = client.post(f"{URL}/board/cards", json={"text": "One", **wrong})
         assert made.status_code in (400, 422), made.text
     assert _cards(client) == []
+
+
+def test_answers_are_compared_as_part_of_their_card(client: TestClient) -> None:
+    _done(client, _card(client, "What is in src?", takes=[{}]))
+    made = client.get(f"{URL}/annotations").json()["tasks"]
+    one, two = (_ended(client, t["id"]) for t in made)
+    assert (one["status"], two["status"]) == ("done", "done")
+
+    url = f"{URL}/board/takes/{one['id']}/compare"
+    assert client.post(url, json={"mode": "plan"}).status_code == 422
+    assert client.post(url, json={"agent": "nobody"}).status_code == 400
+    begun = client.post(url, json={"mode": "auto"})
+    assert begun.status_code == 200, begun.text
+    done = _ended(client, begun.json()["id"])
+    assert (done["status"], done["take"]) == ("done", {})
+    assert set(done["compares"]["versions"]) == {one["id"], two["id"]}
+
+    # It is no version: nothing is refused or put away for it.
+    none = client.post(f"{URL}/board/takes/{one['id']}/none")
+    assert none.status_code == 200, none.text
+    shown = client.get(f"{URL}/annotations").json()["tasks"]
+    assert next(t for t in shown if t["id"] == done["id"])["status"] == "done"

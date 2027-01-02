@@ -116,6 +116,9 @@ class Task:
     #: once the person picked one, ``picked`` (see ``takes``); {} for a card
     #: done once.
     take: Dict[str, Any] = field(default_factory=dict)
+    #: Of a thread that reads several answers to one card against each other:
+    #: ``{"card", "versions"}``, the ids of those it was given (see ``takes``).
+    compares: Dict[str, Any] = field(default_factory=dict)
     #: How many seconds its agent worked and its checks ran, over all turns.
     worked: float = 0.0
     #: The versions it tried of code that has to be fast, and what was measured

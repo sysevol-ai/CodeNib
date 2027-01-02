@@ -503,3 +503,60 @@ def test_a_card_done_once_is_picked_from_nothing(git_repo: Path, fake_agent) -> 
     _run(git_repo, alone, fake_agent)
     assert accept(git_repo, alone.id, mode="merge").take == {}
     assert {TaskStore(git_repo).get(t.id).status for t in others} == {"queued"}
+
+
+def _answers(repo: Path, count: int = 2) -> list:
+    """A card that was a question, answered by each of its versions."""
+
+    card = board.add(repo, "What does add do?", takes=[{}] * (count - 1))
+    made = board.start(repo, card.id)
+    store, tasks = AnnotationStore(repo), TaskStore(repo)
+    for n, task in enumerate(made, 1):
+        said = store.create(
+            kind="answer", author="agent", text=f"Answer {n}.", task=task.id
+        )
+        tasks.update(task.id, status="done", results=[said.id])
+    return [tasks.get(task.id) for task in made]
+
+
+def test_answers_are_compared_by_a_thread_of_its_own(
+    git_repo: Path, fake_agent
+) -> None:
+    one, two = _answers(git_repo)
+    (git_repo / "calc.py").write_text("# changed since they answered\n")
+
+    made = takes.compare(git_repo, two.id, agent="codex", mode="auto")
+
+    assert (made.take, made.agent, made.mode) == ({}, "codex", "auto")
+    assert made.compares == {"card": one.take["card"], "versions": [one.id, two.id]}
+    assert made.base == one.base
+    assert takes.others(git_repo, one) == [two]
+    with pytest.raises(AnnotationError, match="being compared already"):
+        takes.compare(git_repo, one.id)
+
+    _run(git_repo, made, fake_agent)
+    told = fake_agent.prompt_path.read_text()
+    assert "What does add do?" in told
+    assert "<version-1>\nAnswer 1.\n</version-1>" in told
+    assert "<version-2>\nAnswer 2.\n</version-2>" in told
+    # It is not told who made which.
+    assert "claude" not in told.lower() and "codex" not in told.lower()
+
+
+def test_only_two_answers_can_be_compared(git_repo: Path) -> None:
+    alone = _answers(git_repo, 1)[0]
+    with pytest.raises(AnnotationError, match="not one of several"):
+        takes.compare(git_repo, alone.id)
+
+    one, two, three = _answers(git_repo, 3)
+    tasks = TaskStore(git_repo)
+    tasks.update(three.id, status="running")
+    with pytest.raises(AnnotationError, match="still being made"):
+        takes.compare(git_repo, one.id)
+    tasks.update(three.id, status="failed")
+    tasks.update(two.id, diff={"files": []}, status="needs_review")
+    with pytest.raises(AnnotationError, match="no two answers"):
+        takes.compare(git_repo, one.id)
+    assert (
+        len([a for a in AnnotationStore(git_repo).list() if a.kind == "request"]) == 4
+    )

@@ -471,7 +471,11 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
     cards = {t.take.get("card") for t in shown if t.take}
     if cards:
         known = {t.id for t in shown}
-        shown = [t for t in recent if t.id in known or t.take.get("card") in cards]
+        shown = [
+            t
+            for t in recent
+            if t.id in known or (t.take or t.compares).get("card") in cards
+        ]
     return {
         "annotations": [a.to_json() for a in annotations],
         "tasks": [t.to_json() for t in shown],

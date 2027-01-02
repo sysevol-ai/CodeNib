@@ -67,7 +67,7 @@ export interface BoardItem {
  *  still under way; one that stopped is the person's to look at, and so is one
  *  that is done but taught something the docs lack. */
 function columnOf({ task, need, docs, versions }: BoardRow): Column {
-  if (versions.length && !versions.every(hasEnded)) return "doing";
+  if (versions.length && (need === "working" || !versions.every(hasEnded))) return "doing";
   if (task.status === "queued" || task.status === "running" || planWaits(task)) return "doing";
   return need === "done" && !docs.length ? "done" : "review";
 }

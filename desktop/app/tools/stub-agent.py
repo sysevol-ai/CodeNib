@@ -41,6 +41,18 @@ EXPLAINED = (
 )
 
 
+#: Two answers of a card, read against each other.
+COMPARED = (
+    "Both are right about the total. Only version 2 says what an unknown item "
+    "costs.\n\n"
+    "**Where they differ**\n\n- Version 1 says a fig costs nothing, version 2 "
+    "that it has no price. Version 1 is right: `shop/pricing.py:8` falls back "
+    "to `0`.\n\n"
+    "**Only one says it**\n\n- Version 2: an unknown item is not an error. That "
+    "holds (`shop/pricing.py:8`).\n\n"
+    "**Where they agree**\n\n- `price_of()` reads `PRICES`."
+)
+
 #: What it has to offer, as Claude Code answers ``initialize``.
 OFFERS = {
     "commands": [
@@ -663,6 +675,8 @@ def main() -> int:
         answer = make_faster(say, tool, came, "do not stop" in prompt)
     elif "Follow the search" in prompt:
         answer = follow(say, tool, came, "just begun" in prompt)
+    elif "Read them against each other" in prompt:
+        answer = COMPARED
     elif "Unroll this one" in prompt:
         # Goes on with that kernel, and leaves measuring it to the person.
         source = Path("fast/scale.c")

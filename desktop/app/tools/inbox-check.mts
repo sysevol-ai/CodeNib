@@ -5,6 +5,7 @@
 //   node --experimental-strip-types tools/inbox-check.mts
 import {
   fileThreadRoots,
+  laneNeed,
   lanesOf,
   needing,
   recentThreads,
@@ -16,7 +17,7 @@ import {
   type Task,
   takesMessages,
 } from "../src/lib/model.ts";
-import { outcomeOf, tookOf, tally, testsChanged, worksAlone } from "../src/lib/takes.ts";
+import { outcomeOf, pageName, tookOf, tally, testsChanged, worksAlone } from "../src/lib/takes.ts";
 
 let failures = 0;
 function same(label: string, got: unknown, want: unknown) {
@@ -144,6 +145,17 @@ same("its time is that of its turns", [125, 59.7, 1.4, 0.2, 0].map((worked) => t
 same("nothing run on it is no failure", outcomeOf(unsure, wants), "unsure");
 same("and is said apart", tally([unsure, beyond, broken], wants), "1 of 3 not verified");
 same("words are an answer", outcomeOf(version(3, { status: "done", diff: undefined, checks: undefined }), wants), "answer");
+
+// Answers of one card, and the thread that reads them against each other.
+const said = [1, 2].map((n) => version(n, { status: "done", diff: undefined, checks: undefined }));
+const reads = (more: Partial<Task>): Task => ({ ...question("X1", ["x"], "done"), kind: "change", compares: { card: "C", versions: ["V1", "V2"] }, ...more });
+const heard = (status: string) => [...[1, 2].map((n) => note(`v${n}`, "request", status, {}, "", "Why?")), note("x", "request", status)];
+const needOf = (tasks: Task[], status = "resolved") => lanesOf(tasks).map((l) => [l.task.id, l.compare?.id, laneNeed(l, heard(status))]);
+same("a comparison is part of its card", needOf([...said, reads({ status: "running" })]), [["V1", "X1", "working"]]);
+same("its answer waits for the person", needOf([...said, reads({})], "answered"), [["V1", "X1", "needs"]]);
+same("one that failed does not", needOf([...said, reads({ status: "failed" })]), [["V1", "X1", "done"]]);
+same("without its card it is a thread", ids([reads({})]), [["X1", 0]]);
+same("the page of answers asks for no pick", [pageName(said, heard("answered")), pageName(three, wants)], ["2 answers", "Pick a version"]);
 
 const merged = version(1, { status: "done", take: { card: "C", n: 1, of: 3, picked: true } });
 const put = (t: Task) => ({ ...t, status: "rejected" as const, take: { ...t.take, picked: false, was: t.status } });
