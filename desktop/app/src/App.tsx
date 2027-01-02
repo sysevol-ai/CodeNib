@@ -22,8 +22,8 @@ import { StartScreen } from "@/components/app/StartView";
 import { ShortcutsDialog } from "@/components/app/Shortcuts";
 import { InboxView } from "@/components/app/InboxView";
 import { ReplayView } from "@/components/app/ReplayView";
-import { DataPathView } from "@/components/app/DataPathView";
 import { ReviewView } from "@/components/app/ReviewView";
+import { TakesView } from "@/components/app/TakesView";
 import { RevisionView } from "@/components/app/RevisionView";
 import { DocUpdateView } from "@/components/app/DocUpdateView";
 import { FileTabs, tabOf } from "./components/app/FileTabs";
@@ -315,6 +315,28 @@ function ReviewScreen({ repo, task }: { repo: string; task: string }) {
   );
 }
 
+function VersionsScreen({ repo, card }: { repo: string; card: string }) {
+  const { repos, data } = useStore();
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  const entry = repos.find((r) => r.path === repo);
+  if (!entry) return <Welcome />;
+  if (entry.status !== "ready" || !data[repo]?.notes)
+    return (
+      <>
+        <Toolbar parts={[entry.name]} />
+        <Opening repo={entry} />
+      </>
+    );
+  return (
+    <>
+      <Toolbar parts={[entry.name, "Pick a version"]} tools={setTools} />
+      <ScrollArea className="main-scroll">
+        <TakesView key={card} repo={repo} card={card} tools={tools} />
+      </ScrollArea>
+    </>
+  );
+}
+
 function UncommittedScreen({ repo }: { repo: string }) {
   const { repos, data } = useStore();
   const entry = repos.find((r) => r.path === repo);
@@ -344,24 +366,6 @@ function ReplayScreen({ repo, file }: { repo: string; file?: string }) {
     <>
       <Toolbar parts={[entry.name, "Time machine"]} onCrumb={(i) => i === 0 && go({ kind: "start", repo })} />
       {entry.status === "ready" && data[repo]?.info ? <ReplayView key={file ?? ""} repo={repo} file={file} /> : <Opening repo={entry} />}
-    </>
-  );
-}
-
-function DataPathScreen({ repo }: { repo: string }) {
-  const { repos, data, go } = useStore();
-  const entry = repos.find((r) => r.path === repo);
-  if (!entry) return <Welcome />;
-  return (
-    <>
-      <Toolbar parts={[entry.name, "Data path"]} onCrumb={(i) => i === 0 && go({ kind: "start", repo })} />
-      {entry.status === "ready" && data[repo]?.info ? (
-        <ScrollArea className="main-scroll">
-          <DataPathView key={repo} repo={repo} />
-        </ScrollArea>
-      ) : (
-        <Opening repo={entry} />
-      )}
     </>
   );
 }
@@ -411,7 +415,7 @@ function Shell() {
         const at = rows.findIndex((r) => r.dataset.current === "yes" || r.dataset.inside === "yes");
         const step = key === "arrowdown" || e.code === "BracketRight" ? 1 : -1;
         const next = rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : (at + step + rows.length) % rows.length];
-        go({ kind: "task", repo: next.dataset.repo ?? "", task: next.dataset.task ?? "" });
+        next.click();
         next.scrollIntoView({ block: "nearest" });
         return;
       }
@@ -535,7 +539,7 @@ function Shell() {
   const sidebar = useSidebarWidth();
   const talks = useAgent().talks;
   // A review is read on its own; the conversation is a key away.
-  const besideTask = agentOpen && "repo" in view && !["task", "start", "review", "replay", "datapath"].includes(view.kind);
+  const besideTask = agentOpen && "repo" in view && !["task", "start", "review", "versions", "replay"].includes(view.kind);
   // Opened from a conversation, a file or a page lies over its right side and
   // the conversation stays as it was. With none open before, the task is a
   // pane beside what is read.
@@ -613,20 +617,20 @@ function Shell() {
             )}
             {view.kind === "inbox" && (
               <>
-                <Toolbar parts={["Inbox"]} />
+                <Toolbar parts={view.archived ? ["Board", "Archived"] : ["Board"]} />
                 <ScrollArea className="main-scroll">
-                  <InboxView />
+                  <InboxView project={view.project} away={view.archived} />
                 </ScrollArea>
               </>
             )}
             {view.kind === "review" && <ReviewScreen repo={view.repo} task={view.task} />}
+            {view.kind === "versions" && <VersionsScreen repo={view.repo} card={view.card} />}
             {view.kind === "task" && <TaskScreen repo={view.repo} task={view.task} inside={view.inside} />}
             {view.kind === "replay" && <ReplayScreen repo={view.repo} file={view.file} />}
-            {view.kind === "datapath" && <DataPathScreen repo={view.repo} />}
             {view.kind === "uncommitted" && <UncommittedScreen repo={view.repo} />}
             {view.kind === "revision" && (
               <>
-                <Toolbar parts={["Inbox", "Improve this passage"]} />
+                <Toolbar parts={["Board", "Improve this passage"]} />
                 <ScrollArea className="main-scroll">
                   <RevisionView key={view.id} repo={view.repo} id={view.id} />
                 </ScrollArea>
@@ -634,7 +638,7 @@ function Shell() {
             )}
             {view.kind === "docupdate" && (
               <>
-                <Toolbar parts={["Inbox", "Doc updates"]} />
+                <Toolbar parts={["Board", "Doc updates"]} />
                 <ScrollArea className="main-scroll">
                   <DocUpdateView key={view.id} repo={view.repo} id={view.id} />
                 </ScrollArea>

@@ -13,6 +13,23 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- Plan work on a board in the Mac app. It takes the Inbox's place and keeps its
+  list as a second tab. Write cards, drag one to *In progress* to start its agent,
+  and see each thread move to *Review* and *Done*. Edits to your docs and GitHub
+  replies wait in *Review* too, each with a coloured sign. A card whose agent
+  changes no file ends as an answer.
+  A card can say which files the change may touch and which command has to pass;
+  CodeNib checks both and marks a change that breaks them. See
+  [The board](desktop/README.md#the-board).
+- See every project on one board, or one project on its own, whether or not it is
+  open. Threads you archive leave the board and can be restored from *Archived*.
+- Have a card done in two or three versions, each by the agent and model you
+  choose, from the same files. Compare them side by side, with those that failed
+  the check folded away, and open a pull request with the one you pick, or merge
+  it; the others can be brought back.
+- CodeNib runs the `test` script of `package.json` after a change to a JavaScript
+  or TypeScript project, as it runs pytest, `go test` and `cargo test`. A change
+  that no test was run on says *Not verified* in its review.
 - Threads in the Mac app can run on Google's Antigravity (`agy`), beside Claude
   Code and Codex: pick it under a new thread, or hand a thread over to it. It
   uses your own sign-in, takes messages while it works, and can plan first or
@@ -35,12 +52,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   timed, the best time so far, the least the kernel could take, and how much of
   the time waits for memory. See
   [Make a kernel faster](desktop/README.md#make-a-kernel-faster).
-- The System ADE tells *even* from *unclear*, which were one word before: the
-  first was measured to be the same, the second needs another run. Each
-  version on its left has a small bar for every size, a size pointed at in one
-  chart is marked in all of them, and the changed code has its colours. CUDA,
-  Metal and OpenCL words such as `__shared__` and `threadgroup` are coloured
-  everywhere in the app.
+- CUDA, Metal and OpenCL words such as `__shared__` and `threadgroup` are
+  coloured everywhere in the Mac app.
 - Threads in the Mac app can be renamed: right-click one in the sidebar, or
   *Go > Rename Task…*. An empty name goes back to the words it began with.
 - Claude Code can run a workflow in a thread of the Mac app: a script of its own
@@ -199,6 +212,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Changed
 
+- In the Mac app the line at the top of a long thread no longer counts and lists
+  your messages while the side pane shows them under *In this thread*.
 - Claude Code, Codex and Antigravity show their logos wherever the Mac app names
   the agent to choose: under a new thread, at a thread's foot, when forking, in
   a reply on a Wiki page, and in Accounts.
@@ -209,6 +224,32 @@ All notable user-facing changes are recorded here. CodeNib follows
   commits and pull request template. They were the words of your request
   before. A name you gave the thread is still the title. When the agent writes
   nothing, the commit names the files that changed.
+- The Mac app looks like a precise instrument. The page and its bars lie on
+  one dark surface, with the sidebar a shade lighter beside it and code in
+  wells a little darker; text is brighter, and the lines between regions and
+  the line numbers beside code are easier to see.
+  Every bar is one height, every row of a list another, and the words of
+  every page begin on one edge. What was measured, such as how long ago a
+  thread moved, how long a command took or how long a version of a kernel
+  takes, is in mono figures of one width.
+- The main button of a page in the Mac app is filled in white, and is blue
+  only while there is something to send, review or merge. Violet marks words
+  whose code has changed since they were written; the colours of the code
+  map no longer stand for anything else.
+- The send button of a new thread stands at the end of the line you write on.
+- *Find* (⌘F) in the Mac app is one line under the page's bar and its tabs, in
+  a file and on a page alike: what you look for, which match of how many you
+  are on, previous, next and close. Matches show as you type. It no longer
+  floats over the file's tools and the files beside the page, and the editor's
+  two rows of fields, buttons and tick boxes are gone. To replace, press ⌥⌘F
+  or choose *Replace…* in the file's menu: a second line comes under the
+  first. Find looks for the words as you type them, in any case; looking for a
+  pattern, a whole word or an exact case is no longer offered.
+- Dialogs, menus and pickers in the Mac app follow
+  the sizes of the pages: one height for a button, one for a field, and no text
+  smaller than the rest. In a menu the row you are on is the lit one, and what
+  is chosen carries a check. Comments in code are easier to read on added and
+  removed lines.
 - The Mac app says what an agent is doing while you wait: waiting for the
   model, thinking, reading a file, running a command, starting a subagent or
   writing, with the time and tokens spent, as Claude Code does in a terminal.
@@ -265,7 +306,7 @@ All notable user-facing changes are recorded here. CodeNib follows
   now goes on in the same task and session instead of starting a new one.
 - In the Mac app ⌘T lists the tasks of every open repository, ⇧⌘[ and ⇧⌘] step
   through them, ↩ sends a message and ⇧↩ starts a line. An answer you have read
-  leaves *Needs you* by itself, and its row stays where it is while you read.
+  stays in *Review* until you press *Done*.
 - A stale Python graph is now patched by default: `codenib index` and a
   running Wiki rebuild only the changed files with the graph's own builder
   instead of the whole graph. `CODENIB_GRAPH_INCREMENTAL=off` rebuilds in
@@ -289,6 +330,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 - What a thread taught, and its line in the Inbox, go by the name the thread
   has now, not by its first words. The page shows code words as code and says
   "ended yesterday", not "ended Yesterday ago".
+- `codenib app read` shows how many lines a change removes from each file. It
+  always said `-0`.
 - The Wiki no longer answers "Internal Server Error" while CodeNib updates the
   index of a project whose files changed right after it was opened. It asks the
   window to try again until the new index is there. An index whose files do not
@@ -300,6 +343,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 - Agents that Codex starts in a thread are no longer stopped when Codex answers
   before they are done. The thread waits for them, and Codex then takes up what
   they did. Tokens they used are counted too.
+- In a narrow Mac app window the bar under a thread folds what is left at its
+  default, such as the model or *This Mac*, to an icon. It cut off what had
+  failed.
+- A long change in the Mac app is drawn before you scroll to it. Each file
+  was drawn only once it came into sight, so empty room showed first.
 - The buttons at the top right of the Mac app stand at equal distances, and the
   last one lines up with the column under it. Menus opened with the mouse no
   longer have a white ring.

@@ -362,7 +362,7 @@ body {
   color: var(--muted-ink);
   /* Most files come in well under this: say nothing unless one does not. */
   opacity: 0;
-  animation: src-wait-in 0.2s ease 0.35s forwards;
+  animation: src-wait-in 120ms ease 0.35s forwards;
 }
 
 @keyframes src-wait-in {
@@ -728,7 +728,7 @@ button.sb-service:hover {
   padding: 0 5px;
   height: 18px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 3px;
   background: var(--well);
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 13px;
@@ -891,9 +891,9 @@ button.sb-service:hover {
 
 .inline-grip {
   display: inline;
-  width: 13px;
-  height: 13px;
-  vertical-align: -2px;
+  width: 12px;
+  height: 12px;
+  vertical-align: -1px;
 }
 
 /* A long citation is marked by a bar in the margin, not a block of grey. */
@@ -1172,8 +1172,8 @@ button.sb-service:hover {
   font-size: 13px;
   padding: 0 6px;
   border-radius: 6px;
-  color: var(--area-5);
-  border: 1px solid color-mix(in srgb, var(--area-5) 45%, transparent);
+  color: var(--changed);
+  border: 1px solid color-mix(in srgb, var(--changed) 45%, transparent);
 }
 
 .hist-body {
@@ -1376,7 +1376,7 @@ button.sb-service:hover {
   font-size: 13px;
   line-height: 16px;
   padding: 0 4px;
-  border-radius: 6px;
+  border-radius: 3px;
   border: 1px solid var(--line);
   color: var(--ink-2);
   white-space: nowrap;
@@ -1393,7 +1393,7 @@ button.sb-service:hover {
 .co-dirty {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  color: var(--area-3);
+  color: var(--warn);
 }
 
 .co-row[data-offline="yes"] {
@@ -1473,10 +1473,10 @@ button.sb-service:hover {
 }
 
 .block.is-changed {
-  border-left: 3px solid var(--area-5); /* design: marks what changed, as a gutter does */
+  border-left: 3px solid var(--changed); /* design: marks what changed, as a gutter does */
   padding-left: 12px;
   margin-left: -15px;
-  background: color-mix(in srgb, var(--area-5) 6%, transparent);
+  background: color-mix(in srgb, var(--changed) 6%, transparent);
   border-radius: 0 3px 3px 0;
 }
 
@@ -1486,7 +1486,7 @@ button.sb-service:hover {
   font-size: 13px;
   line-height: 18px;
   font-weight: 600;
-  color: var(--area-5);
+  color: var(--changed);
   overflow-wrap: anywhere;
 }
 
@@ -1669,12 +1669,12 @@ button.sb-service:hover {
 }
 
 .sources li.is-changed .sources-name {
-  color: var(--area-5);
+  color: var(--changed);
   font-weight: 600;
 }
 
 .sources li.is-changed {
-  box-shadow: inset 3px 0 0 var(--area-5); /* design: marks what changed, as a gutter does */
+  box-shadow: inset 3px 0 0 var(--changed); /* design: marks what changed, as a gutter does */
   padding-left: 8px;
 }
 
@@ -1791,10 +1791,6 @@ button.sb-service:hover {
   height: 14px;
   margin-top: 3px;
   color: var(--muted-ink);
-}
-
-.tp-event[data-kind="edit"] .tp-icon svg {
-  color: var(--area-2);
 }
 
 .tp-event[data-kind="error"] {
@@ -1973,7 +1969,7 @@ button.sb-service:hover {
 .doc-health h2 svg {
   width: 14px;
   height: 14px;
-  color: var(--area-3);
+  color: var(--warn);
 }
 
 .doc-health ul {
@@ -2015,7 +2011,7 @@ button.sb-service:hover {
 
 /* A design's unbuilt parts: work to do, not breakage. */
 .doc-health.design-plan h2 svg {
-  color: var(--area-2);
+  color: var(--muted-ink);
 }
 
 .design-plan-all {
@@ -2134,8 +2130,8 @@ button.sb-service:hover {
   padding-left: 72px;
 }
 
-/* The heading and the list at reading width; the board keeps the column. */
-.inbox-head,
+/* The list at reading width; the board and what stands over both keep the
+   column, so the switch between them does not move. */
 .inbox-sub,
 .inbox-list {
   max-width: 880px;
@@ -2668,7 +2664,7 @@ code.md-file:hover {
 /* A step arrives; it does not pop in. */
 @media (prefers-reduced-motion: no-preference) {
   .tp-events[data-live="yes"] > li {
-    animation: tp-arrive 160ms ease-out;
+    animation: tp-arrive 120ms ease-out;
   }
   @keyframes tp-arrive {
     from {
@@ -2773,7 +2769,7 @@ code.md-file:hover {
   flex: none;
   width: 11px !important;
   height: 11px !important;
-  color: var(--area-2);
+  color: var(--nib);
 }
 
 /* Folder completion on a host, like an editor's remote Open Folder. */
@@ -3614,10 +3610,6 @@ code.md-file:hover {
   border-radius: 6px;
 }
 
-.inbox .task-row.is-dense {
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-}
-
 .inbox .task-item + .task-item,
 .inbox .inbox-group > .task-row + .task-row {
   border-top: 1px solid var(--line-soft);
@@ -3789,7 +3781,7 @@ code.md-file:hover {
 
 .seg-option.is-on {
   color: var(--ink);
-  background: var(--line);
+  background: var(--plate);
 }
 
 .nt-box {
@@ -4026,7 +4018,7 @@ code.md-file:hover {
   place-items: center;
   width: 20px;
   height: 20px;
-  border-radius: 5px;
+  border-radius: 4px;
   color: var(--muted-ink);
 }
 
@@ -4036,8 +4028,8 @@ code.md-file:hover {
 }
 
 .tv-quote-x svg {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
 }
 
 /* Opened on the Wiki saved last time while the service starts. */
@@ -4149,12 +4141,6 @@ code.md-file:hover {
   background: var(--hover);
 }
 
-/* ---------- go to definition ---------- */
-.code-row.is-target {
-  background: color-mix(in oklab, var(--nib) 22%, transparent);
-  transition: background-color 600ms ease;
-}
-
 /* ---------- names in code: their colours (lib/nameColours.ts) ---------- */
 .cm-content .nm-type,
 .cm-content .nm-type span {
@@ -4202,7 +4188,7 @@ code.md-file:hover {
   min-width: 220px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--popover, var(--paper));
   color: var(--ink);
   box-shadow: var(--shadow-card);
@@ -4435,7 +4421,7 @@ mark.match {
   color: var(--foreground);
   font-weight: 600;
   text-decoration: underline;
-  text-decoration-color: color-mix(in oklch, var(--primary) 60%, transparent);
+  text-decoration-color: color-mix(in oklch, var(--nib) 60%, transparent);
   text-underline-offset: 3px;
 }
 
@@ -4456,7 +4442,7 @@ mark.match {
 
 /* A merge waiting for its second click. */
 [data-armed="yes"] {
-  outline: 2px solid color-mix(in oklch, var(--primary) 55%, transparent);
+  outline: 2px solid color-mix(in oklch, var(--nib) 55%, transparent);
   outline-offset: 1px;
 }
 
@@ -4518,7 +4504,7 @@ mark.match {
    only if the wait is noticeable, and takes no clicks meant for the new one. */
 .wiki-page.is-switching {
   pointer-events: none;
-  animation: page-switching 160ms ease-out 180ms both;
+  animation: page-switching 120ms ease-out 180ms both;
 }
 
 @keyframes page-switching {
@@ -4938,6 +4924,39 @@ mark.match {
   font-size: 13px;
 }
 
+/* Whose board it is, before what is looked for on it. */
+.inbox-tags .wb-pick {
+  height: 28px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+/* Not a way to look at the board: other threads. It ends the row. */
+.inbox-away {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.inbox-away:hover,
+.inbox-away[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.inbox-tags :is(.wb-pick, .inbox-away) svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
 .inbox-tags:has(.inbox-find) {
   align-items: center;
 }
@@ -5032,58 +5051,96 @@ mark.match {
   border-radius: 6px;
   background: var(--hover);
   opacity: 0;
-  animation: src-wait-in 0.2s ease 0.35s forwards;
+  animation: src-wait-in 120ms ease 0.35s forwards;
 }
 
 .file-picture figcaption {
   margin-top: 8px;
 }
 
-/* Find in the open view (⌘F): a small bar at the top right, as an editor's. */
 .window-main {
   position: relative;
 }
 
+/* Find (⌘F) is one line of the page, under its bar and its tabs and as wide
+   as the page: what is looked for, which of how many, the one before, the
+   one after, and away. It lies over nothing. It was a box at the top right,
+   over a file's tools and the head of the files beside the page. The view
+   draws its bar and its tabs itself, so the line is put after them here; in
+   the editor it is the editor's first line (editorFind.ts). */
+.window-main > .toolbar {
+  order: -3;
+}
+
+.window-main > .file-tabs {
+  order: -2;
+}
+
+.window-main > .find-bar {
+  order: -1;
+}
+
 .find-bar {
-  position: absolute;
-  top: 58px;
-  right: 18px;
-  z-index: 30;
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--raised);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+  gap: 4px;
+  height: var(--bar);
+  /* From where a tab's name begins to where the tab row's tools end. */
+  padding: 0 15px 0 16px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--sheet);
   font-size: 13px;
 }
 
+.find-bar > svg {
+  flex: none;
+  margin-right: 4px;
+  color: var(--muted-ink);
+}
+
+/* The line is the field: it draws no box of its own. */
 .find-bar input {
-  width: 220px;
-  padding: 3px 6px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--ink);
   font: inherit;
 }
 
+.find-bar input::placeholder {
+  color: var(--muted-ink);
+}
+
 .find-count {
-  min-width: 64px;
-  padding: 0 6px;
+  flex: none;
+  padding: 0 8px;
   color: var(--muted-ink);
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  white-space: nowrap;
 }
 
 .find-bar button {
+  flex: none;
   display: grid;
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
-  color: var(--ink-2);
+  border-radius: 4px;
+  /* As the tools of the tab row above them. */
+  color: var(--muted-ink);
+}
+
+/* The two keys of the line that replaces say what they do in a word, in
+   ink as a word key of the editor's other bars is. */
+.find-bar .find-word {
+  width: auto;
+  padding: 0 8px;
+  color: var(--ink);
+  font: inherit;
 }
 
 .find-bar button:hover:not(:disabled) {
@@ -5206,7 +5263,7 @@ mark.match {
   margin: 18px 0;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius);
 }
 
 .doc-edit.is-skipped {

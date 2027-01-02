@@ -79,7 +79,7 @@ export function Toolbar({
   const { view, go, goBack, data, repos } = useStore();
   const { open, talks } = useAgent();
   // A task's own screen, and the one that starts a task, are the conversation.
-  const agent = "repo" in view && view.kind !== "task" && view.kind !== "start" && view.kind !== "replay" && view.kind !== "datapath";
+  const agent = "repo" in view && view.kind !== "task" && view.kind !== "start" && view.kind !== "versions" && view.kind !== "replay";
   // What is shown was opened beside this task: closing it goes back to it.
   const repo = "repo" in view ? view.repo : "";
   // The review has no task beside it.

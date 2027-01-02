@@ -15,7 +15,7 @@ files, README and docs open beside it.
 Select words on a page to comment on them, ask the agent about them, have it
 propose a better paragraph, or request a change to the code. Notes and answers
 sit in the margin beside the words they are about; proposed paragraphs and
-code changes wait in the Inbox until you accept or discard them. Each file
+code changes wait on the board until you accept or discard them. Each file
 lists the pages that cite it, as each page links to the code it cites.
 
 A repository is one entry however many checkouts it has. Its Wiki is built
@@ -528,137 +528,6 @@ Without the tool a language needs, names are matched in the text, and the app
 says *matched by name*. In Rust, uses written inside a procedural macro are not
 seen.
 
-## Data path
-
-Open **System ADE · Data path** with ⌘K to compare changes against
-GPU measurements. The [H100 example](examples/transpose) includes
-recorded data you can explore without a GPU.
-
-### System ADE and CUDA pairs
-
-**System ADE** shows the verdict, speedup by size and the GPU work for
-the chosen comparison. Choose a version on the left; the bars under its name
-stand for the sizes, up where it is faster and down where it is slower.
-**Kernel**, **Against** and **Timing** appear when a run has multiple choices.
-Click a size, drag across them, or use the arrow keys. Point at a size and the
-other charts mark it too, with the measurement and its field in the exported
-experiment. **Runs** switches between saved measurements, shows timing ranges
-and exports the experiment JSON.
-
-Each size gets one of four answers. It is **faster** or **slower** when no run of
-one version reaches into the runs of the other and the difference is more than
-3%. **Even** means that all runs lie within 3% of each other: there is no difference.
-**Unclear** means that the runs spread too far to tell: measure again.
-
-The view uses the same launch, work, memory and timing fields for a
-schedule comparison and an edited CUDA pair. It marks logical traffic and
-occupancy as derived, labels profiler coverage by size and calls out
-unchecked outputs. **Replay** steps through saved measurements.
-**Run pipeline** requires a trusted project and checks the GPU before launch.
-
-**Kernel pairs** links an edited function to compiled CUDA entries, checks
-outputs, and compares time, effective bandwidth and cost per element.
-Each row compares an edit with its own baseline. Choose a cell and
-adjust call counts in **Serial workload estimate** to explore a possible
-workload. **Draft next iteration** prepares a thread with the selected
-measurements, source digests and checks.
-
-For the GPU setup, supported input shapes, comparison rule and commands,
-see [Measure a change](examples/transpose#measure-a-change). GPU execution
-from the window is opt-in for one trusted project. Saved reports also
-open on machines without the CUDA tools.
-
-### Imported paths
-
-- **One path for each chip.** The parts stand in the order the data passes
-  them, each with how full it was. The fullest is marked *Tightest*.
-- **Versions beside each other.** Each later version says how much faster it is
-  than the one it came from, whether the tightest part moved, and what became of
-  the part it aimed at. A version measured with another compiler or driver says
-  so, because the two numbers are then not a fair pair.
-- **From a part to its code.** Choose a part to see the lines the measurement
-  names for it, read from the checkout the version was measured in. A version
-  in a task's worktree is listed with its branch, before it is merged.
-- **From a part to a thread.** *Start a thread* writes what was measured into a
-  new thread for you to finish and send.
-
-The path reader accepts JSON files in
-the project's `measurements/` folder, tracked with the code so that an agent's
-change can bring its own. **Add a measurement** copies a file there. One file
-holds one measurement, or several under `"measurements"`:
-
-```json
-{
-  "schema": "codenib.datapath/1",
-  "kernel": "blur 3x3",
-  "chip": "Apple M3 Max",
-  "version": { "name": "one read", "from": "baseline", "aims": "Unified memory" },
-  "speed": { "value": 5.1, "unit": "ms", "runs": 20 },
-  "error": { "value": 2e-7, "limit": 1e-6 },
-  "environment": { "os": "macOS 15.2", "compiler": "metal 32023.404" },
-  "path": [
-    { "name": "Unified memory", "used": 0.58, "of": "memory bandwidth",
-      "at": ["kernels/blur.metal:14"] },
-    { "name": "L2", "used": 0.81,
-      "at": [{ "file": "kernels/blur.metal", "line": 11, "end": 13,
-               "why": "Three rows of the picture are live at once." }] }
-  ]
-}
-```
-
-| Field | Meaning |
-|-------|---------|
-| `kernel`, `chip` | What was measured and on what. Versions are compared within one pair. |
-| `version.name`, `version.from` | This version and the one it is compared with. `aims` names the part it set out to change, `aim` says how. |
-| `speed` | A number and its unit. Lower is better unless `"better": "higher"`. |
-| `path[].used` | How full the part was, from 0 to 1. `of` says of what. |
-| `path[].at` | The lines that load the part: `"file:line"`, `"file:line-end"`, or an object with `why`. |
-| `error`, `environment`, `measured`, `tool`, `version.commit` | Shown as written. |
-
-Only files that name the schema are read, so other JSON in the folder is left
-alone; one that names it and cannot be read is listed with the reason.
-[`examples/blur`](examples/blur) contains the Metal source for trying a sweep.
-
-### Over sizes
-
-The code of a kernel does not say where the chip holds it up, and for a Mac's
-GPU the sizes of its caches are not published. A size sweep finds out by
-experiment. **Sweep a kernel** runs one of the project's Metal kernels on this
-Mac's GPU, on pictures from 64×64 to 8192×8192, and draws what one pixel costs
-against the data the kernel works on. Beside it runs a kernel that only copies
-each pixel, the least a kernel can do with one read and one write.
-
-Under the curve the screen says what the times show:
-
-- **Where a pixel comes to cost more**, and how many times as much. Data that
-  no longer fits near the GPU has to come from further away.
-- **How the kernel stands beside the plain copy**, below that size and past it.
-  Where the two take the same time, moving the data sets the speed, and less
-  work in the kernel will not show. Where the kernel takes longer, its own work
-  does.
-- **Whether a version is faster than the one it came from**, below and past the
-  step. A difference smaller than the runs of one size lie apart is called none.
-
-While a sweep runs, each size is drawn as it is measured, with the sizes
-still to come marked on the axis; what the times show is said only once all of
-them are in. On a finished sweep, drag across the chart to pick a range of
-sizes: the numbers above become that range's (a pixel's cost, the time over a
-plain copy, the speed beside each other version) and a row is listed for each
-size in it. **Whole sweep** lets go of the range.
-
-Every size is timed over as many pixels (a small picture is run many times in
-one go), from the GPU's own clock, best of seven runs after two to warm up.
-The band behind the line reaches to the worst run. From a terminal:
-
-```bash
-python -m codenib.lens.sweep kernels/blur.metal --name baseline
-```
-
-The kernel must read texture 0, write texture 1 and take no other argument.
-It needs `swift` from Apple's command line tools (`xcode-select --install`).
-A sweep is a `codenib.sweep/1` file in `measurements/`, so one measured
-elsewhere can be added like any other measurement.
-
 ## The time machine
 
 ⇧⌘H, or its icon in the title bar, plays the last 120 commits: every line of
@@ -693,16 +562,92 @@ the lead agent spoke to it, not you. The index is built the first time you
 open a file's history and kept in the repository's git directory. Set
 `CODENIB_MEMORY=0` to turn it off.
 
-## The Inbox
+## The board
 
-The Inbox gathers, from every repository and host, what waits for you: new
+The board gathers, from every repository and host, what waits for you: new
 answers, changes to review, better paragraphs the agent proposed, and, when a
 repository runs [`codenib threads`](../docs/threads.md), its GitHub threads.
 There, replies the always-on agent drafted can be copied, opened, sent to
 GitHub or discarded (nothing reaches GitHub until you send it), questions it
 has for you are listed, and issues and pull requests with new posts link to
-GitHub. Each task says on which host and branch it runs; a change still at
-work opens on its worktree.
+GitHub.
+
+It opens on every project at once, and each card names its project. Pick a
+project beside the search box, or *Open its board* in the project's menu in the
+sidebar, to see that one alone. The cards of a project that is not open show as
+they were last seen; clicking one opens the project.
+
+It has four columns: To do, In progress, Review and Done. Write down work before
+you start it: **+** writes a card for the project you choose, and opens that
+project if it was not open. On a project's own board the card is for that project.
+**Start** sets its agent to work at once; **Add to To do** keeps it for later.
+*List*, beside *Board*, shows the same threads as a list, with the documents
+that point at code that moved. There, each task says on which host and branch it
+runs, and a change still at work opens on its worktree.
+
+Archive a thread that has ended from the corner of its card, or with a right click
+in the sidebar. It leaves both. *Archived*, beside the search box, lists such threads, and
+**Restore** puts one back. Its conversation and branch are kept.
+
+Drag a card to *In progress*, or press its play button, and its agent starts.
+The thread then moves by itself: to *Review* when it needs you, and to *Done*
+once you have settled it. A card can ask a question too: when its agent changes no
+file, the card shows a new answer to read, with nothing to merge. Reading it leaves
+it in *Review*; **Done**, on the card or at the top of the thread, moves it on.
+While CodeNib runs its tests and checks its limits, the card says *Checking*. A thread dragged to *Done* opens its review, where you
+merge it or open a pull request; nothing is merged by dragging.
+
+A coloured sign in a card's corner marks what is not a thread: *Doc update*, for
+[edits to your docs](../docs/doc-updates.md) that a Claude Code or Codex session
+outside the app led to, *Wiki passage*, and *GitHub reply*, *question*, *issue*
+or *pull request*. These wait in *Review*; click one to read it. When a thread of
+the app leads to edits to the docs, its own card says so and stays in *Review*
+until you accept or discard them.
+
+A card can hold a change to two limits:
+
+- **May change only** names files or folders, such as `src/auth, docs/*.md`.
+- **Has to pass** is a command CodeNib runs in the thread's worktree instead of
+  the project's tests, such as `npm test`.
+
+CodeNib checks both when the agent is done. A change that breaks one goes back
+to the agent once; if it still does, the card and the review say which. The
+limits are checked after the work: they do not stop the agent from writing
+another file in its worktree.
+
+Both can stay empty. Any file may change then, and CodeNib runs the project's own
+tests: `pytest`, `go test`, `cargo test`, or the `test` script of `package.json`.
+A change with no tests to run says *Not verified* on its card and in its review.
+
+### Several versions of one card
+
+For work that is hard to get right the first time, let a card be done two or three
+times and pick the best result. Choose *2 versions* or *3 versions* when you write
+the card, and an agent and a model for each. It costs as much as that many threads.
+
+Every version starts from the files as they are when you start the card, in a
+worktree of its own, and CodeNib does not tell its agent of the others. Files that
+git ignores, such as `.env`, are copied when that version's agent begins. On the board and in
+the sidebar they are one card, which says how many are done and then how many
+passed.
+
+Click the card to compare them: what the check said, how much each one changed,
+how long it took, and whether it changed test files. Versions that broke a limit,
+failed the check or did not finish are folded away, with the reason. One that no
+test was run on is not counted as failed; it says *Not verified*. Fill in *Has to
+pass* to tell good versions from bad ones.
+
+You pick; CodeNib neither ranks nor merges them for you. In a project from GitHub,
+**Open pull request** shows a version's title and description, to read and change,
+and then pushes it. The arrow beside it merges the version instead, into the branch
+the card was started on, and pushes nothing; elsewhere that is the button. Either
+way the others are put away: their worktrees go, their branches and conversations
+stay, and **Bring back** opens one again. A worktree that holds something its branch
+cannot keep, such as an ignored file you wrote, stays. **Take none** puts all of
+them away. If none passed, open the thread of one and tell its agent what to change.
+
+Each version has to work without asking you, so a card with several needs *Auto* or
+*Bypass permissions*.
 
 ## Repository docs and the Wiki
 
@@ -747,7 +692,7 @@ client ID.
 ### Usage log
 
 Accounts also has a usage log, off until you turn it on. It counts, per day on
-your Mac's calendar, how often you opened each kind of view (Home, Inbox, a
+your Mac's calendar, how often you opened each kind of view (Home, the board, a
 Wiki page, Files, Map, Impact, Walkthrough, a review, and whether the page or
 file was another checkout's), sent a note, a question, a change or a
 follow-up, accepted or discarded a change, read a past session or commit
@@ -827,6 +772,25 @@ build the frontend (`npm --prefix app run build`), start
 '[{"path":"<repo>","name":"<name>","port":<port>,"session":"<key>"}]'`:
 `app/tools/bridge-mock.js` stands in for the app process and forwards `api`
 calls to that service, and the check opens each step in Chromium and WebKit.
+
+On Linux, Playwright's WebKit needs libraries that `playwright install` puts
+into the system. Where that is not possible, `app/tools/webkit-linux.py <dir>`
+takes the WebKit build of the window check's Playwright from its official
+image, and the libraries it needs, into `<dir>`, and prints what to export:
+`eval "$(python3 app/tools/webkit-linux.py ~/.cache/codenib-webkit)"`, then
+`ENGINES=webkit app/tools/window-check.sh <out-dir>`. It is WebKit's Linux
+port, not the Mac's.
+
+`node app/tools/ade-check.mjs <out-dir>` checks the System ADE's board, which
+codenib.ai shows and the app's window does not, without a service or a GPU. It draws the measurements in `examples/transpose` with the
+app's own components and built styles, at three window sizes and in the empty,
+measuring and failed states, and fails on text that overlaps, is cut off or is
+smaller than 13 pixels, on a colour that is not one of the tokens, and on a
+number that is not linked to the measurement it came from. Build the frontend
+first. It starts `python`, which must be able to import CodeNib's dependencies;
+`PYTHON` names another one, and `PLAYWRIGHT_FROM` a `package.json` whose
+`node_modules` has Playwright. The Desktop workflow runs it in Chromium with
+the app's own Python and keeps the frames.
 
 ## Sign and notarize
 

@@ -9,9 +9,8 @@ import {
   FolderGit2,
   Globe,
   History,
-  Inbox,
+  Columns3,
   Keyboard,
-  Cpu,
   ListTree,
   MessageCircleQuestion,
   PanelLeft,
@@ -39,11 +38,11 @@ import { askAgent, closeAgent, isAgentOpen, showAgent } from "@/lib/agent";
 import { toggleSidebar } from "@/lib/panes";
 import type { RepoView } from "@/lib/backend";
 import { placeName, projectsOnce, THIS_MAC } from "@/lib/machines";
-import { agentName, ago, recentThreads, taskNeed, taskTitle } from "@/lib/model";
+import { agentName, ago, laneNeed, lanesOf, recentThreads, taskNeed, taskTitle } from "@/lib/model";
 import { WEB } from "@/lib/openFiles";
 import { checkoutOf, usePlaceFiles, useShown, withPlace } from "@/lib/places";
 import { ownThread } from "@/lib/newThreads";
-import { repoPath, useStore } from "@/lib/store";
+import { repoPath, threadView, useStore } from "@/lib/store";
 import { prefetchFile } from "@/lib/fileCache";
 import { prefetchOnHover } from "@/lib/pageCache";
 import { toggleTypewriter } from "@/lib/look";
@@ -100,6 +99,20 @@ interface StepHit {
   seq: number;
   kind: string;
   snippet: string;
+}
+
+/** Where a thread is and when it was last touched. The age is a reading, as
+ *  it is in the sidebar, so it has an element of its own. */
+function Touched({ where, at }: { where: (string | false | null | undefined)[]; at: string }) {
+  const place = where.filter(Boolean).join(" · ");
+  const age = ago(at);
+  return (
+    <span className="palette-dir">
+      {place}
+      {place && age && " · "}
+      {age && <span className="palette-age">{age}</span>}
+    </span>
+  );
 }
 
 export function CommandPalette() {
@@ -176,6 +189,8 @@ export function CommandPalette() {
   const paths = useMemo(() => (files ?? []).map((f) => f.path), [files]);
   const annotations = d?.notes?.annotations ?? [];
   const tasks = (d?.notes?.tasks ?? []).filter((t) => t.status !== "rejected");
+  // The versions of one card are found once, and compared.
+  const lanes = lanesOf(tasks);
   const everyTask = useMemo(
     () =>
       !tasksOnly
@@ -206,9 +221,9 @@ export function CommandPalette() {
     },
     {
       id: "inbox",
-      title: "Inbox",
-      words: "tasks review",
-      icon: <Inbox />,
+      title: "Board",
+      words: "inbox tasks review",
+      icon: <Columns3 />,
       keys: ["⌘", "I"],
       run: () => go({ kind: "inbox" }),
     },
@@ -277,17 +292,6 @@ export function CommandPalette() {
             icon: <History />,
             keys: ["⇧", "⌘", "H"],
             run: () => go({ kind: "replay", repo: here, ...(view.kind === "files" && view.file ? { file: view.file } : {}) }),
-          },
-        ]
-      : []),
-    ...(here
-      ? [
-          {
-            id: "datapath",
-            title: "System ADE · Data path",
-            words: "kernel ade megakernel persistent cuda nsight gpu chip kernel bottleneck memory cache bandwidth profile measurement performance systems",
-            icon: <Cpu />,
-            run: () => go({ kind: "datapath", repo: here }),
           },
         ]
       : []),
@@ -361,18 +365,18 @@ export function CommandPalette() {
   const foundTasks = tasksOnly ? rankBy(everyTask, (t) => t.title, q, 60) : [];
   const fileHits = !tasksOnly && (q || filesOnly) ? rankBy(paths, (p) => p, q, filesOnly ? 60 : 8) : [];
   const pageHits = only ? [] : rankBy(pages, (p) => `${p.title} ${p.id}`, q, q ? 8 : 12);
-  const taskHits = only ? [] : rankBy(tasks, (t) => taskTitle(t, annotations), q, q ? 5 : 6);
+  const taskHits = only ? [] : rankBy(lanes, (l) => taskTitle(l.task, annotations), q, q ? 5 : 6);
   const commandHits = only ? [] : rankBy(commands, (c) => `${c.title} ${c.words ?? ""}`, q, q ? 6 : 20);
   // The first result is highlighted as the query changes, and the list
   // starts at the top, so ↩ takes the best match. Before anything is typed
   // the tasks lead: going back to one is what the palette is opened for most.
   const first =
     [
-      !q && taskHits[0] && `task ${taskHits[0].id}`,
+      !q && taskHits[0] && `task ${taskHits[0].task.id}`,
       foundTasks[0] && `task ${foundTasks[0].id}`,
       pageHits[0] && `page ${pageHits[0].id}`,
       fileHits[0] && `file ${fileHits[0]}`,
-      taskHits[0] && `task ${taskHits[0].id}`,
+      taskHits[0] && `task ${taskHits[0].task.id}`,
       commandHits[0] && `command ${commandHits[0].id}`,
       askOn && q && `ask ${query}`,
     ].find(Boolean) || "";
@@ -451,7 +455,7 @@ export function CommandPalette() {
       window.clearTimeout(timer);
     };
   }, [q, only, relatedPath, here, call]);
-  const shownTasks = new Set(taskHits.map((t) => t.id));
+  const shownTasks = new Set(taskHits.flatMap((l) => [l.task, ...l.versions]).map((t) => t.id));
   const steps = stepHits.filter((h) => !shownTasks.has(h.task) && tasks.some((t) => t.id === h.task)).slice(0, 6);
 
   const [selected, setSelected] = useState("");
@@ -464,13 +468,13 @@ export function CommandPalette() {
 
   const tasksFound = taskHits.length > 0 && here && (
   <CommandGroup heading="Tasks">
-    {taskHits.map((t) => (
+    {taskHits.map(({ task: t, versions }) => (
       <CommandItem
         key={t.id}
         value={`task ${t.id}`}
-        onSelect={run(() => go({ kind: "task", repo: here, task: t.id }))}
+        onSelect={run(() => go(versions.length ? { kind: "versions", repo: here, card: t.take!.card! } : { kind: "task", repo: here, task: t.id }))}
       >
-        <StatusMark status={taskNeed(t, annotations)} />
+        <StatusMark status={laneNeed({ task: t, versions }, annotations)} />
         <span className="palette-task">
           <Marked text={taskTitle(t, annotations)} query={q} />
         </span>
@@ -518,15 +522,13 @@ export function CommandPalette() {
               <CommandItem
                 key={`${t.repo.path} ${t.id}`}
                 value={`task ${t.id}`}
-                onSelect={run(() => go({ kind: "task", repo: t.repo.path, task: t.id }))}
+                onSelect={run(() => go(threadView(t.repo.path, t, t.id)))}
               >
                 <StatusMark status={t.need} />
                 <span className="palette-task">
                   <Marked text={t.title} query={q} />
                 </span>
-                <span className="palette-dir">
-                  {[repos.length > 1 && t.repo.name, t.repo.alias, ago(t.at)].filter(Boolean).join(" · ")}
-                </span>
+                <Touched where={[repos.length > 1 && t.repo.name, t.repo.alias]} at={t.at} />
               </CommandItem>
             ))}
           </CommandGroup>

@@ -41,7 +41,7 @@ import subprocess
 import threading
 import time
 import zlib
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Literal, Optional
 
@@ -55,6 +55,7 @@ from ..annotations import (
     comments,
     letters,
     pictures,
+    takes,
     travel,
     versions,
 )
@@ -111,6 +112,7 @@ from ..annotations.tasks import Task
 from ..annotations.uses import graph_uses
 from ..paths import repo_state_dir
 from ..tune import change as tuned_change
+from ..tune import service as measuring
 from ..tune.build import BuildError
 from ..tune.judge import RunError
 from ..tune.launch import LaunchError
@@ -465,9 +467,15 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
     active = tasks.active()
     if active is not None and active not in shown:
         shown.append(active)
+    # The versions of one card are compared, so they come together.
+    cards = {t.take.get("card") for t in shown if t.take}
+    if cards:
+        known = {t.id for t in shown}
+        shown = [t for t in recent if t.id in known or t.take.get("card") in cards]
     return {
         "annotations": [a.to_json() for a in annotations],
         "tasks": [t.to_json() for t in shown],
+        **({} if space.hosted else {"cards": _cards(repo), "takes": takes.MOST}),
         "agents": _hosted_agents() if space.hosted else detect_agents(),
         "kinds": list(HUMAN_KINDS),
         "mode": "hosted" if space.hosted else "local",
@@ -475,6 +483,18 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
             _worktree.status() if _worktree is not None and not space.hosted else None
         ),
     }
+
+
+def _cards(repo: Path) -> List[Dict[str, Any]]:
+    """What the board has to do; a file that cannot be read hides no thread."""
+
+    from ..annotations import board
+
+    try:
+        return [asdict(card) for card in board.cards(repo)]
+    except AnnotationError:
+        log.exception("could not read the board of %s", repo)
+        return []
 
 
 @router.get("/api/repos/{repo_id}/annotations")
@@ -1150,7 +1170,13 @@ async def rename_task(
     tasks = TaskStore(space.repo, space.state)
     title = " ".join(body.title.split())
     try:
-        return (await asyncio.to_thread(tasks.update, task_id, title=title)).to_json()
+        task = await asyncio.to_thread(tasks.update, task_id, title=title)
+        # The versions of one card go by one name.
+        for other in await asyncio.to_thread(
+            takes.others, space.repo, task, space.state
+        ):
+            await asyncio.to_thread(tasks.update, other.id, title=title)
+        return task.to_json()
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -1250,6 +1276,28 @@ async def get_task_data_path(repo_id: str, task_id: str, request: Request) -> di
     space = await _space(request, repo_id)
     try:
         return await asyncio.to_thread(_data_path, space, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/search")
+async def read_task_search(repo_id: str, task_id: str, request: Request) -> dict:
+    """Read again the search this thread shows, at the measuring service that
+    holds it (``codenib.tune.service``). The window asks while the thread is
+    looked at. A read that fails leaves what was shown, and so does one that
+    answers after the thread came to follow another search."""
+
+    space = await _local_space(request, repo_id)
+    tasks = TaskStore(space.repo, space.state)
+    try:
+        source = (await asyncio.to_thread(tasks.get, task_id)).trials.get("source")
+        if not source:
+            raise HTTPException(status_code=409, detail="This thread shows no search")
+        found = await measuring.read(source["service"], source["search"])
+        shown = await asyncio.to_thread(measuring.show, tasks, task_id, found, source)
+        return {"trials": shown}
+    except measuring.ServiceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

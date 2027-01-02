@@ -160,6 +160,8 @@ def main(argv: list) -> int:
         return ask({"do": "use", "version": argv[1]})
     if what == "list" and len(argv) == 1:
         return ask({"do": "list"})
+    if what == "show" and len(argv) == 3:  # a search of a measuring service
+        return ask({"do": "show", "service": argv[1], "search": argv[2]})
     example = "\n".join(f"   {line}" for line in EXAMPLE.splitlines())
     print(GUIDE.format(me=_me(), example=example))
     return 0 if not argv else 1

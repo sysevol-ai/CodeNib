@@ -11,6 +11,7 @@ folder, so that any of them can still be kept when the agent is done.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import difflib
 import json
@@ -33,7 +34,7 @@ from filelock import FileLock, Timeout
 from ..annotations.model import AnnotationError
 from ..annotations.tasks import TaskStore
 from ..paths import user_state_dir
-from . import build, cli, gpu, judge, launch, lens
+from . import build, cli, gpu, judge, launch, lens, service
 
 log = logging.getLogger(__name__)
 
@@ -63,14 +64,40 @@ def hint(root: Path) -> str:
 
     argv = ["git", "-C", str(root), "ls-files", "--", *(f"*{e}" for e in launch.CHIPS)]
     found = subprocess.run(argv, capture_output=True, text=True, check=False)
-    if not found.stdout.strip():
-        return ""
     command = shlex.join([sys.executable, "-I", str(Path(cli.__file__))])
-    return (
-        "\n\nWhen the person wants a function or a GPU kernel to run faster, "
-        f"first run\n{command}\nand work as it says: CodeNib measures each "
-        "version on this machine, and the person follows it in the app."
-    )
+    said = ""
+    if found.stdout.strip():
+        said = (
+            "\n\nWhen the person wants a function or a GPU kernel to run faster, "
+            f"first run\n{command}\nand work as it says: CodeNib measures each "
+            "version on this machine, and the person follows it in the app."
+        )
+    try:
+        named = sorted(service.services())
+    except service.ServiceError:
+        named = []
+    if named:
+        said += (
+            "\n\nThe person named measuring services of their own: "
+            f"{', '.join(named)}. One measures on a machine of its own. When you "
+            "work in a search of one, through tools the person gave you, run"
+            f"\n{command} show SERVICE SEARCH\nonce, with the id the service "
+            "gives the search: the person then follows that search in this thread."
+        )
+    return said
+
+
+def _held(name: str) -> str:
+    """The searches a service does hold, for an agent that named another."""
+
+    try:
+        held = asyncio.run(service.searches(name))
+    except service.ServiceError:
+        return ""
+    if not held:
+        return f". {name} holds no search yet"
+    names = ", ".join(f"{one['id']} ({one['title']})" for one in held[:8])
+    return f". {name} holds: {names}"
 
 
 def _short(text: Any, most: int) -> str:
@@ -94,7 +121,22 @@ class Tune:
     def _save(self, trials: Dict[str, Any]) -> None:
         self.tasks.update(self.id, trials=trials)
 
+    def _own(self) -> None:
+        """Refuse in a thread that shows what a measuring service holds
+        (``service``). None of that was measured here and none of its files are
+        kept here: to put a version of it into the worktree would take the
+        files its record names out of the worktree."""
+
+        source = self.trials.get("source")
+        if source:
+            raise TuneError(
+                f"This thread shows a search that {source.get('service')} "
+                "measures. To measure a kernel on this machine, the person starts "
+                "another thread"
+            )
+
     def _launch(self) -> launch.Launch:
+        self._own()
         path = self.folder / "launch.json"
         if not path.is_file():
             raise TuneError("Nothing is measured yet: run start first")
@@ -131,6 +173,7 @@ class Tune:
         """Fix how the kernel is called and what is right, and say why it is
         slow. Starting again forgets the versions tried before."""
 
+        self._own()
         new, was = self.folder.with_name("tune-new"), self.trials
         shutil.rmtree(new, ignore_errors=True)
         new.mkdir(parents=True)
@@ -405,8 +448,7 @@ class Tune:
         others = [
             (v["on"][chip]["saved"], v["id"])
             for v in trials["versions"]
-            if v["id"] != version
-            and v["on"].get(chip, {}).get("verdict") == "faster"
+            if v["id"] != version and v["on"].get(chip, {}).get("verdict") == "faster"
         ]
         self._save({**trials, "best": max(others)[1] if others else ""})
 
@@ -447,6 +489,7 @@ class Tune:
     def put(self, root: Path, version: str) -> None:
         """A version's files into the worktree; ``0`` is the code before."""
 
+        self._own()
         known = [v["id"] for v in self.trials.get("versions", ())]
         if version != "0" and version not in known:
             raise TuneError(f"There is no version {version!r}")
@@ -506,7 +549,8 @@ class Tune:
         still said to be measured."""
 
         trials = self.trials
-        if not trials.get("before"):
+        # What a measuring service holds is its own to change (``service``).
+        if not trials.get("before") or trials.get("source"):
             return
         for v in trials["versions"]:
             for result in v["on"].values():
@@ -532,6 +576,13 @@ class Tune:
         trials = self.trials
         if not trials:
             return "Nothing is measured yet: run start first"
+        source = trials.get("source")
+        if source:
+            return (
+                f"This thread shows a search as {source.get('service')} holds it, "
+                f"with {len(trials['versions'])} versions. Ask that service, with "
+                "its own tools, what it found of each"
+            )
         chip = trials["chips"][0]
         rows = [f"0  {chip['before']:.4g} ms  the code before"]
         for v in trials["versions"]:
@@ -562,7 +613,35 @@ class Tune:
             return f"The worktree holds {_called(version)}"
         if do == "list":
             return self.listed()
+        if do == "show":
+            return self.show(
+                str(asked.get("service", "")), str(asked.get("search", ""))
+            )
         raise TuneError(f"unknown: {do!r}")
+
+    def show(self, name: str, search: str) -> str:
+        """Have this thread show a search that a measuring service holds."""
+
+        mine = (
+            "This thread's kernel is measured on this machine: a search of a "
+            "measuring service is shown in a thread of its own"
+        )
+        if self.trials and not self.trials.get("source"):
+            raise TuneError(mine)
+        try:
+            found = asyncio.run(service.read(name, search))
+        except service.NotHeld as exc:
+            raise TuneError(f"{exc}{_held(name)}") from exc
+        except service.ServiceError as exc:
+            raise TuneError(str(exc)) from exc
+        if not service.show(self.tasks, self.id, found).get("source"):
+            raise TuneError(mine)
+        versions = len(found["versions"])
+        return (
+            f"The person follows {found.get('title') or search} in this thread from "
+            f"now on, as {name} holds it: {versions} version"
+            f"{'' if versions == 1 else 's'} so far. CodeNib reads it again by itself"
+        )
 
 
 def _on_a_gpu(given: Dict[str, Any], root: Path) -> Tuple[Dict[str, Any], str]:
@@ -873,7 +952,10 @@ class Listener:
     def _found(self, asked: Dict[str, Any]) -> Tuple[bool, str]:
         ok = True
         try:
-            with alone(self._over.is_set):
+            with contextlib.ExitStack() as held:
+                # A search elsewhere takes no turn of this machine's.
+                if asked.get("do") != "show":
+                    held.enter_context(alone(self._over.is_set))
                 text = self.tune.answer(self.root, asked)
         except (AnnotationError, launch.LaunchError) as exc:
             ok, text = False, str(exc)

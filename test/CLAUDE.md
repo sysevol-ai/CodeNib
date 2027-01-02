@@ -115,6 +115,12 @@ diagnosing them again.
   guarded proxy. Do not replace process-wide `os.open`, `os.read`, or
   `os.stat`: pytest-xdist control threads and reporting still need them, and
   can exit the worker instead of producing a test failure.
+- The unit gate and the app's bundle install with pip, so they take the newest
+  version a dependency's range allows, not the one `uv.lock` pins: on
+  2026-12-31 that was `mcp` 2.4.1 beside a pinned 2.3.0. Run code written
+  against such a package on the newest and on the oldest version of its range
+  before pushing (`pip install --target <dir> 'mcp==2.0.0'`, then
+  `PYTHONPATH=<dir>`).
 - **Package shadowing**: a `test/<name>/__init__.py` whose `<name>` matches a
   top-level package (e.g. `scripts/`) shadows that real package under pytest's
   rootdir import mode. Two independently-green PRs can break once merged — when a

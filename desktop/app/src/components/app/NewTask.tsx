@@ -285,6 +285,21 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
   const sendNow = useRef(send);
   sendNow.current = send;
 
+  /** The key that sends it. A fork's stands with Cancel under its box; a new
+   *  thread's ends the line it is written on, where a thread's own does. */
+  const sendKey = (
+    <button
+      type="button"
+      className={cn("ag-send", text.trim() && "is-on")}
+      aria-label={fork ? "Fork" : "Send"}
+      title={`${fork ? "Fork" : "Send"} (↩)`}
+      onClick={() => void send()}
+      disabled={busy || held || pics.busy || opening || !text.trim()}
+    >
+      <ArrowUp />
+    </button>
+  );
+
   return (
     <div className="nt-form">
       {pics.row}
@@ -320,6 +335,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           }}
         />
         {pics.button}
+        {!fork && sendKey}
         {menu.menu}
       </div>
       {!fork && !home && (
@@ -430,16 +446,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
             Starting…
           </span>
         )}
-        <button
-          type="button"
-          className={cn("ag-send", text.trim() && "is-on")}
-          aria-label={fork ? "Fork" : "Send"}
-          title={`${fork ? "Fork" : "Send"} (↩)`}
-          onClick={() => void send()}
-          disabled={busy || held || pics.busy || opening || !text.trim()}
-        >
-          <ArrowUp />
-        </button>
+        {fork && sendKey}
       </div>
     </div>
   );

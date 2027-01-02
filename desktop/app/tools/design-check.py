@@ -10,6 +10,10 @@ that has a reason to differ says it in a comment, ``/* design: ... */``.
 
 A class belongs to one feature: every sheet is loaded on every page, so a name
 that two of them style is laid out by both.
+
+The colours are checked as well: each must stand out from what it lies on by
+the ratio ``FLOORS`` gives it, and each surface of ``STEPS`` lies above or
+below the page by a step inside its range.
 """
 
 import re
@@ -21,7 +25,7 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 PALETTES = {"tokens.css", "code.css"}
 #: Sheets of one feature each. The others are layers that style the same things.
 FEATURES = "code datapath experiment megakernel replay system versions".split()
-SIZES = {"13px", "14px", "15px", "16px", "22px", "28px", "0", "inherit"}
+SIZES = {"13px", "14px", "16px", "22px", "28px", "0", "inherit"}
 WEIGHTS = {"400", "500", "600", "inherit", "normal"}
 
 LIGHT = re.compile(r"(?<![\w-])(?:repeating-)?(?:linear|radial|conic)-gradient")
@@ -32,6 +36,13 @@ GLOW = re.compile(
 BLUR = re.compile(r"^(?:-webkit-)?(?:backdrop-)?filter:.*blur\((?!0)")
 BAR = re.compile(r"^border-left(?:-width)?: *[2-9]px|^box-shadow: inset [2-9]px 0")
 RAW = re.compile(r"#[0-9a-f]{3,8}\b|rgba?\(\s*(?!0[ ,]+0[ ,]+0)\d")
+#: A box is 6px (``--radius``), a key 4, a mark or a fill 1 to 3; a dot is
+#: round and a track is a pill.
+CORNERS = {"0", "1px", "2px", "3px", "4px", "6px", "50%", "999px", "inherit"}
+OF_THE_BOX = re.compile(r"calc\(var\(--radius\) - \dpx\)|var\(--radius\)|!important")
+TIME = re.compile(r"(?<![\w.-])(\d*\.?\d+)(ms|s)\b")
+#: The longest a part may take to move, in milliseconds. The beat is 120.
+SLOWEST = 150
 
 
 def _light(line: str) -> bool:
@@ -40,6 +51,24 @@ def _light(line: str) -> bool:
 
 def _raw(line: str) -> bool:
     return bool(RAW.search(line)) and "mask" not in line
+
+
+def _corner(line: str) -> bool:
+    found = re.match(r"border-(?:[a-z]+-)*radius: *([^;]+)", line)
+    return bool(found) and any(
+        part not in CORNERS for part in OF_THE_BOX.sub("", found[1]).split()
+    )
+
+
+def _slow(line: str) -> bool:
+    """Whether a part takes longer than ``SLOWEST`` to move, its wait aside."""
+
+    found = re.match(r"(?:transition|animation)(?:-duration)?: *([^;]+)", line)
+    for part in re.sub(r"\([^()]*\)", "", found[1]).split(",") if found else ():
+        first = TIME.search(part)
+        if first and float(first[1]) * (1000 if first[2] == "s" else 1) > SLOWEST:
+            return True
+    return False
 
 
 def _not_in(name: str, allowed: set):
@@ -61,7 +90,191 @@ RULES = [
     ("a weight of its own", _not_in("font-weight", WEIGHTS), 0),
     ("a bar down the left side", lambda line: bool(BAR.search(line)), 0),
     ("a colour that is not a token", _raw, 0),
+    ("a corner of its own", _corner, 0),
+    ("a slow movement", _slow, 0),
 ]
+
+
+#: What must stand out from what, and by how much (the WCAG contrast ratio).
+#: Words to read clear 4.5, a mark 3, and a hairline has only to be seen.
+FLOORS = [
+    ("--ink", "--sheet", 13.0),
+    ("--ink-2", "--sheet", 8.0),
+    ("--muted-ink", "--sheet", 5.0),
+    ("--faint", "--sheet", 3.0),
+    ("--line-soft", "--sheet", 1.2),
+    ("--line", "--sheet", 1.4),
+    ("--line-strong", "--sheet", 2.0),
+    ("--nib", "--sheet", 4.5),
+    ("--ok", "--sheet", 4.5),
+    ("--danger", "--sheet", 4.5),
+    ("--warn", "--sheet", 4.5),
+    ("--changed", "--sheet", 4.5),
+    ("--ink", "--sidebar", 13.0),
+    ("--ink-2", "--sidebar", 8.0),
+    ("--muted-ink", "--sidebar", 5.0),
+    ("--faint", "--sidebar", 3.0),
+    ("--line-soft", "--sidebar", 1.2),
+    ("--line", "--sidebar", 1.4),
+    ("--line-strong", "--sidebar", 2.0),
+    ("--nib", "--sidebar", 4.5),
+    ("--ink", "--desk", 13.0),
+    ("--ink-2", "--desk", 8.0),
+    ("--muted-ink", "--desk", 5.0),
+    ("--ink", "--raised", 13.0),
+    ("--muted-ink", "--raised", 5.0),
+    ("--ink", "--plate", 10.0),
+    ("--primary-foreground", "--primary", 7.0),
+    ("--nib-ink", "--nib", 7.0),
+    ("--add-fg", "--add-bg", 4.5),
+    ("--del-fg", "--del-bg", 4.5),
+    ("--hl-text", "--code-bg", 7.0),
+    ("--hl-kw", "--code-bg", 4.5),
+    ("--hl-fn", "--code-bg", 4.5),
+    ("--hl-type", "--code-bg", 4.5),
+    ("--hl-str", "--code-bg", 4.5),
+    ("--hl-num", "--code-bg", 4.5),
+    ("--hl-com", "--code-bg", 4.5),
+    ("--hl-attr", "--code-bg", 4.5),
+    ("--hl-builtin", "--code-bg", 4.5),
+    ("--hl-punct", "--code-bg", 4.5),
+    ("--gutter-ink", "--code-bg", 3.0),
+    ("--hl-text", "--add-bg", 7.0),
+    ("--hl-text", "--del-bg", 7.0),
+    # A line that was added or removed is still code to read: each colour of
+    # the syntax holds on its tint too. A comment was at 4.13 on an added line.
+    *(
+        (f"--hl-{part}", ground, 4.5)
+        for ground in ("--add-bg", "--del-bg")
+        for part in (
+            "kw",
+            "fn",
+            "type",
+            "str",
+            "num",
+            "com",
+            "attr",
+            "builtin",
+            "punct",
+        )
+    ),
+]
+
+#: What marks a part as the one that is chosen.
+CHOSEN = re.compile(
+    r"\.is-on\b|\[aria-(?:pressed|selected|checked)=\"?true\"?\]|\[aria-current"
+    r"|\[data-(?:state=\"?(?:active|on|checked)\"?|active=\"?(?:true|yes)\"?"
+    r"|selected=\"?true\"?)\]"
+)
+#: The colours of the hairlines and of the edges of boxes.
+EDGES = "line|line-soft|line-strong|frame-color|box-color|border|input"
+
+
+#: The page, with its bars and panes, is one surface: these name it.
+PAGE = ["--sheet", "--background"]
+#: The sidebar lies a step above the page and code in wells a step below it:
+#: the token, which side of the page it is on, and how far. A sidebar as dark
+#: as the page, or darker, was a field of black down the left of the window.
+#: Above 1.06 it is as light as what floats, and a menu over it is lost.
+#: Beside a well deeper than the largest step there was before the look
+#: changed (1.046), the page looks grey.
+STEPS = [
+    ("--sidebar", "above", 1.03, 1.06),
+    ("--desk", "below", 1.03, 1.046),
+    ("--code-bg", "below", 1.03, 1.046),
+]
+
+
+def _light_of(colour: str) -> float:
+    """The relative luminance of ``#rrggbb``."""
+
+    parts = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    red, green, blue = (
+        c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in parts
+    )
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def contrast(one: str, other: str) -> float:
+    lighter, darker = sorted((_light_of(one), _light_of(other)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def _named() -> dict:
+    """Each token of the palettes that is a plain colour."""
+
+    named = {}
+    for name in sorted(PALETTES):
+        text = (SRC / "themes" / name).read_text("utf-8")
+        named.update(re.findall(r"^\s*(--[\w-]+): *(#[0-9a-f]{6});", text, re.M))
+    return named
+
+
+def wrong_steps() -> list:
+    """The surfaces that do not lie where ``PAGE`` and ``STEPS`` put them."""
+
+    named = _named()
+    page = named.get(PAGE[0])
+    if page is None:
+        return [f"{PAGE[0]}: no plain colour"]
+    wrong = [
+        f"{name} is {named.get(name, 'no plain colour')}, {PAGE[0]} is {page}"
+        for name in PAGE[1:]
+        if named.get(name) != page
+    ]
+    for name, side, least, most in STEPS:
+        if name not in named:
+            wrong.append(f"{name}: no plain colour")
+            continue
+        lies = "above" if _light_of(named[name]) > _light_of(page) else "below"
+        step = contrast(page, named[name])
+        if lies != side or not least <= step <= most:
+            wrong.append(
+                f"{name} is {step:.3f} {lies} {PAGE[0]}, "
+                f"not {least} to {most} {side} it"
+            )
+    return wrong
+
+
+def lined_plates() -> list:
+    """Each chosen part that is filled with the colour of a hairline.
+
+    What is chosen takes ``--plate``. A hairline's colour is set for an edge
+    and moves with the strength of the edges: muted words on a chosen row
+    filled with ``--line`` were at 4.21:1.
+    """
+
+    found = []
+    for path in sorted(SRC.glob("themes/*.css")):
+        # Comments are blanked, not cut, so that a rule keeps its line.
+        text = re.sub(
+            r"/\*.*?\*/",
+            lambda comment: "\n" * comment[0].count("\n"),
+            path.read_text("utf-8"),
+            flags=re.S,
+        )
+        for rule in re.finditer(r"([^{}]+)\{([^{}]*)\}", text):
+            fill = re.search(rf"background(?:-color)?:\s*var\(--(?:{EDGES})\)", rule[2])
+            if not fill or not CHOSEN.search(rule[1]):
+                continue
+            lead = len(rule[1]) - len(rule[1].lstrip())
+            number = text.count("\n", 0, rule.start(1) + lead) + 1
+            place = f"{path.relative_to(SRC.parent)}:{number}"
+            found.append(f"{place}: {' '.join(rule[1].split())[:80]}")
+    return found
+
+
+def faint_colours() -> list:
+    """The pairs of colours that are closer than their floor."""
+
+    named = _named()
+    faint = []
+    for above, below, floor in FLOORS:
+        if above not in named or below not in named:
+            faint.append(f"{above} on {below}: one of them is no plain colour")
+        elif (found := contrast(named[above], named[below])) < floor:
+            faint.append(f"{above} on {below}: {found:.2f}, under {floor}")
+    return faint
 
 
 def lines_of(path: Path):
@@ -127,6 +340,18 @@ def main() -> int:
         failed = True
         print("a class of two features; name one of them anew")
         print("\n".join(f"  {place}" for place in shared))
+    if faint := faint_colours():
+        failed = True
+        print(f"colours too close to what they lie on: {len(faint)}")
+        print("\n".join(f"  {pair}" for pair in faint))
+    if lined := lined_plates():
+        failed = True
+        print("a chosen part filled with a hairline's colour; it takes --plate")
+        print("\n".join(f"  {place}" for place in lined))
+    if wrong := wrong_steps():
+        failed = True
+        print("surfaces: the sidebar a step above the page, code a step below")
+        print("\n".join(f"  {place}" for place in wrong))
     if failed:
         print("See desktop/DESIGN.md.")
     return int(failed)

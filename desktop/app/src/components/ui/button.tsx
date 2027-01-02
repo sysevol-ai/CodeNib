@@ -50,12 +50,15 @@ function Button({
   const Comp = asChild ? Slot.Root : "button"
 
   return (
+    // Its own marks come last. A key inside a trigger (`asChild`) is handed
+    // the trigger's `data-slot`, and the styles that find a key by
+    // `[data-slot="button"]` would miss it.
     <Comp
+      {...props}
       data-slot="button"
       data-variant={variant}
       data-size={size}
       className={cn(buttonVariants({ variant, size, className }))}
-      {...props}
     />
   )
 }

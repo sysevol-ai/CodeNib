@@ -1,13 +1,21 @@
 .dp:has(> .ade) {
-  padding: 0;
+  padding: 0 0 48px;
   container-type: inline-size;
+}
+/* The board reaches from edge to edge of the page. What stands under it
+   keeps the page's own edge. */
+.dp:has(> .ade) > :not(.ade) {
+  margin-inline: 48px 28px;
+}
+.dp:has(> .ade) > .ade + * {
+  margin-top: 28px;
 }
 .ade {
   color: var(--ink-2);
   background: var(--sheet);
   font-size: 13px;
   line-height: 20px;
-  height: calc(100dvh - 36px);
+  height: calc(100dvh - var(--bar));
   min-height: 440px;
   display: flex;
   flex-direction: column;
@@ -325,7 +333,7 @@
   color: var(--ink);
   text-align: center;
   font-weight: 500;
-  border-radius: 12px;
+  border-radius: var(--radius);
   line-height: 16px;
 }
 .ade-cache {
@@ -411,7 +419,7 @@
   overflow-wrap: anywhere;
 }
 .ade-runtime strong {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
 }
 .ade-runtime b {
@@ -423,7 +431,7 @@
 }
 .ade-runtime small {
   color: var(--muted-ink);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 400;
 }
 .ade-runtime .ade-meter {
@@ -439,7 +447,7 @@
 }
 .ade-launches > span {
   background: var(--well);
-  border-radius: 8px;
+  border-radius: var(--radius);
   line-height: 40px;
   padding-inline: 10px;
   color: var(--ink-2);
@@ -502,7 +510,7 @@
   padding-block: 12px 16px;
 }
 .ade-launch {
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--well);
   padding-block: 8px 12px;
   flex-basis: 0;

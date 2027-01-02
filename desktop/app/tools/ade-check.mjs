@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Use the production components, compiled app CSS, fonts and actual Python reader.
 // Run from the checkout after npm run build. No service or GPU is required.
+// PYTHON names the Python that reads the example (default: python); it needs
+// CodeNib's dependencies. PLAYWRIGHT_FROM names a package.json with Playwright.
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, readFileSync, writeFileSync, readdirSync, mkdirSync } from "node:fs";
@@ -14,7 +16,7 @@ const out = resolve(process.argv[2] || "runs/ade-shots/latest");
 mkdirSync(out, { recursive: true });
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM || app + "/package.json")("playwright");
 const data = execFileSync(
-  "python",
+  process.env.PYTHON || "python",
   [
     "-c",
     `from pathlib import Path

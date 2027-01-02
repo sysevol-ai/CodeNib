@@ -28,7 +28,9 @@ from __future__ import annotations
 #: keeping one (tasks/{id}/versions/{version}/keep). 9: a pull request's words,
 #: read and changed before it is pushed (tasks/{id}/pull-request). 10: a sweep
 #: that is started and then asked for as it goes (datapaths/sweep), and what
-#: each turn of a version took (``pairs``).
-API_LEVEL = 10
+#: each turn of a version took (``pairs``). 11: the board's cards (board/cards),
+#: kept with the notes, what a change may touch (``limits``), and a card done in
+#: several versions (``takes`` in the notes, board/takes).
+API_LEVEL = 11
 
 __all__ = ["API_LEVEL"]

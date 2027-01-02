@@ -1228,7 +1228,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
               agent,
             });
             await refreshNotes(repo);
-            toast(`${who} is improving this passage. Its proposal will be in your Inbox.`);
+            toast(`${who} is improving this passage. Its proposal will be on the board.`);
             return;
           }
           await annotate(composing.kind, body, {

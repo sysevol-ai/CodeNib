@@ -1,7 +1,7 @@
 // A change task's pane, inside the worktree it runs in. It is not a terminal:
 // it shows what the agent read, edited and ran, on which Wiki pages, lets the
 // person send a follow-up in the same session, and ends the task the way the
-// Inbox does: review, merge, a pull request, or discard. Every session ends
+// board does: review, merge, a pull request, or discard. Every session ends
 // as something to review, never as scrollback.
 
 import {
@@ -96,6 +96,7 @@ import { useLineNotes } from "./LineNotes";
 import { FileRows, PulledFiles, type Changed, type Pulled } from "./ChangedFiles";
 import { HunkDiff, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
+import { TakeLink } from "./TakesView";
 import { PaneEdge } from "./PaneEdge";
 import { RepoContents } from "./ContextPane";
 import type { Trail } from "./RepoFiles";
@@ -372,34 +373,20 @@ export function FirstWords({ first }: { first: Annotation | undefined }) {
   );
 }
 
-/** An answer on screen is read: it leaves Needs you by itself, once the window
- *  is in front for a moment. */
-export function useReadAnswer(repo: string, task: Task | undefined) {
+/** Marks an answer as done with, which moves it to *Done*; null when there is
+ *  none to settle. Reading it is not enough: only the person says so. */
+export function useAnswerDone(repo: string, task: Task | undefined): (() => void) | null {
   const { data, call, refreshNotes } = useStore();
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
   const first = task ? taskInput(task, annotations) : undefined;
-  const unread = task && first && taskNeed(task, annotations) === "needs" && isAnswer(task, annotations);
-  const path = unread ? repoPath(d, `/annotations/${threadRoot(first, annotations).id}`) : null;
-  useEffect(() => {
-    if (!path) return;
-    let timer = 0;
-    const look = () => {
-      window.clearTimeout(timer);
-      if (!document.hasFocus()) return;
-      timer = window.setTimeout(() => {
-        void call(repo, "PATCH", path, { status: "resolved" })
-          .then(() => refreshNotes(repo))
-          .catch(() => undefined);
-      }, 1500);
-    };
-    look();
-    window.addEventListener("focus", look);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("focus", look);
-    };
-  }, [path, repo, call, refreshNotes]);
+  const waits = task && first && taskNeed(task, annotations) === "needs" && isAnswer(task, annotations);
+  const path = waits ? repoPath(d, `/annotations/${threadRoot(first, annotations).id}`) : null;
+  if (!path) return null;
+  return () =>
+    void call(repo, "PATCH", path, { status: "resolved" })
+      .then(() => refreshNotes(repo))
+      .catch((e) => toast.error(message(e)));
 }
 
 /** The files a conversation can name: the repository's, and any the task
@@ -1073,6 +1060,13 @@ export function StepList({
   };
   const justMoved = useCallback(() => performance.now() - moved.current < 400, []);
   const justLeft = useCallback(() => performance.now() - movedUp.current < 400, []);
+  const works = useRef(running);
+  works.current = running;
+  /** Nothing of one at rest is out of sight but the room below its last line.
+   *  What comes late there, or lines that break elsewhere beside a file, must
+   *  not push up the words being read. */
+  const inSight = (el: HTMLElement) =>
+    !works.current && el.scrollTop < 1 && (el.lastElementChild?.getBoundingClientRect().bottom ?? 0) <= el.getBoundingClientRect().bottom;
   const toEnd = useCallback(() => {
     const el = listRef.current;
     if (!el) return;
@@ -1080,7 +1074,8 @@ export function StepList({
       stick.current = false;
       return;
     }
-    el.scrollTop = high.current = el.scrollHeight;
+    high.current = el.scrollHeight;
+    if (!inSight(el)) el.scrollTop = el.scrollHeight;
     put.current = el.scrollTop;
   }, []);
   const bare = missing && events.length === 0;
@@ -1121,8 +1116,9 @@ export function StepList({
     if (!el || !taskId) return;
     const keep = (was: { step: number; off: number }) => {
       const step = el.children[was.step] as HTMLElement | undefined;
-      if (stick.current) el.scrollTop = el.scrollHeight;
-      else if (step) el.scrollTop += step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
+      if (stick.current) {
+        if (!inSight(el)) el.scrollTop = el.scrollHeight;
+      } else if (step) el.scrollTop += step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
     };
     // While an edge is dragged only the steps near the window break their lines
     // anew; the others keep their height until it is let go.
@@ -1892,7 +1888,7 @@ function trailOf(events: TaskEvent[], files: { path: string }[] | null, running:
 
 /** One line for a task on the page it was started from: what it is doing
  *  now, and the way into its own view. The steps themselves are shown only
- *  there and in the Inbox, so no other page carries them. */
+ *  there and on the board, so no other page carries them. */
 export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
   const { data, go } = useStore();
   const annotations = data[repo]?.notes?.annotations ?? [];
@@ -1953,7 +1949,7 @@ export function TaskView({
   const first = task ? taskInput(task, annotations) : undefined;
   const waiting = useWaiting(repo, taskId);
   const box = useRef<HTMLTextAreaElement>(null);
-  useReadAnswer(repo, task);
+  const answerDone = useAnswerDone(repo, task);
   const parentTask = task?.parent ? d?.notes?.tasks.find((t) => t.id === task.parent) : undefined;
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const [text, setText] = useState(() => draftOf(taskId).text);
@@ -2031,9 +2027,43 @@ export function TaskView({
   const trials = trialsOf(task);
   const measured = useMeasured(
     repo,
-    task?.kind === "change" && task.worktree && !running && files?.length ? base : null,
+    task?.kind === "change" && task.worktree && !running && files?.length && !trials?.source ? base : null,
     `${task?.finished} ${trials?.now}`,
   );
+  // A search that a measuring service holds goes on without this window: it is
+  // read again while this thread is looked at, every few seconds while it runs
+  // and now and then once it has ended, since one may be taken up again. A read
+  // that fails leaves what was read before, and the sheet says since when.
+  const follows = !!base && !!trials?.source;
+  const every = trials?.state === "ended" ? 60000 : 5000;
+  const [unread, setUnread] = useState("");
+  useEffect(() => {
+    if (!follows) return;
+    let over = false;
+    // One read at a time: a service reached over ssh can take longer to answer
+    // than the wait between two reads.
+    let reading = false;
+    const read = () => {
+      if (document.hidden || reading) return;
+      reading = true;
+      void call(repo, "POST", `${base}/search`)
+        .then(() => {
+          if (!over) setUnread("");
+          return refreshNotes(repo);
+        })
+        .catch((e) => {
+          if (!over) setUnread(message(e));
+        })
+        .finally(() => {
+          reading = false;
+        });
+    };
+    const timer = window.setInterval(read, every);
+    return () => {
+      over = true;
+      window.clearInterval(timer);
+    };
+  }, [follows, every, base, call, repo, refreshNotes]);
   const wrongDocs = useLeftBehind(
     repo,
     task?.kind === "change" && task.worktree && files?.length && !running ? base : null,
@@ -2615,10 +2645,13 @@ export function TaskView({
       <header className="tv-head">
         <StatusMark status={need} />
         <span className="tp-sub">
+          <TakeLink repo={repo} task={task} />
           {task.asking?.length && running
             ? `${agentName(task.agent)} asks for your OK`
             : running
             ? workingOn(task, doing)
+            : task.take?.picked === false
+              ? "Not picked"
             : task.error === STOPPED
               ? "Stopped"
               : task.joining === "waiting"
@@ -2634,13 +2667,6 @@ export function TaskView({
                   : need === "needs"
                     ? "Waiting for your review"
                     : task.status.replace("_", " ")}
-          {/* What failed is said where the eye rests, not only where it happened. */}
-          {!running && task.status === "needs_review" && failed && (
-            <span className="tv-failed" title={failed.detail}>
-              {" · "}
-              {failed.words}
-            </span>
-          )}
           {task.status === "running" && runSince(events, task.started) && (
             <>
               {" · "}
@@ -2660,6 +2686,14 @@ export function TaskView({
             </>
           )}
         </span>
+        {/* What failed is said where the eye rests, not only where it happened.
+            It stands beside the state and not in it: a narrow bar cuts the
+            state's words, never these. */}
+        {!running && task.status === "needs_review" && failed && (
+          <span className="tv-failed" title={failed.detail}>
+            {failed.words}
+          </span>
+        )}
         {ownFiles.length > 0 && (
           <span className="tv-sum" title={`${plural(ownFiles.length, "file", "files")} changed`}>
             <span className="is-add">+{ownFiles.reduce((n, f) => n + f.added, 0)}</span>{" "}
@@ -2771,9 +2805,10 @@ export function TaskView({
                     }}
                     onKeep={task.worktree ? keepVersion : undefined}
                     working={running}
+                    unread={follows ? unread : ""}
                   />
                 )}
-                {!running && task.status === "needs_review" && base && (
+                {!running && task.status === "needs_review" && base && !trials?.source && (
                   <Measure
                     {...measured}
                     repo={repo}
@@ -2824,6 +2859,8 @@ export function TaskView({
                   placeholder={
                     forkAt
                       ? "What should the fork do?"
+                      : task.take?.picked === false
+                      ? "Bring this version back to go on with it"
                       : running
                       ? workingHint(task, agentName(task.agent))
                       : planWaits(task)
@@ -2956,7 +2993,7 @@ export function TaskView({
                 </div>
               )}
               <Button
-                size="sm"
+                size="icon-xs"
                 variant="ghost"
                 onClick={closeFiles}
                 aria-label={tabs.length > 1 ? "Close every file" : "Close"}
@@ -2992,6 +3029,12 @@ export function TaskView({
                 >
                   <Check />
                   Carry out the plan
+                </Button>
+              )}
+              {answerDone && (
+                <Button size="sm" onClick={answerDone} title="You are done with this answer: it moves to Done">
+                  <Check />
+                  Done
                 </Button>
               )}
               {answer && place.kind !== "none" && (

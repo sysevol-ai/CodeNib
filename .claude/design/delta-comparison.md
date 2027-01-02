@@ -66,9 +66,9 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 14. Edit a whole file in place, ⌘S to save, over the same syntax colour.
 15. Merge a fork back into the change it came from.
 16. ⌘-click a name to go to its definition, from CodeNib's symbol graph.
-17. ⌘F find and replace in the file editor.
+17. ⌘F find in the file editor, and ⌥⌘F to replace.
 18. The file editor is CodeMirror 6: colour while typing, several cursors,
-    folding, find panel at the top; "Ask about lines" from a selection.
+    folding, find as one line at the top; "Ask about lines" from a selection.
 19. Each project's threads directly under it in the sidebar, shown at launch
     from the snapshot (dimmed until live); + New task on the project row;
     the Wiki and files folded under "Wiki and files".
@@ -137,7 +137,7 @@ native Rust app:
 58. ⌘K searches words inside the checkout's files ("In files"), as an editor's project search: git grep over tracked and untracked files, ignored and binary files left out, five lines a file at most; ~0.3 s after the last key on requests.
 59. Looks closer to Zed and Claude Code: corners from 8 px to 4 px, a typed line comment is a flat strip under the line, tools over a file are frameless until pointed at, the open sidebar item is a filled row, and a field being typed in shows a 1 px accent edge instead of an offset ring. The light theme keeps its ink frame and main buttons.
 60. The menu bar lists what Delta's lists: View has Zoom In, Zoom Out, Actual Size and Toggle Light/Dark (a chosen look is kept between launches); Edit has Find, Find Next, Find Previous and Use Selection for Find; Go has Previous and Next Task and Pin, Tag and Archive for the task in view.
-61. ⌘F finds in the open view (a page, a file, a task, the Inbox), the matches marked with the CSS highlight API and stepped with ⌘G; the code editor keeps its own find.
+61. ⌘F finds in the open view (a page, a file, a task, the Inbox), the matches marked with the CSS highlight API and stepped with ⌘G; the code editor keeps its own find. Both are one line of the page, under its bar and its tabs, and lie over nothing.
 62. The path bar over a file can be clicked, as Zed's: a folder or the file's name opens the file search on that folder; the repository opens its page.
 63. "Open the answer" in the Inbox opens the task; "Add to the page" shows only where there is a page.
 
@@ -227,8 +227,13 @@ chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac ap
 81. A part of a change leads to the step that wrote it, as Agent Blame does,
     for a task's own change (`desktop/app/src/lib/wrote.ts`). Lines of merged
     work still lead to their commit, not to the conversation.
-82. Greys and line widths follow Delta's own window on macOS, measured in
-    pixels. The nib, its blue, the `›` prompt stay ours.
+82. Greys and line widths followed Delta's own window on macOS, measured in
+    pixels, until 2026-12-31. The ink and the hairlines are now the app's
+    own, brighter and stronger, and every bar of the main column lies on the
+    page's surface. The sidebar is still a step above the page, as Delta's
+    is: a darker one and one level with the page were both tried and
+    refused. Why is in [`desktop-look.md`](desktop-look.md). The nib, its
+    blue and the `›` prompt stay ours.
 
 83. The review shows one card per file, its name kept in sight. A file marked
     *Seen* (its box, or `v`) folds, and opens again if its change is edited.
@@ -469,7 +474,8 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   judgement; the lines it was not given are counted by us.
 - **Design rules** are in `desktop/DESIGN.md`, and `design-check.py` refuses
   gradients, glows, side bars, stray sizes and raw colours. Delta was not
-  opened again for this round.
+  opened again for this round. The look itself, and the sheet a round on it
+  is scored against, are in [`desktop-look.md`](desktop-look.md).
 - **The words beside the code** (time machine, second round). The first round
   replayed git alone: long files were left out, and a file a commit had not
   touched showed nothing. Now every changed file is listed, a chosen file shows
@@ -602,7 +608,8 @@ where the chip holds the kernel up, at which lines, version beside version.
 
 - **Delta has nothing here, and neither has t3code.** Both manage agents for
   any software. Neither knows what a kernel, a chip or a measurement is.
-- **Now.** A Data path screen reads measurements kept with the code
+- **Now.** (Taken out of the window on 2026-12-31, see the end of this
+  note.) A Data path screen reads measurements kept with the code
   (`measurements/*.json`): each chip's path with how full each part was, the
   fullest marked, the lines that load it, and each version against the one it
   came from. A version in a task's worktree stands beside the others before it
@@ -940,3 +947,28 @@ the pointer leaves; the older view of kernel pairs still says "inconclusive";
 the page's title and count still speak of the reported path and not of
 what was measured; the light scheme was not looked at; nothing was seen in
 WebKit or on the Mac, and WebKit is not installed where this was checked.
+
+### No screen of its own for kernel readings (2026-12-31)
+
+The person, shown that the System ADE was a page apart from threads and that it
+drew recorded files no thread had measured: it should not be a place of its
+own, such recorded readings are not to appear, and the app is to be cut from
+that screen now.
+
+- **Gone from the window.** The first page lists no measurement files, ⌘K has
+  no entry for them, and the Data path screen with its System ADE board is
+  mounted nowhere. Its size sweep went with it, until a thread can run one.
+- **What a thread shows instead.** What that thread measured, at the end of its
+  conversation. A thread whose agent works in a search of a measuring service
+  on another machine shows that search, under the name of who measured it
+  ([measuring-service.md](measuring-service.md)).
+- **Delta and t3code** have neither. The difference to them is now in the
+  thread, where they have a conversation and nothing measured.
+- **Still there.** The board's parts and the recorded runs of
+  `desktop/examples/transpose`: `ade-check.mjs` draws the board from them, and
+  codenib.ai shows it as an example on recorded runs.
+- **Not seen.** A real measuring service and a real agent: both were stand-ins
+  in the checks.
+
+The reasons and what is open are in
+[kernel-instrument.md](kernel-instrument.md).

@@ -30,6 +30,7 @@ from .changes import (
 )
 from .git import (
     Worktree,
+    apart_from,
     best_base,
     common_dir,
     content_merged,
@@ -279,6 +280,8 @@ class Board:
     store: WorkStore
     trunk: list[str]
     checkouts: list[Checkout]
+    #: Those that ``here`` is not told of (see ``apart_from``).
+    apart: list[Path] = field(default_factory=list)
     _has_work: dict = field(default_factory=dict, repr=False)
 
     @property
@@ -320,7 +323,10 @@ class Board:
         return self.has_work_of(of, other) and file not in other.uncommitted()
 
     def others(self) -> list[Checkout]:
-        return [c for c in self.busy() if not c.here]
+        return [c for c in self.busy() if not c.here and not self._kept_apart(c)]
+
+    def _kept_apart(self, other: Checkout) -> bool:
+        return bool(self.apart) and other.path.resolve() in self.apart
 
     def overlaps(self, of: Optional[Checkout] = None) -> list[Overlap]:
         of = of or self.here
@@ -330,7 +336,7 @@ class Board:
         mine_files = {f for f in of.changes.files if is_source_path(f)}
         found = []
         for other in self.busy():
-            if other is of:
+            if other is of or (of.here and self._kept_apart(other)):
                 continue
             shared = sorted(
                 s
@@ -519,7 +525,8 @@ def load_board(cwd: Path | str, *, record: bool = True) -> Optional[Board]:
                 merged=merged,
             )
         )
-    board = Board(root, common, store, refs, checkouts)
+    apart = [path.resolve() for path in apart_from(root)]
+    board = Board(root, common, store, refs, checkouts, apart)
     if record:
         from .merged import reconcile
 

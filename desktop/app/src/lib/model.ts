@@ -238,6 +238,14 @@ export interface Task {
     output?: string;
     seconds?: number;
   };
+  /** What the person let it touch and had it pass. */
+  limits?: Limits;
+  /** Which of several versions of one card it is. `picked` once the person
+   *  chose: true for the one taken, false for those put away, of which `was`
+   *  keeps the status. */
+  take?: { card?: string; n?: number; of?: number; picked?: boolean; was?: Task["status"] };
+  /** How many seconds its agent worked and its checks ran, over all turns. */
+  worked?: number;
   /** The versions it tried of code that has to be fast, each measured. */
   trials?: Trials | Record<string, never>;
   /** The permissions its agent waits for. */
@@ -348,6 +356,12 @@ export interface Revision {
   status: "working" | "needs_review" | "applied" | "rejected" | "failed";
   created: number;
   finished?: number;
+}
+
+/** The agent is done writing and CodeNib runs the change's checks. The words
+ *  are the ones `runner._checks` puts on the task meanwhile. */
+export function isChecking(task: Task): boolean {
+  return task.status === "running" && task.progress === "Running the tests";
 }
 
 /** One edit to one of the repository's own docs, proposed from a thread. */
@@ -466,9 +480,40 @@ export interface FollowState {
   changed?: string[];
 }
 
+/** What a change may touch and has to pass; none, or no `only`, for any file. */
+export interface Limits {
+  only?: string[];
+  command?: string;
+  /** The files it touched besides `only`, as CodeNib last looked. */
+  outside?: string[];
+}
+
+/** Who does a card, and how. */
+export interface Maker {
+  agent: string;
+  model: string;
+  effort: string;
+  mode: string;
+}
+
+/** Work written down on the board and not started: no task yet. */
+export interface Card extends Maker {
+  id: string;
+  text: string;
+  limits: Limits;
+  /** Who else does it, for the person to pick one; absent from an older CodeNib. */
+  takes?: Maker[];
+  created: string;
+}
+
 export interface NotesState {
   annotations: Annotation[];
   tasks: Task[];
+  /** The board's cards, the first at the top; absent from an older CodeNib. */
+  cards?: Card[];
+  /** How many versions of a card can be made at most; absent from an older
+   *  CodeNib, which makes one. */
+  takes?: number;
   agents: Agent[];
   mode: string;
   worktree?: FollowState | null;
@@ -546,6 +591,8 @@ export const STOPPED = "stopped by you";
  *  anew (it was answered, or stopped before it touched a file). */
 export function takesMessages(task: Task, annotations: Annotation[]): boolean {
   if (task.kind !== "change") return false;
+  // The service says to bring it back first: no new task is made of it.
+  if (task.take?.picked === false) return true;
   if (task.worktree) return true;
   if (task.status === "failed" && task.error === STOPPED)
     return !!task.session && annotations.filter((a) => task.inputs.includes(a.id)).every((a) => a.kind === "request");
@@ -566,6 +613,52 @@ export function taskNeed(task: Task, annotations: Annotation[]): Need {
     if (asked.some((a) => a.status === "answered" && threadRoot(a, annotations).status !== "resolved")) return "needs";
   }
   return "done";
+}
+
+export const hasEnded = (task: Task) => task.status !== "queued" && task.status !== "running";
+
+/** One place in a list: a task, or all the versions of one card, of which
+ *  `task` is the first. */
+export interface Lane {
+  task: Task;
+  /** In the order of the card; empty for a task on its own. */
+  versions: Task[];
+}
+
+/** Every version of the card this one belongs to, itself included. */
+export function versionsOf(tasks: Task[], card: string | undefined): Task[] {
+  if (!card) return [];
+  return tasks.filter((t) => t.take?.card === card).sort((a, b) => (a.take?.n ?? 0) - (b.take?.n ?? 0));
+}
+
+/** The tasks as places in a list. Versions share one until the person takes
+ *  one: from then on that one is a thread like any other, and so is one that
+ *  was brought back; those put away are found from it. */
+export function lanesOf(tasks: Task[]): Lane[] {
+  const seen = new Set<string>();
+  return tasks.flatMap((task): Lane[] => {
+    const card = task.take?.card;
+    if (!card) return [{ task, versions: [] }];
+    if (seen.has(card)) return [];
+    seen.add(card);
+    const all = versionsOf(tasks, card);
+    const open = all.filter((t) => t.status !== "rejected");
+    if (open.length > 1 && !open.some((t) => t.take?.picked)) return [{ task: open[0], versions: open }];
+    return (open.length ? open : all.slice(0, 1)).map((t) => ({ task: t, versions: [] }));
+  });
+}
+
+export function laneNeed({ task, versions }: Lane, annotations: Annotation[]): Need {
+  if (!versions.length) return taskNeed(task, annotations);
+  if (versions.some((v) => v.status === "running" && v.asking?.length)) return "needs";
+  if (!versions.every(hasEnded)) return "working";
+  const needs = versions.map((v) => taskNeed(v, annotations));
+  return needs.includes("needs") ? "needs" : needs.includes("failed") ? "failed" : "done";
+}
+
+/** How many of them wait for the person. */
+export function needing(notes: Pick<NotesState, "tasks" | "annotations"> | null | undefined): number {
+  return notes ? lanesOf(notes.tasks).filter((l) => laneNeed(l, notes.annotations) === "needs").length : 0;
 }
 
 /** A task's name: the one the person gave it, else its own words. */
@@ -597,23 +690,33 @@ export interface RecentThread {
   parent?: string;
   /** The one on another machine it was continued from. */
   from?: { machine: string; id: string };
+  /** Several versions of one card, listed as one until the person picks: the
+   *  card, the ids of its versions, and how many have ended. */
+  versions?: { card: string; ids: string[]; ended: number };
 }
 
 const NEED_ORDER: Record<Need, number> = { working: 0, needs: 1, failed: 2, done: 3 };
 
 /** A repository's threads the way an agent workspace lists them: working
- *  and waiting for you first, then the latest. */
-export function recentThreads(notes: Pick<NotesState, "tasks" | "annotations">): RecentThread[] {
-  return notes.tasks
-    .filter((t) => t.status !== "rejected")
-    .map((t) => ({
+ *  and waiting for you first, then the latest. Versions of one card are one
+ *  thread, unless `each` is asked for. */
+export function recentThreads(notes: Pick<NotesState, "tasks" | "annotations">, each = false): RecentThread[] {
+  const open = notes.tasks.filter((t) => t.status !== "rejected");
+  const lanes: Lane[] = each ? open.map((task) => ({ task, versions: [] })) : lanesOf(open);
+  // A fork of a version stands under the row that version is in.
+  const rowOf = new Map(lanes.flatMap((l) => l.versions.map((v) => [v.id, l.task.id] as const)));
+  return lanes
+    .map(({ task: t, versions }) => ({
       thread: {
         id: t.id,
         kind: t.kind,
-        title: taskTitle(t, notes.annotations),
-        need: taskNeed(t, notes.annotations),
+        title: taskTitle(t, notes.annotations) + (each && t.take?.of ? ` · version ${t.take.n}` : ""),
+        need: laneNeed({ task: t, versions }, notes.annotations),
         at: t.started || t.created,
-        ...(t.parent ? { parent: t.parent } : {}),
+        ...(t.parent ? { parent: rowOf.get(t.parent) ?? t.parent } : {}),
+        ...(versions.length
+          ? { versions: { card: t.take!.card!, ids: versions.map((v) => v.id), ended: versions.filter(hasEnded).length } }
+          : {}),
         ...(t.away?.machine && t.away.id ? { from: { machine: t.away.machine, id: t.away.id } } : {}),
       },
       created: t.created,
