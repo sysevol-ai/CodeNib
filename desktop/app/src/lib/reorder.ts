@@ -38,7 +38,8 @@ export function useReorder(ids: string[], onMove: (ids: string[]) => void) {
   useEffect(() => () => stop.current?.(), []);
 
   const press = (id: string) => (e: PointerEvent<HTMLElement>) => {
-    if (e.button !== 0 || latest.current.ids.length < 2) return;
+    // With Control held a Mac opens the menu of what is under the pointer.
+    if (e.button !== 0 || e.ctrlKey || latest.current.ids.length < 2) return;
     stop.current?.();
     const row = e.currentTarget;
     const list = row.closest("ul");
@@ -46,23 +47,33 @@ export function useReorder(ids: string[], onMove: (ids: string[]) => void) {
     let dragging = false;
     let left = false;
     let to: number | null = null;
+    let last = y;
 
     const move = (at: globalThis.PointerEvent) => {
       if (at.pointerId !== pointerId || !list || left) return;
+      // Let go where the window was not told of it, as under a menu.
+      if (!at.buttons) return end();
       if (!dragging) {
         if (Math.hypot(at.clientX - x, at.clientY - y) < SLOP) return;
         dragging = true;
         row.setPointerCapture(pointerId);
         setHeld(id);
       }
+      last = at.clientY;
+      look();
+    };
+    /** Where it would go now. The list scrolling under a still pointer asks
+     *  again, and near an end that keeps it scrolling. */
+    const look = () => {
+      if (!list || !dragging || left) return;
       const scrolls = list.closest<HTMLElement>("[data-sidebar=content]");
       if (scrolls) {
         const box = scrolls.getBoundingClientRect();
-        if (at.clientY < box.top + EDGE) scrolls.scrollTop -= 8;
-        if (at.clientY > box.bottom - EDGE) scrolls.scrollTop += 8;
+        if (last < box.top + EDGE) scrolls.scrollTop -= 8;
+        if (last > box.bottom - EDGE) scrolls.scrollTop += 8;
       }
       const heads = [...list.querySelectorAll(":scope > [data-row]")].map((r) => (r.querySelector("button") ?? r).getBoundingClientRect());
-      const below = heads.findIndex((r) => r.top + r.height / 2 > at.clientY);
+      const below = heads.findIndex((r) => r.top + r.height / 2 > last);
       const from = latest.current.ids.indexOf(id);
       to = below < 0 ? heads.length : below;
       // Beside itself it stays where it is.
@@ -77,6 +88,7 @@ export function useReorder(ids: string[], onMove: (ids: string[]) => void) {
     };
     const on = {
       pointermove: move,
+      scroll: look,
       pointerup: (at: globalThis.PointerEvent) => {
         if (at.pointerId !== pointerId) return;
         end();

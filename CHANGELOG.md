@@ -21,6 +21,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   A card can say which files the change may touch and which command has to pass;
   CodeNib checks both and marks a change that breaks them. See
   [The board](desktop/README.md#the-board).
+- Put the projects in the Mac app's sidebar in your own order: drag one up or down,
+  or press ⌥↑ or ⌥↓ on its name.
 - See every project on one board, or one project on its own, whether or not it is
   open. Threads you archive leave the board and can be restored from *Archived*.
 - Have a card done in two or three versions, each by the agent and model you

@@ -42,6 +42,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
     items: [
       { keys: ["↑", "↓"], what: "Move between rows" },
       { keys: ["→", "←"], what: "Open or close a folder" },
+      { keys: ["⌥", "↑"], what: "Put a project higher in the list (⌥↓ lower)" },
       { keys: ["a–z"], what: "Jump to the next row starting with what you type" },
     ],
   },

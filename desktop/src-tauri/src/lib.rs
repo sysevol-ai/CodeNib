@@ -1294,8 +1294,7 @@ async fn set_wiki_source(
     {
         let state = app.state::<State>();
         let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
-        repos.retain(|r| r.path != old && r.path != checkout);
-        repos.push(config.clone());
+        *repos = replaced(&repos, &old, &config);
         save_repos(&app, &repos);
     }
     start_backend(&app, &config)?;
@@ -1316,6 +1315,21 @@ async fn remove_repository(app: AppHandle, path: String) -> Result<(), String> {
     repos.retain(|repo| repo.path != path);
     save_repos(&app, &repos);
     Ok(())
+}
+
+/// The repositories with `config` in the place of the one at `old`, and only
+/// there: it may have been open on its own.
+fn replaced(repos: &[RepoConfig], old: &str, config: &RepoConfig) -> Vec<RepoConfig> {
+    let mut all: Vec<RepoConfig> = repos
+        .iter()
+        .filter(|repo| repo.path != config.path || repo.path == old)
+        .cloned()
+        .collect();
+    match all.iter().position(|repo| repo.path == old) {
+        Some(at) => all[at] = config.clone(),
+        None => all.push(config.clone()),
+    }
+    all
 }
 
 /// The repositories with those at `paths` in that order, in the places these
@@ -2362,6 +2376,18 @@ mod tests {
         );
         assert_eq!(order(&["/b", "/a", "/b"]), ["/b", "/home", "/a", "box:/c"]);
         assert_eq!(order(&[]), ["/a", "/home", "/b", "box:/c"]);
+
+        // One whose Wiki is built from another checkout keeps its place.
+        let swap = |old: &str, new: &str| {
+            let config = serde_json::from_value(serde_json::json!({ "path": new })).unwrap();
+            replaced(&repos, old, &config)
+                .into_iter()
+                .map(|repo| repo.path)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(swap("/a", "/a2"), ["/a2", "/home", "/b", "box:/c"]);
+        assert_eq!(swap("/a", "/b"), ["/b", "/home", "box:/c"]);
+        assert_eq!(swap("/gone", "/d"), ["/a", "/home", "/b", "box:/c", "/d"]);
     }
 
     #[test]
