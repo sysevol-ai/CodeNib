@@ -4669,6 +4669,12 @@ mark.match,
   color: var(--ink);
 }
 
+/* Shorten the reason before taking letters off the file name. */
+.unc-docs .unc-file > .mono {
+  flex: none;
+  max-width: 60%;
+}
+
 .unc-doc-why {
   min-width: 0;
   margin-left: auto;
