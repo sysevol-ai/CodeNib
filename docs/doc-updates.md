@@ -32,15 +32,15 @@ checks that the passage is still there and that the code names in the new
 text exist before it shows you the edit.
 
 Doc updates also checks the docs against the code. When a page points to a
-file or a function that has moved or gone, the app's Inbox lists that page.
-Finding these pages uses no agent. Your agent proposes a fix when you press
-**Fix** beside a page, or when you run `codenib docs read` and no session is
-waiting to be read.
+file or a function that has moved or gone, the app lists that page: open
+**Board**, then **List**. Finding these pages uses no agent. Your agent proposes
+a fix when you press **Fix** beside a page, or when you run `codenib docs read`
+and no session is waiting to be read.
 
 ## Turning it on
 
-In the desktop app, doc updates is on once you open a repository's Inbox.
-Proposals appear there under Doc updates.
+In the desktop app, doc updates is on once you open a repository. Proposals
+appear on the board, in the Review column.
 
 Without the app, run this once in the repository:
 
@@ -80,4 +80,4 @@ codenib docs list
 an edit never lands on text it was not written for.
 
 Set `CODENIB_DOC_UPDATES=0` to stop the plugin from starting reads. The app's
-Inbox and the commands above still work.
+board and the commands above still work.

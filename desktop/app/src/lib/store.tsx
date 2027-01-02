@@ -23,7 +23,7 @@ import {
 } from "./backend";
 import { useMachines } from "./machines";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
-import { isDocPage, recentThreads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type Task, type ThreadsInbox, type Tree } from "./model";
+import { isDocPage, recentThreads, type DocUpdates, type NotesState, type Card, type RecentThread, type RepoInfo, type Revision, type Task, type ThreadsInbox, type Tree } from "./model";
 import { agentState, dropDeletedTalk, showAgent, talkTo } from "./agent";
 import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
@@ -33,11 +33,15 @@ import { moveThread, newThread } from "./newThreads";
  *  (`branch:name`), whose files are shown; absent for the Wiki source. */
 export type View =
   | { kind: "home" }
-  | { kind: "inbox" }
+  /** The board: of every project, or of the one named (by `projectKey`); or
+   *  what was archived from it. */
+  | { kind: "inbox"; project?: string; archived?: boolean }
   /** A repository, before anything in it is chosen: a box to start a task. */
   | { kind: "start"; repo: string }
   | { kind: "page"; repo: string; page: string; checkout?: string }
   | { kind: "review"; repo: string; task: string }
+  /** The versions made of one card, side by side, for the person to pick one. */
+  | { kind: "versions"; repo: string; card: string }
   /** A task as its own screen: its steps, what it changed, how to end it; or
    *  the steps of one of its subagents, by the call that started it. */
   | { kind: "task"; repo: string; task: string; inside?: string }
@@ -51,6 +55,11 @@ export type View =
   /** The repository's files, as a mode of the page the person came from. */
   | { kind: "files"; repo: string; page: string; file?: string; checkout?: string; line?: number }
   /** The repository's architecture (the page is where the person came from). */
+
+/** Where a thread of a list opens: several versions of a card are compared. */
+export function threadView(repo: string, thread: Pick<RecentThread, "versions">, task: string): View {
+  return thread.versions ? { kind: "versions", repo, card: thread.versions.card } : { kind: "task", repo, task };
+}
 
 /** How a checkout differs from the Wiki, as far as it is known. */
 export type OverlayState =
@@ -125,11 +134,14 @@ export interface RepoData {
   snapshot?: boolean;
   /** The threads listed last time, until the service gives the live ones. */
   recent?: RecentThread[];
+  /** The cards that waited in To do last time, likewise. */
+  waiting?: Card[];
 }
 
 const SNAPSHOT = "codenib.snapshot:";
-/** How many threads a repository's snapshot keeps for the next launch. */
-const RECENT_KEPT = 12;
+/** How many threads a repository's snapshot keeps for the next launch: the
+ *  board shows those of a project that is not open, archived ones too. */
+const RECENT_KEPT = 200;
 
 /** What a repository's window showed last time, to open on at once. */
 function saveSnapshot(path: string, d: Partial<RepoData>) {
@@ -501,10 +513,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         patchData(path, { notes });
         // The threads, as the sidebar lists them, for the next launch.
         const recent = recentThreads(notes).slice(0, RECENT_KEPT);
-        const key = JSON.stringify(recent);
+        const waiting = notes.cards;
+        const key = JSON.stringify([recent, waiting]);
         if (savedRecent.current[path] !== key) {
           savedRecent.current[path] = key;
-          saveSnapshot(path, { recent });
+          saveSnapshot(path, { recent, waiting });
         }
         return true;
       } catch {
@@ -570,7 +583,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           backend.api<WikiProgress>(path, "GET", `${base}/wiki-progress`).catch(() => undefined),
         ]);
         if ("error" in listed) {
-          // Its questions and answers still reach the Inbox meanwhile. While
+          // Its questions and answers still reach the board meanwhile. While
           // it is only busy, keep its info too: reviews and the notes poll
           // need the repository's id. (Until it has a tree, open() reloads it.)
           if (isBusy(listed.error)) patchData(path, { info });
@@ -820,7 +833,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const shown: View = asked ? { kind: "start", repo: asked.path } : savedView();
       const first = "repo" in shown ? list.find((r) => r.path === shown.repo) : undefined;
       // Only the repository the person last had open starts by itself (the
-      // Inbox, which spans them, still needs one); otherwise the app waits at
+      // board, which spans them, still needs one); otherwise the app waits at
       // home, so launching it never indexes or writes a Wiki unasked.
       firstLoad.current = false;
       void backend.showsRepository(first?.path ?? null);

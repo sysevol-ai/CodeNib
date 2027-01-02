@@ -502,10 +502,16 @@ written before these fields existed load with them empty.
 | Route | Does |
 |---|---|
 | `GET /api/repos/{id}/tasks/{task}/events?after=N` | What the agent did after event `N`: `{"events": [...], "done": bool, "status"}`, at most 500 events a page |
-| `POST /api/repos/{id}/tasks/{task}/messages` | `{"text"}`: continue a change's session in its worktree; the task runs again, then waits for review |
+| `POST /api/repos/{id}/tasks/{task}/messages` | `{"text"}`: continue a change's session in its worktree; the task runs again, then waits for review. A change you merged takes one too: its worktree is made again from your code as it is now |
 | `POST /api/repos/{id}/tasks/{task}/accept` | `{"mode", "hunks"}`: `mode` is `apply` (the default, as before), `merge` or `pull_request`; `hunks` goes only with `apply` |
 | `POST /api/repos/{id}/tasks/{task}/reject` | `{"hunks": [...], "keep_branch": false}`: discard hunks; once all are decided the worktree goes, and the branch unless kept |
 | `DELETE /api/repos/{id}/tasks/{task}/worktree?delete_branch=false` | Remove a parked task's worktree; its status stays |
+| `POST /api/repos/{id}/board/cards` | Write down work to start later: `{"text", "agent", "model", "effort", "mode", "only", "command", "takes"}`; `only` lists the files the change may touch and `command` has to pass; `takes` names up to two more agents that do the same card, each `{"agent", "model", "effort", "mode"}` |
+| `PUT` or `DELETE /api/repos/{id}/board/cards/{card}` | Change a card, or take it off |
+| `POST /api/repos/{id}/board/cards/{card}/move` | `{"index"}`: its place among the project's cards |
+| `POST /api/repos/{id}/board/cards/{card}/start` | Start it as a change task and take the card off; with `takes`, one task each, and the first is returned |
+| `POST /api/repos/{id}/board/takes/{task}/back` | Open a version again that was put away when another was picked |
+| `POST /api/repos/{id}/board/takes/{task}/none` | Pick none of a card's versions: put them all away, branches kept |
 | `GET /api/repos/{id}/threads/inbox` | `{"available", "repo", "tickets": [...], "drafts": [...]}` from `codenib threads`; reading it moves no cursor and claims no lease |
 | `POST /api/repos/{id}/threads/drafts/{draft}/discard` | Drop a waiting reply or question |
 | `POST /api/repos/{id}/threads/drafts/{draft}/send` | Post a reply draft as a comment with your GitHub token (`GH_TOKEN`, else `gh auth token`) |
@@ -529,7 +535,9 @@ and runs `git merge --no-ff --no-edit` in your checkout. Edits you have
 not committed stay uncommitted. A detached `HEAD`, a conflict, or an
 uncommitted edit to the same lines answers 409 and changes nothing; on success the worktree and the merged
 branch are removed and the task records `diff.merged` and
-`diff.merged_into`. `pull_request` pushes the branch with
+`diff.merged_into`. A message to the task after that starts a new change in
+the same session, in a new worktree at the same path, and the merge moves to
+the task's `landed` list. `pull_request` pushes the branch with
 `git push -u origin` and runs `gh pr create --fill --head <branch>` (with
 `--base` set to the checkout branch's upstream); without `gh`, `pull_request`
 is GitHub's compare page. The worktree stays, so a follow-up and a second

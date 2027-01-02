@@ -27,7 +27,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional
 
-from . import previews, runner, sharing, workspace
+from . import previews, runner, sharing, takes, workspace
 from .model import AnnotationError, utc_now
 from .tasks import Task, TaskStore
 
@@ -160,6 +160,17 @@ def _nothing_to_lose(
     )
 
 
+def nothing_to_lose(repo: Path, task: Task, state: Optional[Path] = None) -> bool:
+    """Whether all a task's worktree holds is on its branch or comes back."""
+
+    worktree = runner.own_worktree(repo, task)
+    if worktree is None or not worktree.is_dir():
+        return True
+    checkout = runner._checkout_of(repo, task, state)
+    run_dir = TaskStore(repo, state).run_dir(task.id)
+    return _nothing_to_lose(repo, checkout, worktree, task, run_dir)
+
+
 def _may_rest(task: Task) -> bool:
     return (
         task.kind == "change"
@@ -273,6 +284,8 @@ def _make_again(
         runner._checked_out(worktree)
     if task.base and runner._snapshot_parent(repo, task.base):
         workspace.start_at(worktree, task.base)
+    if task.take:
+        takes.keep_apart(repo, task, worktree, state)
     workspace.carry(checkout, worktree, run_dir)
 
 

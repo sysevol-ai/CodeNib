@@ -143,17 +143,23 @@ def start_at(worktree: Path, base: str) -> None:
     (folder / START).write_text(base, encoding="utf-8")
 
 
-def show_edits(checkout: Path, worktree: Path, base: str) -> None:
+def staged_in(checkout: Path) -> str:
+    """The tree of what is staged there; ``HEAD`` when git can write none."""
+
+    try:
+        return _git(checkout, "write-tree").strip()
+    except OSError:  # an index with conflicts has no tree
+        return "HEAD"
+
+
+def show_edits(checkout: Path, worktree: Path, base: str, staged: str = "") -> None:
     """Leave the edits recorded in the snapshot ``base`` uncommitted in the
-    worktree, staged where they are staged in the checkout."""
+    worktree, staged where they are staged in the checkout: now, or in the tree
+    ``staged`` when the snapshot is from before."""
 
     start_at(worktree, base)
     _git(worktree, "read-tree", "-u", "--reset", base)
-    try:
-        staged = _git(checkout, "write-tree").strip()
-    except OSError:  # an index with conflicts has no tree
-        staged = "HEAD"
-    _git(worktree, "read-tree", staged)
+    _git(worktree, "read-tree", staged or staged_in(checkout))
     # Read the files' times into the index, or every one looks edited.
     subprocess.run(
         ["git", "-C", str(worktree), "update-index", "-q", "--refresh"],

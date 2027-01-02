@@ -52,6 +52,7 @@ rules are marked ✓. Run it before you commit.
   | `--danger`, `--del-fg` red | failed, removed |
   | `--warn` amber | the person should look at this |
   | `--changed` violet | words whose code has moved on since they were written |
+  | `--docs` teal, `--github` lilac | the sign of a card on the board that is no thread: an edit to the docs, a post on GitHub |
   | `--area-1` to `--area-5` | an area of the code map, and nothing else |
   | everything else | ink on dark, in three strengths |
 

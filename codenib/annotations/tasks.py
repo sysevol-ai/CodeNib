@@ -88,6 +88,11 @@ class Task:
     #: The last event the agent knows, when another one worked after it; -1
     #: once it has been told the rest.
     heard_to: int = -1
+    #: The changes it had merged before the one it works on now, oldest first:
+    #: ``{"commit", "into", "base", "agent", "at"}``, and ``left``: the file
+    #: in its run's folder with the ignored files that did not fit. A thread
+    #: goes on after a merge, with a new change (see ``runner._reopen``).
+    landed: List[Dict[str, str]] = field(default_factory=list)
     #: The pull request (or GitHub compare page) the change was sent to.
     pull_request: str = ""
     #: The change this one was forked from: it starts on that change's branch.
@@ -109,6 +114,15 @@ class Task:
     #: The repository's tests, run by CodeNib in a change's worktree after the
     #: agent: ``{"command", "status", "summary", "output", "seconds"}``.
     checks: Dict[str, Any] = field(default_factory=dict)
+    #: What the person lets it touch and has it pass, and the files it touched
+    #: besides: ``{"only", "command", "outside"}`` (see ``limits``).
+    limits: Dict[str, Any] = field(default_factory=dict)
+    #: Which of several tries at one card this is: ``{"card", "n", "of"}``, and
+    #: once the person picked one, ``picked`` (see ``takes``); {} for a card
+    #: done once.
+    take: Dict[str, Any] = field(default_factory=dict)
+    #: How many seconds its agent worked and its checks ran, over all turns.
+    worked: float = 0.0
     #: The versions it tried of code that has to be fast, and what was measured
     #: of each: ``{"chips", "versions", "now"}``.
     trials: Dict[str, Any] = field(default_factory=dict)
