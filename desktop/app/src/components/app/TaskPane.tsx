@@ -1066,6 +1066,13 @@ export function StepList({
   };
   const justMoved = useCallback(() => performance.now() - moved.current < 400, []);
   const justLeft = useCallback(() => performance.now() - movedUp.current < 400, []);
+  const works = useRef(running);
+  works.current = running;
+  /** Nothing of one at rest is out of sight but the room below its last line.
+   *  What comes late there, or lines that break elsewhere beside a file, must
+   *  not push up the words being read. */
+  const inSight = (el: HTMLElement) =>
+    !works.current && el.scrollTop < 1 && (el.lastElementChild?.getBoundingClientRect().bottom ?? 0) <= el.getBoundingClientRect().bottom;
   const toEnd = useCallback(() => {
     const el = listRef.current;
     if (!el) return;
@@ -1073,7 +1080,8 @@ export function StepList({
       stick.current = false;
       return;
     }
-    el.scrollTop = high.current = el.scrollHeight;
+    high.current = el.scrollHeight;
+    if (!inSight(el)) el.scrollTop = el.scrollHeight;
     put.current = el.scrollTop;
   }, []);
   const bare = missing && events.length === 0;
@@ -1114,8 +1122,9 @@ export function StepList({
     if (!el || !taskId) return;
     const keep = (was: { step: number; off: number }) => {
       const step = el.children[was.step] as HTMLElement | undefined;
-      if (stick.current) el.scrollTop = el.scrollHeight;
-      else if (step) el.scrollTop += step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
+      if (stick.current) {
+        if (!inSight(el)) el.scrollTop = el.scrollHeight;
+      } else if (step) el.scrollTop += step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
     };
     // While an edge is dragged only the steps near the window break their lines
     // anew; the others keep their height until it is let go.

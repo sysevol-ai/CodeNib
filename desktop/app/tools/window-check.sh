@@ -909,6 +909,10 @@ print(json.dumps([
     {"name": "14g2c-shut", "press": "Escape", "settle": 200, "expect": "!document.querySelector('.origin') && !!document.querySelector('.file-editor')"},
     {"name": "14h-close", "run": "document.activeElement.blur()", "press": "Escape", "wait": ".task-view .tp-say", "settle": 300,
      "expect": "!document.querySelector('.tv-file-pane')"},
+    # What uses the change is found late and stands below the answer: a
+    # conversation that fit whole stays at its top.
+    {"name": "14h1-late", "wait": ".tv-events .tp-impact-row", "timeout": 20000, "settle": 300,
+     "expect": "((e) => e.scrollTop === 0 && e.scrollHeight > e.clientHeight)(document.querySelector('.tv-events'))"},
     {"name": "14i-find", "press": "Meta+p", "run": place("read", ".tv-events .tp-say-text"), "wait": "[cmdk-input]", "type": "", "settle": 500},
     {"name": "14j-file", "run": "document.querySelector('[cmdk-input]').focus()", "type": "checkout.py", "settle": 600},
     {"name": "14k-beside", "press": "Enter", "wait": ".file-editor .cm-line", "settle": 800,
