@@ -423,10 +423,19 @@ Finish a change from its task or its review:
   why.
 - **Push and open a pull request**: the branch is pushed and a pull request
   opened with the GitHub CLI when it is installed (else GitHub's compare page
-  opens). The worktree stays.
+  opens). You read and change its title and description first. If the thread's
+  agent wrote none, one is written from the change and the repository's
+  template, on your own Claude or Codex plan. The worktree stays.
 - **Review the change** to apply it hunk by hunk to the Wiki source's working
   tree, as before.
 - **Discard** removes the worktree.
+
+A thread goes on after you merge its change. Write to it again and its
+worktree is made again at the same path, from your code as it is now, and the
+agent carries on in the same session. What it changes from there is a new
+change to review. After a change you applied hunk by hunk or discarded, one
+with a pull request, or one asked on a branch that is not checked out, a
+message starts a new task on the same thread instead.
 
 A worktree is put away to free its disk space when its task has not been opened
 for seven days, and made again when you open it. One with an edit, or an ignored

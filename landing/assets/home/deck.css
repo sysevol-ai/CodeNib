@@ -28,6 +28,10 @@
   left: calc(var(--col) + 44px);
   perspective: 2400px;
   perspective-origin: 0 40%;
+  /* The plane fades in here, outside its 3D: opacity on the plane itself
+     would flatten its lifted numbers while it fades, and they would be
+     measured lying down. */
+  transition: opacity 0.6s;
 }
 .deck-world {
   --rx: 5deg;
@@ -38,7 +42,6 @@
   transform-style: preserve-3d;
   transform-origin: 0 0;
   transform: scale(var(--k)) rotateX(var(--rx)) rotateY(var(--ry)) rotateZ(1.5deg);
-  transition: opacity 0.6s;
 }
 .deck-pane {
   --tx: 0;
@@ -67,7 +70,10 @@
   opacity: 0.42;
   transition: opacity 0.3s;
 }
+/* Safari paints the panes of one plane in page order, not by depth, so the
+   big pane's lifted numbers would go under the column right of it. */
 .deck-pane.is-big {
+  z-index: 1;
   border-radius: 14px;
   box-shadow: 0 0 0 1px rgba(232, 234, 237, 0.16), 0 60px 140px -40px rgba(0, 0, 0, 0.95);
 }
@@ -124,9 +130,29 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
+/* Where the panes are small on screen, a tag takes two lines at 15px rather
+   than running into the next pane; where they are thumbnails, none shows. */
+.deck.is-tight .deck-tag {
+  white-space: normal;
+  font-size: calc(15px / (var(--k) * var(--ts)));
+}
+.deck.is-tiny .deck-tag {
+  display: none;
+}
+/* Near the window's edge a tag gathers at its pane's left; a pane whose tag
+   the edge would still cut shows no tag (deck.js). */
+.deck-pane.is-edge .deck-tag {
+  justify-content: flex-start;
+  white-space: normal;
+}
 .deck-pane.is-big .deck-tag,
-.deck-pane.is-under .deck-tag {
+.deck-pane.is-under .deck-tag,
+.deck-pane.is-cut .deck-tag {
   opacity: 0;
+}
+/* A pane the edge cuts is not chosen, so it sits further back. */
+.deck-pane.is-cut > img {
+  opacity: 0.22;
 }
 .deck-pane.is-gone {
   pointer-events: none;
@@ -151,6 +177,7 @@
   transform-style: preserve-3d;
   pointer-events: none;
 }
+.deck-shade,
 .deck-socket,
 .deck-piece {
   position: absolute;
@@ -160,10 +187,22 @@
   height: calc(var(--h) * 1px);
   border-radius: 10px;
 }
-/* Where a number lifted from, the pane is left empty. */
+/* The rest of the table the readings lifted from steps back. */
+.deck-shade {
+  background: rgba(11, 12, 14, 0.92);
+  border-radius: 6px;
+  transition: opacity 0.4s 0.15s;
+}
+.deck-pieces.is-low .deck-shade {
+  opacity: 0;
+  transition: none;
+}
+/* Where a number lifted from, the pane is left empty: each hole opens as
+   its number rises, not before it. */
 .deck-socket {
   background: #0b0c0e;
   box-shadow: inset 0 0 0 1px rgba(232, 234, 237, 0.07), inset 0 10px 24px rgba(0, 0, 0, 0.5);
+  transition: opacity 0.2s calc(var(--i, 0) * 90ms + 100ms);
 }
 .deck-piece {
   padding: 0;
@@ -179,6 +218,12 @@
   transform: translateZ(calc(var(--z) * 1px)) scale(var(--g, 1));
   transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i) * 90ms + 150ms), opacity 0.2s calc(var(--i) * 90ms + 100ms), box-shadow 0.2s;
 }
+/* On a small screen a lifted number is at least 44px to a finger. */
+.deck-piece::after {
+  content: "";
+  position: absolute;
+  inset: calc(var(--hy, 0) * -1px) calc(var(--hx, 0) * -1px);
+}
 .deck-pieces.is-low .deck-piece {
   transform: translateZ(0);
   opacity: 0;
@@ -186,6 +231,21 @@
 }
 .deck-pieces.is-low .deck-socket {
   opacity: 0;
+  transition: none;
+}
+/* A counters reading carries its noun above it, at 14px on screen. */
+.deck-noun {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin-bottom: calc(5px / var(--u, 1));
+  color: #e8eaed;
+  font-family: "IBM Plex Sans", var(--sans);
+  font-size: calc(14px / var(--u, 1));
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .deck-piece:hover,
 .deck-piece:focus-visible,
@@ -197,9 +257,12 @@
   box-shadow: 0 0 0 2px var(--ink), 0 34px 64px -18px rgba(0, 0, 0, 0.9);
 }
 
-/* Until the big pane has drawn, the plane waits hidden. */
-.deck.is-pending .deck-world {
+/* Until the big pane has drawn, the plane waits hidden. It hides at once:
+   a fade out would show it until Safari, busy loading the pictures, got to
+   the fade, and it would then blink out and back in. */
+.deck.is-pending .deck-stage {
   opacity: 0;
+  transition: none;
 }
 .deck.is-pending .deck-pane {
   transition: none;
@@ -221,6 +284,55 @@
     linear-gradient(0deg, var(--bg) 0%, rgba(18, 19, 21, 0) 20%);
 }
 
+/* Under the big pane: a step through all twelve answers, then what the
+   pointer is on. The step is one line tall, so only the first line of the
+   caption runs beside it. */
+.deck-step {
+  float: left;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 1.5em;
+  margin: 0 12px 0 -7px;
+  font-size: var(--t-meta);
+}
+.deck-step button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.deck-step button:hover {
+  background: rgba(232, 234, 237, 0.08);
+  color: var(--ink);
+}
+.deck-step button:active {
+  background: rgba(232, 234, 237, 0.14);
+}
+.deck-step button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 0;
+}
+/* 44px to a finger. */
+.deck-step button::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.deck-n {
+  min-width: 4.2em;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
 /* Under the big pane: what the pointer is on. */
 .deck-foot {
   position: absolute;
@@ -228,7 +340,7 @@
   left: calc(var(--col) + 44px);
   right: max(var(--gutter), calc((100% - var(--wrap)) / 2 + var(--gutter)));
   bottom: 0;
-  max-width: 620px;
+  max-width: 560px;
 }
 .deck-say {
   min-height: calc(3 * 1.5em);
@@ -241,15 +353,49 @@
   color: var(--ink);
   font-weight: 500;
 }
+.deck-say a {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: rgba(232, 234, 237, 0.4);
+  text-underline-offset: 3px;
+}
+.deck-say a:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
 .deck-say code {
   font-family: var(--mono, ui-monospace, monospace);
   font-size: var(--t-meta);
   color: var(--ink-2);
   overflow-wrap: anywhere;
 }
+/* Below 1024px the plane stands under the words, from their left edge, and
+   runs off the right; deck.js sets its size and height. */
 @media (max-width: 1023px) {
-  .deck,
+  .deck {
+    position: relative;
+    inset: auto;
+    height: 0;
+    margin-top: clamp(32px, 6vw, 48px);
+  }
+  .deck-stage {
+    top: 8px;
+    left: var(--gutter);
+  }
+  .deck::after {
+    background:
+      linear-gradient(270deg, var(--bg) 0, rgba(18, 19, 21, 0) 56px),
+      linear-gradient(0deg, var(--bg) 0%, rgba(18, 19, 21, 0) 12%);
+  }
   .deck-foot {
+    position: relative;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    margin: 12px var(--gutter) 0;
+  }
+  html:not(.js) .deck,
+  html:not(.js) .deck-foot {
     display: none;
   }
 }
@@ -261,4 +407,60 @@
   .deck-pane > img {
     transition: none;
   }
+}
+
+/* The text preview: the lifted answer and ratio in the board's own type, never
+   under 13px on screen (--u is screen pixels per pixel of the piece). */
+.deck-piece.is-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(3px / var(--u, 1));
+  height: auto;
+  min-height: calc(var(--h) * 1px);
+  padding: calc(8px / var(--u, 1)) calc(12px / var(--u, 1));
+  background: rgb(16, 19, 21);
+  color: rgb(226, 228, 230);
+  font-family: "IBM Plex Sans", var(--sans);
+  text-align: left;
+}
+.deck-piece.is-text[data-piece="ratio"] {
+  align-items: flex-end;
+  text-align: right;
+}
+.lt-q,
+.lt-why,
+.lt-sub {
+  color: rgb(138, 142, 145);
+  font-size: max(14px, calc(13px / var(--u, 1)));
+  line-height: 1.3;
+}
+.lt-why {
+  color: rgb(178, 180, 182);
+}
+.lt-sub > span {
+  display: block;
+  white-space: nowrap;
+}
+.lt-a {
+  font-size: max(28px, calc(17px / var(--u, 1)));
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.lt-r {
+  color: rgb(61, 184, 240);
+  font-size: max(56px, calc(30px / var(--u, 1)));
+  line-height: 1.05;
+}
+.lt-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: calc(10px / var(--u, 1));
+  margin-top: calc(4px / var(--u, 1));
+}
+.lt-row .lt-r {
+  font-size: max(56px, calc(26px / var(--u, 1)));
 }

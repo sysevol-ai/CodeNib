@@ -1083,6 +1083,20 @@ print(json.dumps([
     {"name": "14t8d3-back", "run": "document.querySelector('[role=dialog] [type=submit]').focus()", "type": "x", "press": "Escape", "settle": 500,
      "expect": "!document.querySelector('[role=dialog]') && !document.querySelector('[data-sonner-toast]')"
                " && /Merge/.test(document.querySelector('.toolbar').textContent)"},
+    # A change without a description has one written while the window stands open.
+    {"name": "14t8d4-none", "run": "window.__api = window.__TAURI__.core.invoke; window.__TAURI__.core.invoke = async (cmd, args, o) => { const path = (args || {}).path || ''; if (/pull-request.draft$/.test(path)) await new Promise((r) => setTimeout(r, 2500)); const got = await window.__api(cmd, args, o); return /pull-request$/.test(path) ? { ...got, title: 'Borrowed', body: '' } : got; }", "settle": 50},
+    {"name": "14t8d4a-opens", "click": ".toolbar >> text=Pull request", "wait": ".pull-writing.is-inside", "settle": 200,
+     "expect": "((d) => d.querySelector('input').value === 'Borrowed' && !d.querySelector('textarea').disabled && !d.querySelector('[type=submit]').disabled)(document.querySelector('[role=dialog]'))"},
+    {"name": "14t8d5-written", "settle": 3500,
+     "expect": "((d) => /^Add [A-Z]+$/.test(d.querySelector('input').value) && d.querySelector('textarea').value.startsWith('## Summary') && !d.querySelector('.pull-writing'))(document.querySelector('[role=dialog]'))"},
+    {"name": "14t8d6-back", "press": "Escape", "settle": 500, "expect": "!document.querySelector('[role=dialog]')"},
+    # What the person types meanwhile stays, until they take the other.
+    {"name": "14t8d7-mine", "click": ".toolbar >> text=Pull request", "wait": ".pull-writing.is-inside", "settle": 100},
+    {"name": "14t8d8-kept", "click": "[role=dialog] textarea", "type": "Mine", "settle": 3500,
+     "expect": "((d) => d.querySelector('textarea').value === 'Mine' && /A description is ready/.test(d.textContent) && d.scrollWidth <= d.clientWidth)(document.querySelector('[role=dialog]'))"},
+    {"name": "14t8d9-taken", "click": "[role=dialog] >> text=Use it", "settle": 300,
+     "expect": "((d) => /^Add [A-Z]+$/.test(d.querySelector('input').value) && d.querySelector('textarea').value.startsWith('## Summary') && !d.querySelector('.pull-writing'))(document.querySelector('[role=dialog]'))"},
+    {"name": "14t8d10-back", "run": "window.__TAURI__.core.invoke = window.__api", "press": "Escape", "settle": 500, "expect": "!document.querySelector('[role=dialog]')"},
     {"name": "14t8e-comment", "click": ".diff-row.is-add .diff-n-pick", "wait": ".rv-note textarea", "settle": 100},
     {"name": "14t8f-type", "click": ".rv-note textarea", "type": "Is this ten percent?", "settle": 100},
     # Kept, it is among the repository's notes: opened anew, the window has it.
@@ -1244,10 +1258,14 @@ print(json.dumps([
     # and opens all of them with what came of each.
     {"name": "14t8j2a-head", "run": "((l) => { const m = l.querySelectorAll(':scope > [data-turn]')[1]; l.scrollTop += m.getBoundingClientRect().bottom - l.getBoundingClientRect().top + 4; })(document.querySelector('.tp-events'))",
      "wait": ".tp-head-words", "settle": 200,
-     "expect": "/^2 of/.test(document.querySelector('.tp-head-all').textContent) && Math.abs(document.querySelector('.tp-head').getBoundingClientRect().top - document.querySelector('.tp-events').getBoundingClientRect().top) < 1"},
+     "expect": "/^2 of/.test(document.querySelector('.tp-head-all').textContent) && !document.querySelector('.tp-head-all').offsetParent && Math.abs(document.querySelector('.tp-head').getBoundingClientRect().top - document.querySelector('.tp-events').getBoundingClientRect().top) < 1"},
+    # The side pane lists them already; put away, the line has them.
+    {"name": "14t8j2b-away", "click": "[aria-label='Hide the docs and files']", "wait": ".tp-head-all", "settle": 300,
+     "expect": "!document.querySelector('.tv-contents')"},
     {"name": "14t8j2b-all", "click": ".tp-head-all", "wait": ".tp-head-menu", "settle": 200,
      "expect": "document.querySelectorAll('.tp-head-row').length === document.querySelectorAll('.tp-events > [data-turn]').length"},
     {"name": "14t8j2c-first", "click": ".tp-head-row", "settle": 400, "expect": "!document.querySelector('.tp-head') && !document.querySelector('.tp-head-menu')"},
+    {"name": "14t8j2d-back", "click": "[aria-label='Show the docs and files']", "wait": ".tv-contents", "settle": 300},
     {"name": "14t8j3-fold", "run": "window.__tall = document.querySelector('.tp-events').scrollHeight; document.querySelector('.tv-contents h3 button').click()",
      "wait": ".tp-rest", "settle": 300,
      "expect": "document.querySelector('.tp-events').scrollHeight < window.__tall && document.querySelectorAll('.tp-events > [data-turn]').length === document.querySelectorAll('.tv-contents li').length"},
@@ -1413,13 +1431,17 @@ print(json.dumps([
      "expect": "!document.querySelector('.report-page') && document.querySelectorAll('.board .board-col').length === 4 && /^Board \\d+ needs? your attention$/.test(document.querySelector('.inbox-title').textContent)"},
     # Documents that point at code that is gone are one closed line in the
     # board's list, not a list of their own, and none is fixed before the person says so.
-    {"name": "14wd2a-docs", "run": "window.__api = window.__TAURI__.core.invoke; window.__ASKED__ = []; const fix = (n, dir) => ({ id: 'f' + n, agent: 'claude-code', status: 'needs_review', created: n, edits: [{ path: dir + '/README.md' }], dropped: [], thread: { key: 'docs:' + n, source: 'docs', id: dir, title: dir + '/README.md', started: '', updated: new Date().toISOString(), requests: 0 } }); window.__TAURI__.core.invoke = async (cmd, args, o) => { const got = await window.__api(cmd, args, o); if (/doc-updates$/.test((args || {}).path || '')) { window.__ASKED__.push(args.method); if (args.method === 'GET') { got.proposals = [fix(1, 'experiments/results/a-very-long-experiment-name'), fix(2, 'notes'), { ...fix(3, 'docs'), thread: { ...fix(3, 'docs').thread, key: 'codex:s1', source: 'codex', id: 's1', title: 'Say how long a code lasts' } }]; got.broken = [{ path: 'docs/moved.md', title: 'Moved', references: 2 }]; } } return got; }",
+    {"name": "14wd2a-docs", "run": "window.__api = window.__TAURI__.core.invoke; window.__ASKED__ = []; const fix = (n, dir) => ({ id: 'f' + n, agent: 'claude-code', status: 'needs_review', created: n, edits: [{ path: dir + '/README.md' }], dropped: [], thread: { key: 'docs:' + n, source: 'docs', id: dir, title: dir + '/README.md', started: '', updated: new Date().toISOString(), requests: 0 } }); window.__TAURI__.core.invoke = async (cmd, args, o) => { const got = await window.__api(cmd, args, o); if (/doc-updates$/.test((args || {}).path || '')) { window.__ASKED__.push(args.method); if (args.method === 'GET') { got.proposals = [fix(1, 'experiments/results/a-very-long-experiment-name'), fix(2, 'notes'), { id: 'said', agent: 'claude-code', status: 'needs_review', created: 3, summary: 'Only `::selection` is worth keeping.', edits: [{ path: 'README.md', kind: 'gotcha', why: 'It hides `Input` text.', evidence: '', diff: '@@ -1 +1 @@\\n+new' }], dropped: [], thread: { key: 'codex:s1', source: 'codex', id: 's1', title: 'Name a thread', started: '', updated: new Date(Date.now() - 864e5).toISOString(), requests: 2 } }]; got.broken = [{ path: 'docs/moved.md', title: 'Moved', references: 2 }]; } } return got; }",
      "wait": ".board-source.is-docs", "timeout": 20000, "settle": 200,
      "expect": "((cards) => cards.length === 1 && !cards[0].draggable && /Doc update · /.test(cards[0].textContent) && /From Codex/.test(cards[0].textContent) && !/README.md.*README.md/.test(document.querySelector('.board').textContent))([...document.querySelectorAll('.board-col[aria-label=Review] .board-card:has(.is-docs)')])"},
     {"name": "14wd2a1-list", "click": "[role=tab]:has-text('List')", "wait": ".inbox-broken", "settle": 200,
      "expect": "!document.querySelector('.inbox-broken').open && /3 documents point at code/.test(document.querySelector('.inbox-broken summary').textContent) && !window.__ASKED__.includes('POST')"},
     {"name": "14wd2b-docs-open", "click": ".inbox-broken summary", "settle": 300,
      "expect": "((rows) => rows.length === 3 && rows.every((r) => r.textContent.split('README.md').length <= 2) && /Fix$/.test(rows[2].textContent.trim()))([...document.querySelectorAll('.inbox-broken .task-row')])"},
+    # What a thread taught: when it ended in words, and code words as code.
+    {"name": "14wd2b1-taught", "click": ".task-title >> text=Name a thread", "wait": ".doc-update .doc-edit", "settle": 200,
+     "expect": "((view) => /2 requests · ended yesterday$/.test(view.querySelector('.note-who').textContent.trim()) && view.querySelector('.view-sub code').textContent === '::selection' && view.querySelector('.doc-edit-why code').textContent === 'Input' && !/`/.test(view.textContent))(document.querySelector('.doc-update'))"},
+    {"name": "14wd2b2-inbox", "run": "window.__MENU__('go-back')", "wait": ".inbox-broken", "settle": 200},
     {"name": "14wd2c-docs-end", "run": "window.__TAURI__.core.invoke = window.__api; document.querySelector('.inbox-broken').open = false", "settle": 100},
     {"name": "14wd3-report", "run": "window.__MENU__('report-problem')", "wait": ".report-dialog", "settle": 300, "expect": "/macOS 15.1/.test(document.querySelector('.report-dialog .report-text').textContent)"},
     {"name": "14wd4-back", "press": "Escape", "settle": 200, "run": "window.__MENU__('go-back')", "expect": "!document.querySelector('.report-dialog')"},

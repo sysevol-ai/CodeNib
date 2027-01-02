@@ -247,6 +247,7 @@ def test_change_round_trip(
 
     words = f"/api/repos/calc/tasks/{done['id']}/pull-request"
     told = {"title": "Change calc.py", "body": "", "opened": ""}
+    told = {**told, "on": "", "into": ""}
     assert client.get(words).json() == told
     missing = words.replace(done["id"], "0" * 26)
     assert client.get(missing).status_code == 404

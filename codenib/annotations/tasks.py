@@ -88,6 +88,11 @@ class Task:
     #: The last event the agent knows, when another one worked after it; -1
     #: once it has been told the rest.
     heard_to: int = -1
+    #: The changes it had merged before the one it works on now, oldest first:
+    #: ``{"commit", "into", "base", "agent", "at"}``, and ``left``: the file
+    #: in its run's folder with the ignored files that did not fit. A thread
+    #: goes on after a merge, with a new change (see ``runner._reopen``).
+    landed: List[Dict[str, str]] = field(default_factory=list)
     #: The pull request (or GitHub compare page) the change was sent to.
     pull_request: str = ""
     #: The change this one was forked from: it starts on that change's branch.

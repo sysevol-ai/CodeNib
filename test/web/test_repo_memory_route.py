@@ -424,9 +424,23 @@ def test_blame_names_the_thread_that_wrote_a_line(
     tasks.update(task.id, worktree="", diff={"merged": merged})
     line, runs = blame(repo / pricing)
     assert line["subject"] == "tax" and line["task"] == task.id
+    # Handed to another agent since, the line is still the one's that wrote it.
+    by = {"merged": merged, "merged_by": "claude-code"}
+    tasks.update(task.id, diff=by, agent="codex")
+    assert blame(repo / pricing)[0]["agent"] == "Claude Code"
+    tasks.update(task.id, agent="claude-code")
     # What was there before is nobody's thread.
     body = client.get("/api/repos/shop/blame", params={"path": pricing}).json()
     assert "task" not in body["commits"][runs[0]["sha"]]
+
+    # It still does once the thread went on with another change, and the
+    # line stays the agent's that wrote it when another one took over.
+    was = {"commit": merged, "base": base, "agent": "claude-code"}
+    tasks.update(task.id, diff={}, base=merged, landed=[was], agent="codex")
+    line, _ = blame(repo / pricing)
+    assert line["subject"] == "tax" and line["task"] == task.id
+    assert line["agent"] == "Claude Code"
+    tasks.update(task.id, agent="claude-code")
 
     # A commit an agent signed is that agent's, with no thread to open.
     file = repo / pricing

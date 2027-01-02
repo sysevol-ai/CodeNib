@@ -43,6 +43,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 - *Pull request* on a change in the Mac app first shows the title and the
   description, to read and correct. The branch is pushed once you confirm. For a
   change that has its pull request already, it says which one the push updates.
+  When the agent left no description, one is written while the window is open,
+  in the repository's own template; what you type meanwhile stays.
 - Make a kernel faster in a thread (C, C++, CUDA or Metal). CodeNib measures why
   it is slow, on which lines, and how little it could take; what it still takes
   with a part of it left out, as an experiment of the agent's; then each version
@@ -213,6 +215,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Changed
 
+- In the Mac app the line at the top of a long thread no longer counts and lists
+  your messages while the side pane shows them under *In this thread*.
 - Claude Code, Codex and Antigravity show their logos wherever the Mac app names
   the agent to choose: under a new thread, at a thread's foot, when forking, in
   a reply on a Wiki page, and in Accounts.
@@ -223,6 +227,11 @@ All notable user-facing changes are recorded here. CodeNib follows
   commits and pull request template. They were the words of your request
   before. A name you gave the thread is still the title. When the agent writes
   nothing, the commit names the files that changed.
+- A thread goes on after you merge its change. A message to it makes its
+  worktree again, from your code as it is now, and the agent carries on in the
+  same session with a new change to review. Before, the Mac app started
+  another task for the message, and `codenib app send` refused it. An SSH
+  host needs this version too; the app offers to update one that is older.
 - The Mac app looks like a precise instrument. The page and its bars lie on
   one dark surface, with the sidebar a shade lighter beside it and code in
   wells a little darker; text is brighter, and the lines between regions and
@@ -326,6 +335,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- What a thread taught, and its line in the Inbox, go by the name the thread
+  has now, not by its first words. The page shows code words as code and says
+  "ended yesterday", not "ended Yesterday ago".
+- `codenib app read` shows how many lines a change removes from each file. It
+  always said `-0`.
 - The Wiki no longer answers "Internal Server Error" while CodeNib updates the
   index of a project whose files changed right after it was opened. It asks the
   window to try again until the new index is there. An index whose files do not

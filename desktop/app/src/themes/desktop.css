@@ -390,6 +390,33 @@ body {
   color: var(--ink-2);
 }
 
+/* A pull request's description on its way, and what came of it. */
+.pull-writing {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.pull-writing svg {
+  width: 14px;
+  height: 14px;
+}
+
+.pull-writing.is-inside {
+  position: absolute;
+  top: 9px;
+  left: 13px;
+  pointer-events: none;
+}
+
+.pull-failed {
+  font-size: 13px;
+  color: var(--muted-ink);
+  overflow-wrap: anywhere;
+}
+
 .add-sub {
   display: block;
   color: var(--muted-ink);
@@ -5311,6 +5338,13 @@ mark.match {
   font-size: 14px;
   line-height: 22px;
   color: var(--ink);
+}
+
+.doc-edit-why code,
+.doc-edit-evidence code,
+.doc-update .add-warn code {
+  font-family: var(--font-mono);
+  font-size: 13px;
 }
 
 .inbox-lessons {
