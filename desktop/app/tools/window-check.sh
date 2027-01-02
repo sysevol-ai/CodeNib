@@ -769,7 +769,7 @@ print(json.dumps([
                " const more = document.createElement('div'); more.style.height = '40px'; d.append(more);"
                " const top = d.getBoundingClientRect().top; more.remove(); return Math.abs(top - r.top) < 1; })()"},
     # Who compares the versions of a card, for every new one.
-    {"name": "7a-compare", "click": "section[aria-label='Compare versions'] .wb-pick", "wait": "[role=menuitem] >> text=Codex", "settle": 200},
+    {"name": "7a-compare", "click": "section[aria-label='Compare versions'] .wb-pick", "wait": "[role=menuitem] >> text=Codex", "settle": 200, "also": False},
     {"name": "7a1-codex", "click": "[role=menuitem] >> text=Codex", "wait": "section[aria-label='Compare versions'] .wb-pick >> text=Codex", "settle": 200,
      "expect": "JSON.parse(localStorage.getItem('codenib.compare-by')).agent === 'codex'"},
     {"name": "7a2-off", "click": "section[aria-label='Compare versions'] [role=switch]", "settle": 200,

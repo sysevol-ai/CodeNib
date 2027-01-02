@@ -420,7 +420,7 @@ export function TakeLink({ repo, task }: { repo: string; task: Task | undefined 
   if (compares?.card)
     return (
       <>
-        <button type="button" className="tv-parent" title="Back to what it compares" onClick={() => go({ kind: "versions", repo, card: compares.card! })}>
+        <button type="button" className="sb-link" title="Back to what it compares" onClick={() => go({ kind: "versions", repo, card: compares.card! })}>
           Compares {compares.versions?.length} versions
         </button>
         {" · "}
