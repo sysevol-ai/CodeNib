@@ -14,6 +14,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from codenib.annotations.model import AnnotationStore
+from codenib.annotations.tasks import TaskStore
 from codenib.web import annotations as routes
 from codenib.web import app as web_app
 from codenib.web import doc_updates as web_docs
@@ -364,6 +366,30 @@ def test_the_overview_counts_what_each_written_lesson_did(
     assert outcome["id"] == lesson
     assert outcome["threads"] == 1
     assert [h["title"] for h in outcome["hit_again"]] == ["later"]
+
+
+def test_a_doc_update_goes_by_the_name_its_thread_has_now(
+    repo: Path, client: TestClient, agent: list
+) -> None:
+    note = AnnotationStore(repo).create(
+        kind="request", on={}, text="Add a way to rename a thread"
+    )
+    tasks = TaskStore(repo)
+    task = tasks.create([note.id], "question")
+    tasks.update(task.id, status="done")
+    key = f"codenib:{task.id}"
+    client.post("/api/repos/r/doc-updates", json={"thread": key})
+    [shown] = _settle(client)["proposals"]
+    assert shown["thread"]["title"] == "Add a way to rename a thread"
+
+    tasks.update(task.id, title="Thread names")
+    [shown] = _settle(client)["proposals"]
+    assert shown["thread"]["title"] == "Thread names"
+    # Also while it works on the next message, when it is not listed.
+    tasks.update(task.id, status="running")
+    body = _settle(client)
+    assert not body["threads"]
+    assert body["proposals"][0]["thread"]["title"] == "Thread names"
 
 
 def test_a_reader_in_another_process_is_left_to_finish(

@@ -11,10 +11,10 @@ SPDX-License-Identifier: Apache-2.0
 <meta name="description" content="CodeNib is a Mac app for systems code with Claude Code and Codex. The agent tries one idea at a time; CodeNib builds and runs each version itself, says where the time goes, and counts a gain only when it holds. Each task runs in its own git worktree and waits for your review.">
 <meta property="og:title" content="CodeNib: Make Kernels Faster. Prove It.">
 <meta property="og:description" content="A Mac app for systems code with Claude Code and Codex: CodeNib, not the agent, measures every version of a kernel, says where the time goes, and counts a gain only when it holds.">
-<meta property="og:image" content="https://codenib.ai/assets/ade/card.png">
+<meta property="og:image" content="https://codenib.ai/assets/home/card.png">
 <meta property="og:image:width" content="1600">
 <meta property="og:image:height" content="840">
-<meta property="og:image:alt" content="The CodeNib window: tasks on the left, a conversation with the agent's edits in the middle, and what uses the changed code on the right.">
+<meta property="og:image:alt" content="Make kernels faster. Prove it. Beside it, the System ADE's answer on recorded runs on an NVIDIA H100 PCIe: does padded.cu beat tiled.cu? Yes, padded.cu wins at all 17 sizes, 2.96 times faster at 1536 squared, with one stem per size.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://codenib.ai/">
 <meta name="twitter:card" content="summary_large_image">
@@ -30,6 +30,7 @@ document.documentElement.classList.add("js");
   if (moved.indexOf(at) !== -1) location.replace("/wiki/" + location.search + "#" + at);
 })();
 </script>
+<link rel="preload" href="/assets/home/deck/padded@2x.webp" as="image" type="image/webp" fetchpriority="high">
 <link rel="preload" href="/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/plex/IBMPlexSans-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/plex/IBMPlexMono-400.woff2" as="font" type="font/woff2" crossorigin>
@@ -67,7 +68,8 @@ document.documentElement.classList.add("js");
   --wrap: 1440px;
   --gutter: clamp(18px, 4vw, 64px);
   --column-gap: clamp(32px, 4.5vw, 72px);
-  --section: clamp(88px, 9.5vw, 152px);
+  /* Half the gap between sections: content to content, about 200px at 1440. */
+  --section: clamp(56px, 7vw, 100px);
   --r-box: 10px;
   --r-ui: 6px;
   /* The type scale: six sizes outside the window. 14 for notes, 16 to read and
@@ -84,6 +86,8 @@ document.documentElement.classList.add("js");
   --t-h2: 56px;
   --t-h1: 96px;
 }
+/* On phones a section break is a breath, not a screen: about 120px. */
+@media (max-width: 600px) { :root { --section: 60px; } }
 @media (max-width: 1439px) { :root { --t-h1: 84px; } }
 @media (max-width: 1279px) { :root { --t-h1: 72px; --t-h2: 46px; } }
 @media (max-width: 1023px) { :root { --t-h1: 60px; --t-h2: 40px; } }
@@ -109,13 +113,13 @@ h1, h2, h3, h4 { text-wrap: balance; }
 p, li, summary, figcaption { text-wrap: pretty; }
 ::selection { background: rgba(92, 196, 242, 0.28); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-[id] { scroll-margin-top: 84px; }
+[id] { scroll-margin-top: 32px; }
 .wrap { max-width: var(--wrap); margin: 0 auto; padding-inline: var(--gutter); }
 .text-link { color: var(--ink); text-decoration: underline; text-decoration-color: rgba(232, 234, 237, 0.4); text-underline-offset: 3px; transition: text-decoration-color .15s; }
 .text-link:hover { text-decoration-color: currentColor; }
 .sr-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .arrow-link svg, .i-stroke { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.skip { position: absolute; left: 12px; top: -60px; z-index: 40; padding: 8px 14px; border-radius: var(--r-ui); background: var(--ink); color: var(--bg); font-weight: 560; }
+.skip { position: absolute; left: 12px; top: -60px; z-index: 40; padding: 8px 14px; border-radius: var(--r-ui); background: var(--ink); color: var(--bg); font-weight: 600; }
 .skip:focus { top: 12px; }
 
 /* ---- nav ---- */
@@ -130,7 +134,7 @@ body > header { position: sticky; top: 0; z-index: 20; background: #121315; bord
 .nav a.gh svg { width: 20px; height: 20px; }
 .nav .nav-cta { margin-left: 8px; }
 
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; font-size: var(--t-ui); font-weight: 560; white-space: nowrap; padding: 8px 18px; border-radius: var(--r-ui); transition: background .15s, border-color .15s, transform .08s; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; font-size: var(--t-ui); font-weight: 600; white-space: nowrap; padding: 8px 18px; border-radius: var(--r-ui); transition: background .15s, border-color .15s, transform .08s; }
 .btn:active { transform: translateY(1px); }
 .btn-primary { background: #e8eaed; color: #121315; font-weight: 600; -webkit-font-smoothing: auto; }
 .btn-primary:hover { background: #fff; }
@@ -145,17 +149,17 @@ body > header { position: sticky; top: 0; z-index: 20; background: #121315; bord
 .arrow-link:hover svg { transform: translateX(2px); }
 
 /* ---- type ---- */
-h1 { color: #fff; font-size: var(--t-h1); font-weight: 560; line-height: 0.98; letter-spacing: -0.04em; }
+h1 { color: #fff; font-size: var(--t-h1); font-weight: 600; line-height: 0.94; letter-spacing: -0.05em; }
 h1 > span { display: block; }
-h2 { font-size: var(--t-h2); font-weight: 560; letter-spacing: -0.035em; line-height: 1.04; }
+h2 { font-size: var(--t-h2); font-weight: 600; letter-spacing: -0.04em; line-height: 1.02; }
 /* A heading's second thought steps back, so one line leads. */
 .dim { color: var(--ink-3); }
 h2 .dim { display: block; }
-h3 { font-size: var(--t-h3); font-weight: 560; letter-spacing: -0.02em; line-height: 1.2; }
-h4 { font-size: var(--t-h4); font-weight: 560; letter-spacing: -0.012em; line-height: 1.3; }
+h3 { font-size: var(--t-h3); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+h4 { font-size: var(--t-h4); font-weight: 600; letter-spacing: -0.012em; line-height: 1.3; }
 .lede { color: var(--ink-3); font-size: var(--t-lede); line-height: 1.6; max-width: 46ch; }
 .lede b, .sub b { color: var(--ink); font-weight: 500; }
-b, strong { font-weight: 560; }
+b, strong { font-weight: 600; }
 .sub { color: var(--ink-3); font-size: var(--t-lede); line-height: 1.6; max-width: 54ch; text-wrap: pretty; }
 .section-head .sub { text-wrap: balance; }
 
@@ -165,40 +169,72 @@ b, strong { font-weight: 560; }
    answers of the System ADE lean back beside them (deck.css). */
 .hero-top { position: relative; isolation: isolate; padding-top: clamp(56px, 7vw, 112px); padding-bottom: clamp(40px, 4vw, 64px); }
 .hero-top > .wrap { position: relative; z-index: 2; pointer-events: none; }
+@media (max-width: 1023px) { .hero-top { padding-bottom: 0; } }
 .hero-top > .wrap :is(a, button, p, h1, .hero-intro) { pointer-events: auto; }
 .hero > .wrap { position: relative; z-index: 1; }
 /* The System ADE: the app's own board on recorded H100 runs, below the hero.
    Its picture shows until the board has drawn in the frame (home.js), so a board
    that is slow or cannot load leaves the picture, and narrow screens keep it. */
-.sysade { margin-top: clamp(72px, 8vw, 128px); }
-/* The heading on the left, its intro beside it on the right, both ending on one line. */
-.sysade .section-head { grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); align-items: end; }
-.sysade .sub { max-width: 54ch; }
-@media (max-width: 860px) { .sysade .section-head { grid-template-columns: minmax(0, 1fr); } }
+.sysade { margin-top: calc(2 * var(--section)); }
 .sysade-fig { margin-top: 40px; }
-.sysade-frame { position: relative; height: max(560px, min(clamp(640px, 60vw, 860px), calc(100vh - 140px))); border: 1px solid rgba(232, 234, 237, 0.16); border-radius: 12px; overflow: hidden; background: #111214; box-shadow: 0 0 0 0.5px #000, 0 48px 120px -48px rgba(0, 0, 0, 0.9), 0 18px 40px -24px rgba(0, 0, 0, 0.7); }
+/* At least as tall as the board's list of versions (626px in its frame). */
+.sysade-frame { position: relative; height: max(664px, min(clamp(640px, 60vw, 860px), calc(100vh - 140px))); border: 1px solid rgba(232, 234, 237, 0.16); border-radius: 12px; overflow: hidden; background: #111214; box-shadow: 0 0 0 0.5px #000, 0 48px 120px -48px rgba(0, 0, 0, 0.9), 0 18px 40px -24px rgba(0, 0, 0, 0.7); }
+/* Opened from the hero, the board comes into view whole, just under the header. */
+.sysade-frame { scroll-margin-top: 16px; }
 .sysade-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
 .sysade-frame.is-live iframe { visibility: visible; }
 .sysade-frame.is-live .sysade-still { visibility: hidden; }
+/* The board runs on below the frame: its last row fades out rather than being
+   cut, until you scroll the board. */
+.sysade-frame.is-live::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: linear-gradient(rgba(16, 19, 21, 0), rgb(16, 19, 21) 85%); pointer-events: none; transition: opacity 0.2s; }
+.sysade-frame.is-live.is-using::after { opacity: 0; }
 .sysade-still img { display: block; width: 100%; height: auto; }
-.sysade-fig figcaption { margin-top: 16px; color: var(--ink-3); font-size: var(--t-meta); line-height: 1.6; max-width: 72ch; }
+/* Narrow screens: the answer as text, and its stems drawn from the board's
+   numbers, in the board's own type and colours. */
+.sysade-card { display: none; padding: 20px 18px 16px; background: rgb(16, 19, 21); color: rgb(226, 228, 230); font-family: "IBM Plex Sans", var(--sans); font-size: 14px; line-height: 1.45; }
+.sysade-card p { margin: 0; }
+.sc-q, .sc-r { color: rgb(138, 142, 145); }
+.sc-a { margin-top: 6px !important; font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; text-wrap: balance; }
+.sc-why { margin-top: 6px !important; color: rgb(178, 180, 182); }
+.sc-r { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 2px; margin-top: 12px !important; }
+.sc-r b { color: rgb(61, 184, 240); font-size: 36px; font-weight: 400; line-height: 1.15; }
+.sc-plot { position: relative; height: 132px; margin: 22px 4px 0 30px; }
+.sc-grid { position: absolute; left: 0; right: 0; bottom: var(--y); border-top: 1px solid rgba(232, 234, 237, 0.08); }
+.sc-grid.is-one { border-top-color: rgba(232, 234, 237, 0.3); }
+.sc-grid > span { position: absolute; right: 100%; top: 0; margin-right: 8px; transform: translateY(-50%); color: rgb(138, 142, 145); font-size: 13px; line-height: 1; }
+.sc-stem { position: absolute; left: var(--x); bottom: var(--a); height: calc(var(--b) - var(--a)); width: 1px; background: rgb(107, 113, 120); }
+.sc-stem::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 7px; height: 7px; border-radius: 50%; background: rgb(178, 180, 182); transform: translate(-50%, 50%); }
+.sc-stem.is-up::after { bottom: auto; top: 0; transform: translate(-50%, -50%); }
+.sc-stem.is-at { background: rgb(61, 184, 240); }
+.sc-stem.is-at::after { background: rgb(61, 184, 240); box-shadow: 0 0 0 4px rgba(61, 184, 240, 0.22); }
+.sc-stem[data-verdict="even"]::after { width: 9px; height: 2px; border-radius: 1px; }
+.sc-stem[data-verdict="unclear"]::after { background: rgb(16, 19, 21); border: 1.5px solid rgb(178, 180, 182); }
+.sc-stem.is-at[data-verdict="unclear"]::after { border-color: rgb(61, 184, 240); }
+.sc-sizes { position: relative; height: 18px; margin: 12px 4px 0 30px; color: rgb(138, 142, 145); font-size: 13px; line-height: 18px; }
+.sc-sizes span { position: absolute; left: var(--x); transform: translateX(-50%); white-space: nowrap; }
+.sc-sizes span:first-child:not(:only-child) { transform: translateX(-12%); }
+.sc-sizes span:last-child:not(:only-child) { transform: translateX(-88%); }
+.sc-sizes .is-at { color: rgb(61, 184, 240); }
+.sysade-fig figcaption { margin-top: 16px; color: var(--ink-3); font-size: var(--t-meta); line-height: 1.6; max-width: 58ch; }
 .sysade-fig figcaption a { color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
 .sysade-fig .if-narrow { display: none; }
 .tour-head { padding-top: var(--section); margin-top: var(--section); }
 /* Like the other wide heads: the heading on the left, its intro on the right. */
-.tour-head { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); column-gap: var(--column-gap); align-items: end; }
+.tour-head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: var(--column-gap); row-gap: 24px; }
 @media (max-width: 860px) { .tour-head { grid-template-columns: minmax(0, 1fr); row-gap: 20px; } }
 .tour-head + .tour { margin-top: 40px; }
 @media (max-width: 860px) {
   .sysade-frame { height: auto; border-radius: 10px; }
   .sysade-frame iframe { display: none; }
+  .sysade-still { display: none; }
+  .sysade-card { display: block; }
   .sysade-fig .if-wide { display: none; }
   .sysade-fig .if-narrow { display: inline; }
 }
 /* The headline takes three short lines so the words keep to their column. */
 .hero h1 { max-width: 6.4em; }
 .hero h1 .dim { display: block; }
-@media (max-width: 860px) {
+@media (max-width: 1023px) {
   .hero h1 { max-width: none; }
 }
 /* The headline has its line to itself; the intro, the buttons and the note
@@ -209,7 +245,7 @@ b, strong { font-weight: 560; }
 @media (min-width: 1024px) and (max-width: 1180px) { .hero-intro { max-width: 480px; } }
 .hero .lede { max-width: none; font-size: clamp(var(--t-lede), 13px + 1.1vw, var(--t-intro)); line-height: 1.6; }
 .hero-ctas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-top: 32px; }
-.hero-note { margin-top: 14px; color: var(--ink-3); font-size: var(--t-meta); }
+.hero-note { margin-top: 14px; max-width: 36em; color: var(--ink-3); font-size: var(--t-meta); }
 .hero-note .keep { white-space: nowrap; }
 
 /* The tour: four scenes of the window, picked above it, told below it. */
@@ -234,9 +270,9 @@ b, strong { font-weight: 560; }
 .tour-back { flex: none; align-self: center; min-height: 44px; margin-right: 4px; padding: 0 6px; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--t-meta); font-weight: 500; cursor: pointer; text-decoration: underline; text-decoration-color: rgba(232, 234, 237, 0.4); text-underline-offset: 3px; }
 .tour-back:hover { text-decoration-color: currentColor; }
 .tour-back[hidden] { display: none; }
-.skip-win { position: absolute; z-index: 20; margin: 8px 0 0 8px; padding: 10px 14px; border-radius: var(--r-ui); background: var(--ink); color: var(--bg); font-size: var(--t-meta); font-weight: 560; opacity: 0; pointer-events: none; }
+.skip-win { position: absolute; z-index: 20; margin: 8px 0 0 8px; padding: 10px 14px; border-radius: var(--r-ui); background: var(--ink); color: var(--bg); font-size: var(--t-meta); font-weight: 600; opacity: 0; pointer-events: none; }
 .skip-win:focus { opacity: 1; pointer-events: auto; }
-.say-h:focus { outline: none; }
+.say-h:focus, #sysade-title:focus, #tour-title:focus { outline: none; }
 @media (max-width: 1179px), (hover: none) { .tour-hint, .tour-back { display: none; } }
 .tour-again { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid transparent; border-radius: var(--r-ui); background: transparent; color: var(--ink-2); font-size: var(--t-ui); font-weight: 500; cursor: pointer; }
 .tour-again svg { width: 15px; height: 15px; }
@@ -244,27 +280,65 @@ b, strong { font-weight: 560; }
 .tour-play .when-paused, .tour.is-playing .tour-play .when-playing { display: inline; }
 .tour-play .when-playing, .tour.is-playing .tour-play .when-paused { display: none; }
 html:not(.js) .tour-bar { display: none; }
-.tour-say { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); column-gap: var(--column-gap); align-content: start; margin-top: 24px; }
-.tour-say .say-h { font-size: var(--t-h3); line-height: 1.2; letter-spacing: -0.015em; font-weight: 560; }
+.tour-say { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: var(--column-gap); align-content: start; margin-top: 24px; }
+.tour-say .say-h { font-size: var(--t-h3); line-height: 1.2; letter-spacing: -0.015em; font-weight: 600; }
 .tour-say p { margin-top: 6px; color: var(--ink-2); max-width: 60ch; }
 .tour-say > div:first-child p { margin-top: 10px; font-size: var(--t-lede); max-width: 54ch; }
 .tour-side { align-self: start; }
-.tour-try { padding-top: 2px; color: var(--ink-3); font-size: var(--t-meta); line-height: 1.6; text-wrap: balance; }
+/* On the page's grid: the scene's title on the left, what it shows and what
+   to try in the shared right-hand column. */
+@media (min-width: 961px) {
+  .tour-say > div:first-child { display: contents; }
+  .tour-say .say-h { grid-column: 1; grid-row: 1 / span 2; }
+  .tour-say > div:first-child p { grid-column: 2; grid-row: 1; margin-top: 4px; max-width: 60ch; text-wrap: balance; }
+  .tour-side { grid-column: 2; grid-row: 2; margin-top: 10px; }
+}
+.tour-try { max-width: 58ch; padding-top: 2px; color: var(--ink-3); font-size: var(--t-meta); line-height: 1.6; text-wrap: balance; }
 .tour-try b { color: var(--ink-2); font-weight: 500; }
 .tour-try .again { margin-left: 4px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: rgba(232, 234, 237, 0.4); text-underline-offset: 3px; }
-.tour-from { margin-top: 8px; color: var(--ink-3); font-size: var(--t-meta); line-height: 1.6; }
 .tour-try { color: var(--ink-2); }
-.tour-try .next { display: inline-flex; align-items: center; min-height: 32px; margin-left: 2px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 500; cursor: pointer; text-decoration: underline; text-decoration-color: rgba(232, 234, 237, 0.4); text-underline-offset: 3px; }
+/* A link-like button in the running text: it keeps the text's line height,
+   and its reach is larger than its words. */
+.tour-try .next { position: relative; display: inline; margin-left: 2px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 500; cursor: pointer; text-decoration: underline; text-decoration-color: rgba(232, 234, 237, 0.4); text-underline-offset: 3px; }
 .tour-try .next:hover { text-decoration-color: currentColor; }
+.tour-try .next::after { content: ""; position: absolute; inset: -7px -4px; }
 .tour-try .keep { white-space: nowrap; }
 .if-touch { display: none; }
 @media (hover: none) { .if-keys { display: none; } .if-touch { display: inline; } }
 @media (max-width: 860px) { .if-side { display: none; } }
-@media (pointer: coarse) { .tour-try .again, .tour-try .next { min-height: 44px; } }
+@media (pointer: coarse) { .tour-try .again { min-height: 44px; } .tour-try .next::after { inset: -12px -6px; } }
 
 /* ---- sections ---- */
 main > section { padding-block: var(--section); }
-.section-head { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); column-gap: var(--column-gap); align-items: end; }
+/* A head is its heading across the page, then its intro in the right-hand
+   column, where the right-hand column of every other section starts. */
+.section-head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: var(--column-gap); row-gap: 24px; }
+:is(.section-head, .tour-head) > h2 { grid-column: 1 / -1; }
+:is(.section-head, .tour-head) > h2 .dim { display: block; }
+:is(.section-head, .tour-head) > .sub { grid-column: 2; }
+/* Where a section's content runs full width below its head, the heading
+   wraps in the left-hand column and its intro stands beside it on the
+   right-hand column every other section starts on, the two ending level. */
+@media (min-width: 861px) {
+  :is(.section-head.is-beside, .tour-head) { align-items: end; }
+  :is(.section-head.is-beside, .tour-head) > h2 { grid-column: 1; text-wrap: balance; }
+  :is(.section-head.is-beside, .tour-head) > h2 .dim { text-wrap: balance; }
+  :is(.section-head.is-beside, .tour-head) > .sub { grid-column: 2; max-width: 60ch; }
+  /* Two short sentences: one line each, not one long line balanced in two. */
+  .own-line { display: block; }
+}
+/* With the full-size headings, wrapped into the left-hand column a heading
+   ran four lines beside an intro of three and left a block of nothing over
+   the intro. There the heading takes the width of its longer sentence, one
+   line each, and its intro the rest of the row. */
+@media (min-width: 1280px) {
+  .section-head.is-beside { grid-template-columns: fit-content(64%) minmax(0, 1fr); }
+  /* The tour's caption keeps the column of the tour's intro: both take the
+     width of the tour heading's longer sentence, 13.05 times its fixed 56px
+     here in Chromium and a few pixels more in WebKit, so 13.25 holds it. */
+  :is(.tour-head, .tour-say) { grid-template-columns: minmax(0, min(64%, calc(var(--t-h2) * 13.25))) minmax(0, 1fr); }
+}
+@media (max-width: 860px) { :is(.section-head, .tour-head) > .sub { grid-column: auto; } }
 
 /* ---- why: the reason the app exists ---- */
 .why-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: var(--column-gap); align-items: center; }
@@ -273,16 +347,18 @@ main > section { padding-block: var(--section); }
 .why-list li { border-bottom: 1px solid var(--line); }
 .why-list button { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); column-gap: 20px; width: 100%; padding: 14px 0; border: 0; background: none; color: var(--ink-2); font: inherit; text-align: left; cursor: default; transition: color .15s; }
 .why-list button:hover, .why-list button:focus-visible, .why-list button.is-lit { color: var(--ink); }
-.why-list strong { color: var(--ink); font-weight: 560; }
+.why-list strong { color: var(--ink); font-weight: 600; }
 .why-list button:hover strong, .why-list button.is-lit strong { color: #fff; }
 .why-list button { position: relative; }
 .why-list button::before { content: ""; position: absolute; left: -14px; top: 14px; bottom: 14px; width: 2px; border-radius: 1px; background: transparent; transition: background .15s; }
 .why-list button:hover::before, .why-list button.is-lit::before { background: var(--ink-2); }
-.why-try { margin-top: 18px; color: var(--ink-3); font-size: var(--t-meta); }
+.why-try { margin-top: 18px; max-width: 58ch; color: var(--ink-3); font-size: var(--t-meta); }
 .why-stage { position: relative; }
 
 /* ---- whose it is: three facts in ruled columns ---- */
-.facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) calc((100% - var(--column-gap)) / 3 + var(--column-gap) / 2 + 1px); margin-top: clamp(36px, 4.5vw, 64px); border-top: 1px solid var(--line); }
+/* The first fact takes the left-hand column; the other two share the right,
+   so the second starts on the line every intro starts on. */
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: clamp(36px, 4.5vw, 64px); border-top: 1px solid var(--line); }
 .fact { padding: clamp(24px, 2.6vw, 36px) calc(var(--column-gap) / 2) 4px; }
 .fact:first-child { padding-left: 0; }
 .fact:last-child { padding-right: 0; }
@@ -291,13 +367,15 @@ main > section { padding-block: var(--section); }
 .fact p { margin-top: 10px; color: var(--ink-2); max-width: 44ch; }
 .fact p code { white-space: nowrap; }
 .fact { transition: opacity .2s; }
-.own:has(.fact:is(:hover, .is-lit, :focus-visible)) .fact:not(:hover, .is-lit, :focus-visible) { opacity: .45; }
-.fact:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: 4px; }
-/* On a narrow screen the status bar is far above: each fact carries its part. */
-.fact-part { display: none; }
+.own:has(.fact:is(:hover, .is-lit)) .fact:not(:hover, .is-lit) { opacity: .45; }
+/* Below 861px each fact carries its part of the status bar, lit with it;
+   wider, the bar stands above the three and pointing at a fact lights its part. */
+.fact-part { margin-top: 8px; color: var(--ink-3); font: 400 14px/1.5 "Geist Mono", ui-monospace, monospace; }
+.fact.is-lit .fact-part, .fact:hover .fact-part { color: var(--ink); }
 @media (min-width: 861px) {
   .facts { grid-template-rows: auto auto; }
   .fact { display: grid; grid-row: span 2; grid-template-rows: subgrid; align-content: start; }
+  .fact-part { display: none; }
 }
 
 /* ---- the Wiki, one step back ----
@@ -307,7 +385,7 @@ main > section.wiki-band { position: relative; display: flex; min-height: clamp(
 /* The band keeps the sections' rhythm: its map starts and ends a section's
    padding from its rules. */
 .wiki-band .nf-grid { padding-block: var(--section); }
-.wiki-row { position: relative; z-index: 1; width: 100%; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: var(--column-gap); align-items: center; padding-block: clamp(48px, 5vw, 80px); pointer-events: none; }
+.wiki-row { position: relative; z-index: 1; width: 100%; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: var(--column-gap); align-items: start; padding-block: var(--section); pointer-events: none; }
 .wiki-copy { position: relative; pointer-events: auto; }
 /* The points run under the copy: a soft shade keeps the words on a plain ground. */
 .wiki-copy::before { content: ""; position: absolute; z-index: -1; inset: -48px -72px; background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 78%, transparent), transparent); pointer-events: none; }
@@ -329,6 +407,16 @@ main > section.wiki-band { position: relative; display: flex; min-height: clamp(
 .wiki-band .nf-hold:hover { color: var(--ink); background: var(--surface); }
 .wiki-band .nf-hold:active { transform: translateY(1px); }
 .wiki-band .nf-hold:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Where the tabs, All Wikis and the pause control do not fit on one row, they
+   take the same two rows at every width: the tabs, then the link and the
+   control under them. */
+@media (max-width: 1439px) {
+  .wiki-band .nf-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; row-gap: 12px; }
+  .wiki-band .nf-tabs { grid-column: 1 / -1; justify-self: start; }
+  /* In page order, as at every other width: Pause, then All Wikis. */
+  .wiki-band .nf-hold { grid-row: 2; grid-column: 1; justify-self: start; margin-left: 0; }
+  .wiki-band .nf-all { grid-row: 2; grid-column: 3; justify-self: end; }
+}
 .wiki-band .nf-hold svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 @media (pointer: coarse) { .wiki-band .nf-tab, .wiki-band .nf-all, .wiki-band .nf-hold, .wiki-band .nf-repo { min-height: 44px; } .wiki-band .nf-all, .wiki-band .nf-repo { display: inline-flex; align-items: center; } }
 @media (max-width: 860px) {
@@ -336,7 +424,7 @@ main > section.wiki-band { position: relative; display: flex; min-height: clamp(
   .wiki-row { grid-template-columns: minmax(0, 1fr); padding-block: var(--section) 0; }
   .wiki-copy::before { display: none; }
   .wiki-band .field-mount { position: relative; inset: auto; min-height: 640px; }
-  .wiki-band .nf-grid { padding-block: 36px 24px; }
+  .wiki-band .nf-grid { padding-block: 36px var(--section); }
 }
 /* Phones: the four repositories as two even rows, not three ragged ones. */
 @media (max-width: 480px) {
@@ -350,24 +438,42 @@ main > section.wiki-band { position: relative; display: flex; min-height: clamp(
    stay in view on the left while the list is read on the right. */
 .questions-row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: var(--column-gap); align-items: start; }
 .q-head { position: sticky; top: 112px; }
-.q-head .more { margin-top: 20px; max-width: 32ch; color: var(--ink-3); }
+.q-head .more { margin-top: 20px; max-width: 32ch; color: var(--ink-3); font-size: var(--t-lede); line-height: 1.6; }
 .questions-list { border-top: 1px solid var(--line-strong); }
 .questions-list details { border-bottom: 1px solid var(--line); }
 .questions-list summary { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 60px; padding: 14px 0; color: var(--ink); font-size: var(--t-lede); font-weight: 500; line-height: 1.35; letter-spacing: -0.01em; cursor: pointer; list-style: none; transition: color .15s; }
 .questions-list summary::-webkit-details-marker { display: none; }
 /* The mark turns from a plus to a minus by fading its upright stroke. */
-.questions-list summary::after { content: ""; flex: none; width: 14px; height: 14px; background: linear-gradient(var(--ink-2), var(--ink-2)) center / 100% 1.5px no-repeat, linear-gradient(var(--ink-2), var(--ink-2)) center / 1.5px 100% no-repeat; transition: background-size .2s ease; }
-.questions-list details[open] summary::after { background-size: 100% 1.5px, 1.5px 0; }
+/* A row is its question and the first words of its answer, as the System ADE
+   puts an answer under its question; a chevron opens the rest. */
+.questions-list summary .q { flex: 1 1 auto; min-width: 0; }
+.questions-list summary .a { flex: none; max-width: 40%; color: var(--ink-3); font-weight: 400; text-align: right; }
+.questions-list details[open] summary .a { color: var(--ink-2); }
+.questions-list summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: -4px 4px 0 -8px; border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3); transform: rotate(45deg); transition: transform .2s ease; }
+.questions-list details[open] summary::after { margin-top: 4px; transform: rotate(-135deg); }
+@media (max-width: 600px) {
+  .questions-list summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 4px; align-items: center; }
+  .questions-list summary .q { grid-column: 1; grid-row: 1; }
+  .questions-list summary .a { grid-column: 1; grid-row: 2; max-width: none; text-align: left; }
+  .questions-list summary::after { grid-column: 2; grid-row: 1; margin: 0 4px 0 0; }
+  .questions-list details[open] summary::after { margin-top: 6px; }
+}
 .questions-list summary:hover { color: #fff; }
 .questions-list summary:active { color: var(--ink-2); }
-.questions-list p { max-width: 60ch; padding: 0 38px 22px 0; color: var(--ink-2); }
+.questions-list p { max-width: 35em; padding: 0 38px 22px 0; color: var(--ink-2); }
 
 /* ---- last word: download, or the same in Terminal ---- */
 .cta-block { padding-block: var(--section); }
 /* The install command sits on the 5/7 line of the sections above and wraps at
    most once; below 1280px the section stacks and it has the page's width. */
 .cta-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: var(--column-gap); align-items: start; }
-@media (max-width: 1279px) { .cta-grid { grid-template-columns: minmax(0, 1fr); row-gap: 40px; } }
+/* Between 1024 and 1439 the heading keeps its own width and the install
+   command takes the rest; below, the section stacks. */
+/* Its two short sentences keep one line each at every width, sized to the
+   column they stand in: the longer one is 8.6em wide. */
+.cta-grid > div:first-child { container-type: inline-size; }
+.cta-grid h2 { white-space: nowrap; font-size: min(var(--t-h2), calc(100cqi / 8.7)); }
+@media (max-width: 1023px) { .cta-grid { grid-template-columns: minmax(0, 1fr); row-gap: 40px; } }
 .cta-grid .ctas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 28px; }
 .install-lead { color: var(--ink-2); font-size: var(--t-meta); }
 .install { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 12px 12px 12px 16px; border: 1px solid var(--line); border-radius: var(--r-box); background: var(--well); }
@@ -379,15 +485,15 @@ main > section.wiki-band { position: relative; display: flex; min-height: clamp(
 .copy:hover { border-color: var(--ink-3); background: rgba(255, 255, 255, 0.04); }
 .copy:active { background: rgba(255, 255, 255, 0.08); transform: translateY(1px); }
 html:not(.js) .copy { display: none; }
-.install-note { margin-top: 10px; color: var(--ink-3); font-size: var(--t-meta); }
+.install-note { margin-top: 10px; max-width: 58ch; color: var(--ink-3); font-size: var(--t-meta); }
 
 /* ---- footer ---- */
 body > footer { border-top: 1px solid var(--line); }
 .foot { display: grid; grid-template-columns: calc((100% - var(--column-gap)) * 5 / 12) repeat(3, minmax(0, 1fr)); column-gap: var(--column-gap); row-gap: 28px; padding-block: 48px 40px; font-size: var(--t-meta); color: var(--ink-3); }
-.foot-brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: var(--t-ui); font-weight: 560; }
+.foot-brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: var(--t-ui); font-weight: 600; }
 .foot-brand img { width: 18px; height: 22px; object-fit: contain; }
 .foot-about p { margin-top: 10px; max-width: 36ch; }
-.foot h2 { margin-bottom: 6px; color: var(--ink); font-size: var(--t-meta); font-weight: 560; letter-spacing: 0; line-height: 1.6; }
+.foot .foot-h { margin-bottom: 6px; color: var(--ink); font-size: var(--t-meta); font-weight: 600; letter-spacing: 0; line-height: 1.6; }
 .foot ul { list-style: none; }
 .foot li a { display: inline-flex; align-items: center; min-height: 32px; color: var(--ink-3); transition: color .15s; }
 .foot li a:hover { color: var(--ink); }
@@ -402,16 +508,14 @@ body > footer { border-top: 1px solid var(--line); }
   .tour-say { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
 }
 @media (max-width: 860px) {
-  .fact-part { display: block; margin-top: 8px; color: var(--ink-3); font: 400 14px/1.5 "Geist Mono", ui-monospace, monospace; }
-  .fact.is-lit .fact-part { color: var(--ink); }
   .questions-row { grid-template-columns: minmax(0, 1fr); row-gap: 28px; }
   .q-head { position: static; }
-  /* The caption below the window keeps room for its longest scene; that room
-     is the hero's bottom space on a phone. */
-  .hero { padding-bottom: 24px; }
+  /* The caption below the window keeps room for its longest scene and no
+     more, so the hero ends on the same space as every other section. */
   .tour-bar { gap: 8px; }
-  .tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 24px; }
-  .tabs.is-scrolled { -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+  /* A strip that runs past its width fades at that edge, and only then. */
+  .tabs.is-over { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 24px; }
+  .tabs.is-over.is-scrolled { -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
   .tour-ctl { gap: 4px; }
   .tour-play, .tour-again { width: 44px; min-width: 0; padding: 0; justify-content: center; }
   .tour-play span, .tour-again span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -441,7 +545,12 @@ body > footer { border-top: 1px solid var(--line); }
   .wiki-links .btn { flex: 1 1 100%; }
 }
 @media (max-width: 380px) {
-  .nav .nav-cta { display: none; }
+  /* Download stays; Blog is in the footer. */
+  .nav a[href="/blogs/"] { display: none; }
+  /* The scenes keep the row; Start over and Pause go under them. */
+  .tour-bar { flex-wrap: wrap; row-gap: 8px; }
+  .tabs { flex: 1 1 100%; }
+  .tour-ctl { margin-left: auto; }
   .foot { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -522,52 +631,54 @@ body > footer { border-top: 1px solid var(--line); }
             <a class="btn btn-primary btn-lg" href="https://github.com/sysevol-ai/CodeNib/releases?q=%22CodeNib+for+macOS%22">Download for Mac</a>
             <a class="arrow-link" href="https://github.com/sysevol-ai/CodeNib/blob/main/desktop/README.md">Read the guide <svg aria-hidden="true" class="i-stroke"><use href="#i-arrow-right"/></svg></a>
           </div>
-          <p class="hero-note">For Apple silicon Macs; CUDA on an NVIDIA machine over SSH. <span class="keep">Free and open source.</span></p>
+          <p class="hero-note">The answers here are recorded runs; measuring comes with the next release. To try it now, <a class="text-link" href="https://github.com/sysevol-ai/CodeNib/blob/main/desktop/README.md#develop">build the app from a checkout</a>. It runs on Apple silicon Macs; CUDA runs on an NVIDIA machine over SSH. <span class="keep">Free and open source.</span></p>
         </div>
       </div>
       </div>
-      <div class="deck" role="group" aria-label="Twelve answers the System ADE gave on recorded H100 runs" data-layout='{"cell":300,"gap":18,"big":[0,1],"slots":[[0,0],[1,0],[2,0],[2,1],[2,2],[-1,0],[-1,1],[-1,2],[3,0],[3,1],[3,2]],"lift":56}'>
+      <div class="deck" role="group" aria-label="Answers the System ADE gave on recorded H100 runs" data-layout='{"cell":300,"gap":18,"big":[0,1],"slots":[[0,0],[1,0],[2,0],[2,1],[2,2],[-1,0],[-1,1],[-1,2],[3,0],[3,1],[3,2]],"lift":56}'>
         <div class="deck-stage">
           <div class="deck-world">
             <div class="deck-pane" data-v="padded"><img src="/assets/home/deck/padded@2x.webp" width="987" height="772" alt="" decoding="async" fetchpriority="high"><span class="deck-tag" aria-hidden="true"><span>padded.cu vs tiled.cu</span> <b class="r r-yes">Yes 2.96×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
-            <div class="deck-pane" data-v="persistent-split-eager"><img src="/assets/home/deck/persistent-split-eager.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Persistent vs Split · Eager</span> <b class="r r-yes">Yes 2.91×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
-            <div class="deck-pane" data-v="persistent-split-graph"><img src="/assets/home/deck/persistent-split-graph.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Persistent vs Split · Graph</span> <b class="r r-mixed">Mixed 1.44×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
-            <div class="deck-pane" data-v="register"><img src="/assets/home/deck/register.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>register.cu vs padded.cu</span> <b class="r">Same SASS 1.00×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
-            <div class="deck-pane" data-v="swizzled"><img src="/assets/home/deck/swizzled.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>swizzled.cu vs padded.cu</span> <b class="r r-no">No 0.87×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
-            <div class="deck-pane" data-v="padded-scaled"><img src="/assets/home/deck/padded-scaled.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>padded.cu on transpose_scaled</span> <b class="r r-yes">Yes 2.93×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
-            <div class="deck-pane" data-v="fused-graph"><img src="/assets/home/deck/fused-graph.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Fused vs Split · Graph</span> <b class="r r-yes">Yes 1.48×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
-            <div class="deck-pane" data-v="capped-fused-graph"><img src="/assets/home/deck/capped-fused-graph.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Capped vs Fused · Graph</span> <b class="r r-mixed">Mixed 0.89×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
-            <div class="deck-pane" data-v="persistent-fused-graph"><img src="/assets/home/deck/persistent-fused-graph.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Persistent vs Fused · Graph</span> <b class="r r-no">No 0.83×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
-            <div class="deck-pane" data-v="fused-eager"><img src="/assets/home/deck/fused-eager.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Fused vs Split · Eager</span> <b class="r r-yes">Yes at 12 of 15 1.51×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
-            <div class="deck-pane" data-v="persistent-fused-eager"><img src="/assets/home/deck/persistent-fused-eager.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Persistent vs Fused · Eager</span> <b class="r r-mixed">Mixed 2.20×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
-            <div class="deck-pane" data-v="capped-fused-eager"><img src="/assets/home/deck/capped-fused-eager.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Capped vs Fused · Eager</span> <b class="r r-no">No 0.89×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
+            <div class="deck-pane" data-v="swizzled"><img data-src="/assets/home/deck/swizzled.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>swizzled.cu vs padded.cu</span> <b class="r r-no">No 0.87×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
+            <div class="deck-pane" data-v="register"><img data-src="/assets/home/deck/register.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>register.cu vs padded.cu</span> <b class="r">Same SASS 1.00×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
+            <div class="deck-pane" data-v="persistent-split-eager"><img data-src="/assets/home/deck/persistent-split-eager.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Persistent vs Split ·&nbsp;Eager</span> <b class="r r-yes">Yes 2.91×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
+            <div class="deck-pane" data-v="persistent-split-graph"><img data-src="/assets/home/deck/persistent-split-graph.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Persistent vs Split ·&nbsp;Graph</span> <b class="r r-mixed">Mixed&nbsp;·&nbsp;14&nbsp;faster, 1&nbsp;slower</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
+            <div class="deck-pane" data-v="padded-scaled"><img data-src="/assets/home/deck/padded-scaled.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>padded.cu vs tiled.cu ·&nbsp;transpose_scaled</span> <b class="r r-yes">Yes 2.93×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
+            <div class="deck-pane" data-v="fused-graph"><img data-src="/assets/home/deck/fused-graph.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Fused vs Split ·&nbsp;Graph</span> <b class="r r-yes">Yes 1.48×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
+            <div class="deck-pane" data-v="capped-fused-graph"><img data-src="/assets/home/deck/capped-fused-graph.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Capped vs Fused ·&nbsp;Graph</span> <b class="r r-mixed">Mixed&nbsp;·&nbsp;1&nbsp;faster, 10&nbsp;slower</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
+            <div class="deck-pane" data-v="persistent-fused-graph"><img data-src="/assets/home/deck/persistent-fused-graph.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Persistent vs Fused ·&nbsp;Graph</span> <b class="r r-no">No 0.83×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
+            <div class="deck-pane" data-v="fused-eager"><img data-src="/assets/home/deck/fused-eager.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Fused vs Split ·&nbsp;Eager</span> <b class="r r-yes">Yes at 12 of 15 · 1.51×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
+            <div class="deck-pane" data-v="persistent-fused-eager"><img data-src="/assets/home/deck/persistent-fused-eager.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Persistent vs Fused ·&nbsp;Eager</span> <b class="r r-mixed">Mixed&nbsp;·&nbsp;6&nbsp;faster, 6&nbsp;slower</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
+            <div class="deck-pane" data-v="capped-fused-eager"><img data-src="/assets/home/deck/capped-fused-eager.webp" width="987" height="772" alt="" decoding="async"><span class="deck-tag" aria-hidden="true"><span>Capped vs Fused ·&nbsp;Eager</span> <b class="r r-no">No 0.89×</b></span><button class="deck-pick" type="button"></button><span class="deck-pieces"></span></div>
           </div>
         </div>
       </div>
-      <script type="application/json" id="deck-data">{"fused-graph":{"rail":"Fused","set":{"Timing":"Graph"},"at":6,"pieces":[{"k":"answer","x":249,"y":78,"w":570,"h":111,"z":70,"g":1.15,"o":"100% 50%","say":"Yes. Fused wins at all 15 sizes in Graph mode. Changed: 4 → 3 launches.","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*"},{"k":"ratio","x":823,"y":72,"w":164,"h":104,"z":120,"g":1.25,"o":"0% 50%","say":"1.48× Fused at 1280² · faster","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*[6]"}],"label":"Fused vs Split · Graph","word":"Yes","ratio":"1.48×","cls":"yes","aria":"Fused against Split, Graph timing: Yes, 1.48×."},"padded":{"rail":"padded.cu","set":{},"at":4,"pieces":[{"k":"answer","x":249,"y":78,"w":556,"h":74,"z":70,"g":1.15,"o":"100% 50%","say":"Yes at all 17 sizes: at each one, every run of padded.cu was faster than every run of tiled.cu, and their medians are more than 3% apart.","src":"measurements/h100-padding.json → experiment.json · $.targets[0].modes.events.samples.*"},{"k":"ratio","x":809,"y":72,"w":178,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"2.96× at 1536²: tiled.cu's median run took 16.66 µs, padded.cu's 5.62 µs.","src":"measurements/h100-padding.json → experiment.json · $.targets[0].modes.events.samples.*[4]"},{"k":"bar","x":457,"y":312,"w":52,"h":188,"z":60,"g":1.3,"o":"50% 100%","say":"One stem per size, 17 in all. At 1536², padded.cu is 2.963× faster.","src":"measurements/h100-padding.json → experiment.json · $.targets[0].modes.events.samples.*[4]"},{"k":"hbm","x":367,"y":695,"w":146,"h":49,"z":55,"g":1.8,"o":"50% 100%","say":"padded.cu keeps HBM 79.12% busy, by ncu at 8192²; tiled.cu kept it 37.59% busy.","src":"measurements/h100-padding.json → experiment.json · $.targets[0].counters.values.candidate.dram"},{"k":"conflicts","x":683,"y":695,"w":146,"h":64,"z":80,"g":1.8,"o":"50% 100%","say":"Shared-memory bank conflicts: 66,032,521 in tiled.cu, 126,894 in padded.cu, 99.8% fewer.","src":"measurements/h100-padding.json → experiment.json · $.targets[0].counters.values.candidate.conflicts"}],"label":"padded.cu vs tiled.cu","word":"Yes","ratio":"2.96×","cls":"yes","aria":"padded.cu against tiled.cu: Yes, 2.96×."},"persistent-split-eager":{"rail":"Persistent","set":{"Against":"Split","Timing":"Eager"},"at":0,"pieces":[{"k":"answer","x":249,"y":78,"w":556,"h":111,"z":70,"g":1.15,"o":"100% 50%","say":"Yes. Persistent wins at all 15 sizes in Eager mode. At 128², the largest step is 3 → 1 launches · +2 grid.sync · regs 34 → 54 (−9.06 µs).","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*"},{"k":"ratio","x":809,"y":72,"w":178,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"2.91× Persistent at 128² · faster","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*[0]"}],"label":"Persistent vs Split · Eager","word":"Yes","ratio":"2.91×","cls":"yes","aria":"Persistent against Split, Eager timing: Yes, 2.91×."},"register":{"rail":"register.cu","set":{"Kernel":"transpose"},"at":8,"pieces":[{"k":"answer","x":249,"y":78,"w":556,"h":74,"z":70,"g":1.15,"o":"100% 50%","say":"Same SASS. This run is an A/A check. 0 of 17 sizes separate on identical code.","src":"measurements/h100-register.json → experiment.json · $.targets[0].modes.events.samples.*"},{"k":"ratio","x":809,"y":72,"w":178,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"1.00× register.cu at 2560² · inconclusive","src":"measurements/h100-register.json → experiment.json · $.targets[0].modes.events.samples.*[8]"}],"label":"register.cu vs padded.cu","word":"Same SASS","ratio":"1.00×","cls":"","aria":"register.cu against padded.cu: Same SASS, 1.00×."},"capped-fused-graph":{"rail":"Capped","set":{"Against":"Fused","Timing":"Graph"},"at":10,"pieces":[{"k":"answer","x":249,"y":78,"w":556,"h":111,"z":70,"g":1.15,"o":"100% 50%","say":"Mixed in Graph mode. Faster at 1 size, slower at 10. Changed: Grid capped at 456.","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*"},{"k":"ratio","x":809,"y":72,"w":178,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"0.89× Capped at 2304² · slower","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*[10]"}],"label":"Capped vs Fused · Graph","word":"Mixed","ratio":"0.89×","cls":"mixed","aria":"Capped against Fused, Graph timing: Mixed, 0.89×."},"persistent-fused-graph":{"rail":"Persistent","set":{"Against":"Fused","Timing":"Graph"},"at":3,"pieces":[{"k":"answer","x":249,"y":78,"w":556,"h":74,"z":70,"g":1.15,"o":"100% 50%","say":"No. Persistent never wins in Graph mode. Slower at 13, 2 inconclusive. At 512², the largest step is 3 → 1 launches · +2 grid.sync · regs 34 → 54 (+1.27 µs).","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*"},{"k":"ratio","x":809,"y":72,"w":178,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"0.83× Persistent at 512² · slower","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*[3]"}],"label":"Persistent vs Fused · Graph","word":"No","ratio":"0.83×","cls":"no","aria":"Persistent against Fused, Graph timing: No, 0.83×."},"swizzled":{"rail":"swizzled.cu","set":{"Kernel":"transpose"},"at":4,"pieces":[{"k":"answer","x":249,"y":78,"w":556,"h":74,"z":70,"g":1.15,"o":"100% 50%","say":"No. swizzled.cu never wins. Slower at 7, 10 inconclusive. Changed: smem 4.1 → 4.0 KiB.","src":"measurements/h100-swizzle.json → experiment.json · $.targets[0].modes.events.samples.*"},{"k":"ratio","x":809,"y":72,"w":178,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"0.87× swizzled.cu at 1536² · slower","src":"measurements/h100-swizzle.json → experiment.json · $.targets[0].modes.events.samples.*[4]"}],"label":"swizzled.cu vs padded.cu","word":"No","ratio":"0.87×","cls":"no","aria":"swizzled.cu against padded.cu: No, 0.87×."},"padded-scaled":{"rail":"padded.cu","set":{"Kernel":"transpose_scaled"},"at":5,"pieces":[{"k":"answer","x":249,"y":78,"w":556,"h":74,"z":70,"g":1.15,"o":"100% 50%","say":"Yes. padded.cu wins at all 17 sizes. Changed: smem 4.0 → 4.1 KiB.","src":"measurements/h100-padding.json → experiment.json · $.targets[1].modes.events.samples.*"},{"k":"ratio","x":809,"y":72,"w":178,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"2.93× padded.cu at 1792² · faster","src":"measurements/h100-padding.json → experiment.json · $.targets[1].modes.events.samples.*[5]"}],"label":"padded.cu on transpose_scaled","word":"Yes","ratio":"2.93×","cls":"yes","aria":"padded.cu against tiled.cu, transpose_scaled: Yes, 2.93×."},"fused-eager":{"rail":"Fused","set":{"Timing":"Eager"},"at":6,"pieces":[{"k":"answer","x":249,"y":78,"w":570,"h":74,"z":70,"g":1.15,"o":"100% 50%","say":"Yes at 12 of 15 sizes in Eager mode. Changed: 4 → 3 launches.","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*"},{"k":"ratio","x":823,"y":72,"w":164,"h":104,"z":120,"g":1.25,"o":"0% 50%","say":"1.51× Fused at 1280² · faster","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*[6]"}],"label":"Fused vs Split · Eager","word":"Yes at 12 of 15","ratio":"1.51×","cls":"yes","aria":"Fused against Split, Eager timing: Yes at 12 of 15, 1.51×."},"persistent-fused-eager":{"rail":"Persistent","set":{"Against":"Fused","Timing":"Eager"},"at":0,"pieces":[{"k":"answer","x":249,"y":78,"w":556,"h":111,"z":70,"g":1.15,"o":"100% 50%","say":"Mixed in Eager mode. Faster at 6 sizes, slower at 6. At 128², the largest step is 3 → 1 launches · +2 grid.sync · regs 34 → 54 (−9.06 µs).","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*"},{"k":"ratio","x":809,"y":72,"w":178,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"2.20× Persistent at 128² · faster","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*[0]"}],"label":"Persistent vs Fused · Eager","word":"Mixed","ratio":"2.20×","cls":"mixed","aria":"Persistent against Fused, Eager timing: Mixed, 2.20×."},"capped-fused-eager":{"rail":"Capped","set":{"Against":"Fused","Timing":"Eager"},"at":10,"pieces":[{"k":"answer","x":249,"y":78,"w":556,"h":74,"z":70,"g":1.15,"o":"100% 50%","say":"No. Capped never wins in Eager mode. Slower at 8, 7 inconclusive. Changed: Grid capped at 456.","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*"},{"k":"ratio","x":809,"y":72,"w":178,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"0.89× Capped at 2304² · slower","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*[10]"}],"label":"Capped vs Fused · Eager","word":"No","ratio":"0.89×","cls":"no","aria":"Capped against Fused, Eager timing: No, 0.89×."},"persistent-split-graph":{"rail":"Persistent","set":{"Against":"Split","Timing":"Graph"},"at":6,"pieces":[{"k":"answer","x":249,"y":78,"w":556,"h":111,"z":70,"g":1.15,"o":"100% 50%","say":"Mixed in Graph mode. Faster at 14 sizes, slower at 1. At 1280², the largest step is 4 → 3 launches (−9.57 µs).","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*"},{"k":"ratio","x":809,"y":72,"w":178,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"1.44× Persistent at 1280² · faster","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*[6]"}],"label":"Persistent vs Split · Graph","word":"Mixed","ratio":"1.44×","cls":"mixed","aria":"Persistent against Split, Graph timing: Mixed, 1.44×."}}</script>
+      <script type="application/json" id="deck-data">{"padded":{"rail":"padded.cu","set":{},"at":4,"pieces":[{"k":"answer","x":235,"y":64,"w":556,"h":102,"z":70,"g":1.15,"o":"100% 50%","say":"Yes at all 17 sizes: at each one, no run of tiled.cu reached into the runs of padded.cu, and their medians are more than 3% apart.","src":"measurements/h100-padding.json → experiment.json · $.targets[0].modes.events.samples.*"},{"k":"ratio","x":795,"y":58,"w":180,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"2.96× at 1536²: tiled.cu's median run took 16.66 µs, padded.cu's 5.62 µs.","src":"measurements/h100-padding.json → experiment.json · $.targets[0].modes.events.samples.*[4]"},{"k":"bar","x":443,"y":332,"w":52,"h":188,"z":60,"g":1.12,"o":"50% 100%","say":"One stem per size, 17 in all. At 1536², padded.cu is 2.963× faster, and its runs reach 2.93–2.98×.","src":"measurements/h100-padding.json → experiment.json · $.targets[0].modes.events.samples.*[4]"},{"k":"hbm","x":353,"y":717,"w":146,"h":49,"z":55,"g":1.8,"o":"50% 100%","noun":"HBM","say":"padded.cu keeps HBM 79.12% busy, by ncu at 8192²; tiled.cu kept it 37.59% busy.","src":"measurements/h100-padding.json → experiment.json · $.targets[0].counters.values.candidate.dram"},{"k":"conflicts","x":669,"y":718,"w":146,"h":54,"z":80,"g":1.8,"o":"50% 100%","noun":"Bank conflicts","say":"Shared-memory bank conflicts: 66,032,521 in tiled.cu, 126,894 in padded.cu, 99.8% fewer.","src":"measurements/h100-padding.json → experiment.json · $.targets[0].counters.values.candidate.conflicts"}],"label":"padded.cu vs tiled.cu","word":"Yes","ratio":"2.96×","cls":"yes","aria":"padded.cu against tiled.cu: Yes, 2.96×.","short":"Yes. padded.cu wins at all 17 sizes.","tag":"Yes 2.96×","shades":[{"k":"rail","x":0,"y":40,"w":220,"h":732},{"k":"counters","x":228,"y":578,"w":759,"h":194}],"card":{"q":"Does padded.cu beat tiled.cu?","a":"Yes. padded.cu wins at all 17 sizes.","why":"Changed: smem 4.0 → 4.1 KiB.","sub":"16.66 → 5.62 µs at 1536² · faster","at":4,"stems":[[1.5,16.81,61.11,1,"faster"],[7.56,16.81,78.43,1,"faster"],[13.62,16.81,86.64,1,"faster"],[19.69,16.81,92.99,1,"faster"],[25.75,16.81,97.1,1,"faster"],[31.81,16.81,96.85,1,"faster"],[37.88,16.81,95.33,1,"faster"],[43.94,16.81,66.6,1,"faster"],[50.0,16.81,64.3,1,"faster"],[56.06,16.81,48.75,1,"faster"],[62.12,16.81,46.31,1,"faster"],[68.19,16.81,45.31,1,"faster"],[74.25,16.81,44.81,1,"faster"],[80.31,16.81,43.27,1,"faster"],[86.38,16.81,41.7,1,"faster"],[92.44,16.81,41.7,1,"faster"],[98.5,16.81,41.17,1,"faster"]],"sizes":[[1.5,"512²",0],[25.75,"1536²",1],[98.5,"8192²",0]],"grid":[[16.81,"1×"],[68.09,"2×"],[98.09,"3×"]],"plot":"One stem per size, 512² to 8192²: 17 faster. Filled dots above 1× mean faster and below 1× mean slower. A dash means even. An open dot means unclear."}},"swizzled":{"rail":"swizzled.cu","set":{"Kernel":"transpose"},"at":4,"pieces":[{"k":"answer","x":235,"y":64,"w":556,"h":102,"z":70,"g":1.15,"o":"100% 50%","say":"No. swizzled.cu never wins. 7 slower, 9 even, 1 unclear. Changed: smem 4.1 → 4.0 KiB.","src":"measurements/h100-swizzle.json → experiment.json · $.targets[0].modes.events.samples.*"},{"k":"ratio","x":795,"y":58,"w":180,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"0.87× at 1536²: padded.cu's median run took 5.58 µs, swizzled.cu's 6.39 µs.","src":"measurements/h100-swizzle.json → experiment.json · $.targets[0].modes.events.samples.*[4]"}],"label":"swizzled.cu vs padded.cu","word":"No","ratio":"0.87×","cls":"no","aria":"swizzled.cu against padded.cu: No, 0.87×.","short":"No. swizzled.cu never wins. 7 slower, 9 even, 1 unclear.","tag":"No 0.87×","shades":[{"k":"rail","x":0,"y":40,"w":220,"h":732}],"card":{"q":"Does swizzled.cu beat padded.cu?","a":"No. swizzled.cu never wins.","why":"7 slower, 9 even, 1 unclear. Changed: smem 4.1 → 4.0 KiB.","sub":"5.58 → 6.39 µs at 1536² · slower","at":4,"stems":[[1.5,16.81,17.54,1,"even"],[7.56,9.01,16.81,0,"slower"],[13.62,9.01,16.81,0,"slower"],[19.69,8.18,16.81,0,"slower"],[25.75,6.5,16.81,0,"slower"],[31.81,6.5,16.81,0,"slower"],[37.88,9.01,16.81,0,"slower"],[43.94,13.01,16.81,0,"slower"],[50.0,14.55,16.81,0,"unclear"],[56.06,16.06,16.81,0,"even"],[62.12,16.06,16.81,0,"even"],[68.19,16.06,16.81,0,"even"],[74.25,16.81,16.81,1,"even"],[80.31,16.81,16.81,1,"even"],[86.38,16.81,16.81,1,"even"],[92.44,16.81,16.81,1,"even"],[98.5,16.81,16.81,1,"even"]],"sizes":[[1.5,"512²",0],[25.75,"1536²",1],[98.5,"8192²",0]],"grid":[[16.81,"1×"],[68.09,"2×"],[98.09,"3×"]],"plot":"One stem per size, 512² to 8192²: 9 even, 7 slower, 1 unclear. Filled dots above 1× mean faster and below 1× mean slower. A dash means even. An open dot means unclear."}},"register":{"rail":"register.cu","set":{"Kernel":"transpose"},"at":8,"pieces":[{"k":"answer","x":235,"y":64,"w":556,"h":102,"z":70,"g":1.15,"o":"100% 50%","say":"Same SASS. This run is an A/A check, the same code timed against itself. 0 of 17 sizes separate on identical code.","src":"measurements/h100-register.json → experiment.json · $.targets[0].modes.events.samples.*"},{"k":"ratio","x":795,"y":58,"w":180,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"1.00× at 2560²: padded.cu's median run took 26.87 µs, register.cu's 26.78 µs.","src":"measurements/h100-register.json → experiment.json · $.targets[0].modes.events.samples.*[8]"}],"label":"register.cu vs padded.cu","word":"Same SASS","ratio":"1.00×","cls":"","aria":"register.cu against padded.cu: Same SASS, 1.00×.","short":"Same SASS. This run is an A/A check, the same code timed against itself. 0 of 17 sizes separate on identical code.","tag":"Same SASS 1.00×","shades":[{"k":"rail","x":0,"y":40,"w":220,"h":732}],"card":{"q":"Does register.cu beat padded.cu?","a":"Same SASS. This run is an A/A check, the same code timed against itself.","why":"0 of 17 sizes separate on identical code.","sub":"26.87 → 26.78 µs at 2560² · even","at":8,"stems":[[1.5,16.81,16.81,1,"even"],[7.56,16.81,16.81,1,"even"],[13.62,16.81,16.81,1,"even"],[19.69,16.81,16.81,1,"even"],[25.75,16.81,16.81,1,"even"],[31.81,16.81,16.81,1,"even"],[37.88,16.81,16.81,1,"even"],[43.94,16.06,16.81,0,"unclear"],[50.0,16.81,16.81,1,"even"],[56.06,16.81,16.81,1,"even"],[62.12,16.81,16.81,1,"even"],[68.19,16.81,16.81,1,"even"],[74.25,16.81,16.81,1,"even"],[80.31,16.81,16.81,1,"even"],[86.38,16.81,16.81,1,"even"],[92.44,16.81,16.81,1,"even"],[98.5,16.81,16.81,1,"even"]],"sizes":[[1.5,"512²",0],[50.0,"2560²",1],[98.5,"8192²",0]],"grid":[[16.81,"1×"],[68.09,"2×"],[98.09,"3×"]],"plot":"One stem per size, 512² to 8192²: 16 even, 1 unclear. Filled dots above 1× mean faster and below 1× mean slower. A dash means even. An open dot means unclear."}},"persistent-split-eager":{"rail":"Persistent","set":{"Against":"Split","Timing":"Eager"},"at":0,"pieces":[{"k":"answer","x":235,"y":64,"w":556,"h":163,"z":70,"g":1.15,"o":"100% 50%","say":"Yes. Persistent wins at all 15 sizes in Eager mode. At 128², the largest step is launches 3 → 1 · +2 grid.sync · regs 34 → 54 (−9.06 µs).","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*"},{"k":"ratio","x":795,"y":58,"w":180,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"2.91× at 128²: Split's median run took 21.97 µs, Persistent's 7.55 µs.","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*[0]"}],"label":"Persistent vs Split · Eager","word":"Yes","ratio":"2.91×","cls":"yes","aria":"Persistent against Split, Eager timing: Yes, 2.91×.","short":"Yes. Persistent wins at all 15 sizes.","tag":"Yes 2.91×","shades":[{"k":"rail","x":0,"y":40,"w":220,"h":732}],"card":{"q":"Does Persistent beat Split?","a":"Yes. Persistent wins at all 15 sizes in Eager mode.","why":"At 128², the largest step is launches 3 → 1 · +2 grid.sync · regs 34 → 54 (−9.06 µs).","sub":"21.97 → 7.55 µs at 128² · faster","at":0,"stems":[[1.5,16.81,95.84,1,"faster"],[8.43,16.81,88.63,1,"faster"],[15.36,16.81,71.35,1,"faster"],[22.29,16.81,44.81,1,"faster"],[29.21,16.81,40.1,1,"faster"],[36.14,16.81,35.07,1,"faster"],[43.07,16.81,51.12,1,"faster"],[50.0,16.81,34.49,1,"faster"],[56.93,16.81,32.12,1,"faster"],[63.86,16.81,28.42,1,"faster"],[70.79,16.81,27.79,1,"faster"],[77.71,16.81,29.05,1,"faster"],[84.64,16.81,33.91,1,"faster"],[91.57,16.81,33.91,1,"faster"],[98.5,16.81,33.32,1,"faster"]],"sizes":[[1.5,"128²",1],[98.5,"4096²",0]],"grid":[[16.81,"1×"],[68.09,"2×"],[98.09,"3×"]],"plot":"One stem per size, 128² to 4096²: 15 faster. Filled dots above 1× mean faster and below 1× mean slower. A dash means even. An open dot means unclear."}},"persistent-split-graph":{"rail":"Persistent","set":{"Against":"Split","Timing":"Graph"},"at":6,"pieces":[{"k":"answer","x":235,"y":64,"w":556,"h":139,"z":70,"g":1.15,"o":"100% 50%","say":"Mixed in Graph mode. Faster at 14 sizes, slower at 1 size. At 1280², the largest step is launches 4 → 3 (−9.57 µs).","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*"}],"label":"Persistent vs Split · Graph","word":"Mixed","ratio":"1.44×","cls":"mixed","aria":"Persistent against Split, Graph timing: Mixed, 14 faster, 1 slower; 1.44× at 1280².","short":"Mixed. Faster at 14 sizes, slower at 1 size.","tag":"Mixed · 14 faster, 1 slower","shades":[{"k":"rail","x":0,"y":40,"w":220,"h":732}],"card":{"q":"Does Persistent beat Split?","a":"Mixed in Graph mode. Faster at 14 sizes, slower at 1 size.","why":"At 1280², the largest step is launches 4 → 3 (−9.57 µs).","sub":"29.38 → 20.34 µs at 1280² · faster","at":6,"stems":[[1.5,16.81,21.81,1,"faster"],[8.43,16.81,26.5,1,"faster"],[15.36,16.81,21.12,1,"faster"],[22.29,13.79,16.81,0,"slower"],[29.21,16.81,23.18,1,"faster"],[36.14,16.81,21.12,1,"faster"],[43.07,16.81,43.79,1,"faster"],[50.0,16.81,28.42,1,"faster"],[56.93,16.81,28.42,1,"faster"],[63.86,16.81,25.85,1,"faster"],[70.79,16.81,25.85,1,"faster"],[77.71,16.81,27.15,1,"faster"],[84.64,16.81,32.12,1,"faster"],[91.57,16.81,32.72,1,"faster"],[98.5,16.81,32.12,1,"faster"]],"sizes":[[1.5,"128²",0],[43.07,"1280²",1],[98.5,"4096²",0]],"grid":[[16.81,"1×"],[68.09,"2×"],[98.09,"3×"]],"plot":"One stem per size, 128² to 4096²: 14 faster, 1 slower. Filled dots above 1× mean faster and below 1× mean slower. A dash means even. An open dot means unclear."}},"padded-scaled":{"rail":"padded.cu","set":{"Kernel":"transpose_scaled"},"at":5,"pieces":[{"k":"answer","x":235,"y":64,"w":556,"h":102,"z":70,"g":1.15,"o":"100% 50%","say":"Yes. padded.cu wins at all 17 sizes. Changed: smem 4.0 → 4.1 KiB.","src":"measurements/h100-padding.json → experiment.json · $.targets[1].modes.events.samples.*"},{"k":"ratio","x":795,"y":58,"w":180,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"2.93× at 1792²: tiled.cu's median run took 22.03 µs, padded.cu's 7.52 µs.","src":"measurements/h100-padding.json → experiment.json · $.targets[1].modes.events.samples.*[5]"}],"label":"padded.cu vs tiled.cu · transpose_scaled","word":"Yes","ratio":"2.93×","cls":"yes","aria":"padded.cu against tiled.cu, transpose_scaled: Yes, 2.93×.","short":"Yes. padded.cu wins at all 17 sizes.","tag":"Yes 2.93×","shades":[{"k":"rail","x":0,"y":40,"w":220,"h":732}],"card":{"q":"Does padded.cu beat tiled.cu?","a":"Yes. padded.cu wins at all 17 sizes.","why":"Changed: smem 4.0 → 4.1 KiB.","sub":"22.03 → 7.52 µs at 1792² · faster","at":5,"stems":[[1.5,16.81,57.79,1,"faster"],[7.56,16.81,75.14,1,"faster"],[13.62,16.81,86.07,1,"faster"],[19.69,16.81,91.65,1,"faster"],[25.75,16.81,95.33,1,"faster"],[31.81,16.81,96.34,1,"faster"],[37.88,16.81,93.25,1,"faster"],[43.94,16.81,66.97,1,"faster"],[50.0,16.81,62.32,1,"faster"],[56.06,16.81,49.23,1,"faster"],[62.12,16.81,46.31,1,"faster"],[68.19,16.81,44.81,1,"faster"],[74.25,16.81,44.81,1,"faster"],[80.31,16.81,43.27,1,"faster"],[86.38,16.81,41.7,1,"faster"],[92.44,16.81,41.17,1,"faster"],[98.5,16.81,41.17,1,"faster"]],"sizes":[[1.5,"512²",0],[31.81,"1792²",1],[98.5,"8192²",0]],"grid":[[16.81,"1×"],[68.09,"2×"],[98.09,"3×"]],"plot":"One stem per size, 512² to 8192²: 17 faster. Filled dots above 1× mean faster and below 1× mean slower. A dash means even. An open dot means unclear."}},"fused-graph":{"rail":"Fused","set":{"Timing":"Graph"},"at":6,"pieces":[{"k":"answer","x":235,"y":64,"w":556,"h":139,"z":70,"g":1.15,"o":"100% 50%","say":"Yes. Fused wins at all 15 sizes in Graph mode. Changed: launches 4 → 3.","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*"},{"k":"ratio","x":795,"y":58,"w":180,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"1.48× at 1280²: Split's median run took 29.38 µs, Fused's 19.81 µs.","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*[6]"}],"label":"Fused vs Split · Graph","word":"Yes","ratio":"1.48×","cls":"yes","aria":"Fused against Split, Graph timing: Yes, 1.48×.","short":"Yes. Fused wins at all 15 sizes.","tag":"Yes 1.48×","shades":[{"k":"rail","x":0,"y":40,"w":220,"h":732}],"card":{"q":"Does Fused beat Split?","a":"Yes. Fused wins at all 15 sizes in Graph mode.","why":"Changed: launches 4 → 3.","sub":"29.38 → 19.81 µs at 1280² · faster","at":6,"stems":[[1.5,16.81,28.42,1,"faster"],[8.43,16.81,28.42,1,"faster"],[15.36,16.81,27.15,1,"faster"],[22.29,16.81,27.79,1,"faster"],[29.21,16.81,28.42,1,"faster"],[36.14,16.81,31.52,1,"faster"],[43.07,16.81,45.81,1,"faster"],[50.0,16.81,31.52,1,"faster"],[56.93,16.81,31.52,1,"faster"],[63.86,16.81,31.52,1,"faster"],[70.79,16.81,32.12,1,"faster"],[77.71,16.81,33.91,1,"faster"],[84.64,16.81,36.79,1,"faster"],[91.57,16.81,36.79,1,"faster"],[98.5,16.81,36.79,1,"faster"]],"sizes":[[1.5,"128²",0],[43.07,"1280²",1],[98.5,"4096²",0]],"grid":[[16.81,"1×"],[68.09,"2×"],[98.09,"3×"]],"plot":"One stem per size, 128² to 4096²: 15 faster. Filled dots above 1× mean faster and below 1× mean slower. A dash means even. An open dot means unclear."}},"capped-fused-graph":{"rail":"Capped","set":{"Against":"Fused","Timing":"Graph"},"at":10,"pieces":[{"k":"answer","x":235,"y":64,"w":556,"h":139,"z":70,"g":1.15,"o":"100% 50%","say":"Mixed in Graph mode. Faster at 1 size, slower at 10 sizes. 3 even, 1 unclear. Changed: Grid capped at 456.","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*"}],"label":"Capped vs Fused · Graph","word":"Mixed","ratio":"0.89×","cls":"mixed","aria":"Capped against Fused, Graph timing: Mixed, 1 faster, 10 slower; 0.89× at 2304².","short":"Mixed. Faster at 1 size, slower at 10 sizes. 3 even, 1 unclear.","tag":"Mixed · 1 faster, 10 slower","shades":[{"k":"rail","x":0,"y":40,"w":220,"h":732}],"card":{"q":"Does Capped beat Fused?","a":"Mixed in Graph mode. Faster at 1 size, slower at 10 sizes.","why":"3 even, 1 unclear. Changed: Grid capped at 456.","sub":"76.93 → 86.83 µs at 2304² · slower","at":10,"stems":[[1.5,16.06,16.81,0,"even"],[8.43,16.81,18.99,1,"faster"],[15.36,15.31,16.81,0,"even"],[22.29,11.44,16.81,0,"slower"],[29.21,16.81,16.81,1,"even"],[36.14,13.79,16.81,0,"slower"],[43.07,16.06,16.81,0,"unclear"],[50.0,12.23,16.81,0,"slower"],[56.93,12.23,16.81,0,"slower"],[63.86,9.01,16.81,0,"slower"],[70.79,8.18,16.81,0,"slower"],[77.71,9.83,16.81,0,"slower"],[84.64,12.23,16.81,0,"slower"],[91.57,12.23,16.81,0,"slower"],[98.5,12.23,16.81,0,"slower"]],"sizes":[[1.5,"128²",0],[70.79,"2304²",1],[98.5,"4096²",0]],"grid":[[16.81,"1×"],[68.09,"2×"],[98.09,"3×"]],"plot":"One stem per size, 128² to 4096²: 3 even, 1 faster, 10 slower, 1 unclear. Filled dots above 1× mean faster and below 1× mean slower. A dash means even. An open dot means unclear."}},"persistent-fused-graph":{"rail":"Persistent","set":{"Against":"Fused","Timing":"Graph"},"at":3,"pieces":[{"k":"answer","x":235,"y":64,"w":556,"h":126,"z":70,"g":1.15,"o":"100% 50%","say":"No. Persistent never wins in Graph mode. 13 slower, 2 unclear. At 512², the largest step is launches 3 → 1 · +2 grid.sync · regs 34 → 54 (+1.27 µs).","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*"},{"k":"ratio","x":795,"y":58,"w":180,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"0.83× at 512²: Fused's median run took 9.64 µs, Persistent's 11.59 µs.","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.graph.samples.*[3]"}],"label":"Persistent vs Fused · Graph","word":"No","ratio":"0.83×","cls":"no","aria":"Persistent against Fused, Graph timing: No, 0.83×.","short":"No. Persistent never wins. 13 slower, 2 unclear.","tag":"No 0.83×","shades":[{"k":"rail","x":0,"y":40,"w":220,"h":732}],"card":{"q":"Does Persistent beat Fused?","a":"No. Persistent never wins in Graph mode.","why":"13 slower, 2 unclear. At 512², the largest step is launches 3 → 1 · +2 grid.sync · regs 34 → 54 (+1.27 µs).","sub":"9.64 → 11.59 µs at 512² · slower","at":3,"stems":[[1.5,9.83,16.81,0,"slower"],[8.43,15.31,16.81,0,"unclear"],[15.36,11.44,16.81,0,"slower"],[22.29,3.02,16.81,0,"slower"],[29.21,11.44,16.81,0,"slower"],[36.14,6.5,16.81,0,"slower"],[43.07,14.55,16.81,0,"unclear"],[50.0,13.79,16.81,0,"slower"],[56.93,13.79,16.81,0,"slower"],[63.86,11.44,16.81,0,"slower"],[70.79,9.83,16.81,0,"slower"],[77.71,9.83,16.81,0,"slower"],[84.64,12.23,16.81,0,"slower"],[91.57,13.01,16.81,0,"slower"],[98.5,12.23,16.81,0,"slower"]],"sizes":[[1.5,"128²",0],[22.29,"512²",1],[98.5,"4096²",0]],"grid":[[16.81,"1×"],[68.09,"2×"],[98.09,"3×"]],"plot":"One stem per size, 128² to 4096²: 13 slower, 2 unclear. Filled dots above 1× mean faster and below 1× mean slower. A dash means even. An open dot means unclear."}},"fused-eager":{"rail":"Fused","set":{"Timing":"Eager"},"at":6,"pieces":[{"k":"answer","x":235,"y":64,"w":556,"h":102,"z":70,"g":1.15,"o":"100% 50%","say":"Yes at 12 of 15 sizes in Eager mode. 12 faster, 3 unclear. Changed: launches 4 → 3.","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*"},{"k":"ratio","x":795,"y":58,"w":180,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"1.51× at 1280²: Split's median run took 32.64 µs, Fused's 21.57 µs.","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*[6]"}],"label":"Fused vs Split · Eager","word":"Yes at 12 of 15","ratio":"1.51×","cls":"yes","aria":"Fused against Split, Eager timing: Yes at 12 of 15, 1.51×.","short":"Yes at 12 of 15 sizes. 12 faster, 3 unclear.","tag":"Yes at 12 of 15 · 1.51×","shades":[{"k":"rail","x":0,"y":40,"w":220,"h":732}],"card":{"q":"Does Fused beat Split?","a":"Yes at 12 of 15 sizes in Eager mode.","why":"12 faster, 3 unclear. Changed: launches 4 → 3.","sub":"32.64 → 21.57 µs at 1280² · faster","at":6,"stems":[[1.5,16.81,37.91,1,"unclear"],[8.43,16.81,36.79,1,"faster"],[15.36,16.81,42.23,1,"unclear"],[22.29,16.81,36.79,1,"unclear"],[29.21,16.81,32.72,1,"faster"],[36.14,16.81,35.65,1,"faster"],[43.07,16.81,47.3,1,"faster"],[50.0,16.81,32.72,1,"faster"],[56.93,16.81,32.72,1,"faster"],[63.86,16.81,32.72,1,"faster"],[70.79,16.81,33.32,1,"faster"],[77.71,16.81,34.49,1,"faster"],[84.64,16.81,36.79,1,"faster"],[91.57,16.81,36.79,1,"faster"],[98.5,16.81,36.79,1,"faster"]],"sizes":[[1.5,"128²",0],[43.07,"1280²",1],[98.5,"4096²",0]],"grid":[[16.81,"1×"],[68.09,"2×"],[98.09,"3×"]],"plot":"One stem per size, 128² to 4096²: 3 unclear, 12 faster. Filled dots above 1× mean faster and below 1× mean slower. A dash means even. An open dot means unclear."}},"persistent-fused-eager":{"rail":"Persistent","set":{"Against":"Fused","Timing":"Eager"},"at":0,"pieces":[{"k":"answer","x":235,"y":64,"w":556,"h":163,"z":70,"g":1.15,"o":"100% 50%","say":"Mixed in Eager mode. Faster at 6 sizes, slower at 6 sizes. 1 even, 2 unclear. At 128², the largest step is launches 3 → 1 · +2 grid.sync · regs 34 → 54 (−9.06 µs).","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*"}],"label":"Persistent vs Fused · Eager","word":"Mixed","ratio":"2.20×","cls":"mixed","aria":"Persistent against Fused, Eager timing: Mixed, 6 faster, 6 slower; 2.20× at 128².","short":"Mixed. Faster at 6 sizes, slower at 6 sizes. 1 even, 2 unclear.","tag":"Mixed · 6 faster, 6 slower","shades":[{"k":"rail","x":0,"y":40,"w":220,"h":732}],"card":{"q":"Does Persistent beat Fused?","a":"Mixed in Eager mode. Faster at 6 sizes, slower at 6 sizes.","why":"1 even, 2 unclear. At 128², the largest step is launches 3 → 1 · +2 grid.sync · regs 34 → 54 (−9.06 µs).","sub":"16.57 → 7.55 µs at 128² · faster","at":0,"stems":[[1.5,16.81,75.14,1,"faster"],[8.43,16.81,68.46,1,"faster"],[15.36,16.81,45.81,1,"faster"],[22.29,16.81,24.53,1,"faster"],[29.21,16.81,23.86,1,"faster"],[36.14,16.81,16.81,1,"unclear"],[43.07,16.81,20.42,1,"faster"],[50.0,16.81,18.27,1,"even"],[56.93,16.06,16.81,0,"unclear"],[63.86,12.23,16.81,0,"slower"],[70.79,11.44,16.81,0,"slower"],[77.71,11.44,16.81,0,"slower"],[84.64,13.79,16.81,0,"slower"],[91.57,13.79,16.81,0,"slower"],[98.5,13.01,16.81,0,"slower"]],"sizes":[[1.5,"128²",1],[98.5,"4096²",0]],"grid":[[16.81,"1×"],[68.09,"2×"],[98.09,"3×"]],"plot":"One stem per size, 128² to 4096²: 6 faster, 2 unclear, 1 even, 6 slower. Filled dots above 1× mean faster and below 1× mean slower. A dash means even. An open dot means unclear."}},"capped-fused-eager":{"rail":"Capped","set":{"Against":"Fused","Timing":"Eager"},"at":10,"pieces":[{"k":"answer","x":235,"y":64,"w":556,"h":102,"z":70,"g":1.15,"o":"100% 50%","say":"No. Capped never wins in Eager mode. 8 slower, 7 unclear. Changed: Grid capped at 456.","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*"},{"k":"ratio","x":795,"y":58,"w":180,"h":124,"z":120,"g":1.25,"o":"0% 50%","say":"0.89× at 2304²: Fused's median run took 78.75 µs, Capped's 88.92 µs.","src":"measurements/h100-pipeline-replay.json → experiment.json · $.modes.eager.samples.*[10]"}],"label":"Capped vs Fused · Eager","word":"No","ratio":"0.89×","cls":"no","aria":"Capped against Fused, Eager timing: No, 0.89×.","short":"No. Capped never wins. 8 slower, 7 unclear.","tag":"No 0.89×","shades":[{"k":"rail","x":0,"y":40,"w":220,"h":732}],"card":{"q":"Does Capped beat Fused?","a":"No. Capped never wins in Eager mode.","why":"8 slower, 7 unclear. Changed: Grid capped at 456.","sub":"78.75 → 88.92 µs at 2304² · slower","at":10,"stems":[[1.5,16.81,16.81,1,"unclear"],[8.43,16.81,17.54,1,"unclear"],[15.36,13.79,16.81,0,"unclear"],[22.29,16.81,18.99,1,"unclear"],[29.21,16.81,16.81,1,"unclear"],[36.14,13.79,16.81,0,"unclear"],[43.07,14.55,16.81,0,"unclear"],[50.0,13.79,16.81,0,"slower"],[56.93,11.44,16.81,0,"slower"],[63.86,8.18,16.81,0,"slower"],[70.79,8.18,16.81,0,"slower"],[77.71,9.83,16.81,0,"slower"],[84.64,12.23,16.81,0,"slower"],[91.57,13.01,16.81,0,"slower"],[98.5,12.23,16.81,0,"slower"]],"sizes":[[1.5,"128²",0],[70.79,"2304²",1],[98.5,"4096²",0]],"grid":[[16.81,"1×"],[68.09,"2×"],[98.09,"3×"]],"plot":"One stem per size, 128² to 4096²: 7 unclear, 8 slower. Filled dots above 1× mean faster and below 1× mean slower. A dash means even. An open dot means unclear."}}}</script>
       <div class="deck-foot">
-        <p class="deck-say" aria-live="polite">Twelve answers from recorded runs on an NVIDIA H100 PCIe. Persistent beats Split at every size in Eager mode, and not in Graph mode. Choose a board to bring it forward; point at a lifted number to see the file it was read from.</p>
+        <p class="deck-say">Answers from recorded runs on an NVIDIA&nbsp;H100 PCIe. <b>padded.cu vs tiled.cu:</b> Yes. padded.cu wins at all 17 sizes. Click the big answer to open it in the board below; point at a lifted number to see the file it was read from.</p>
       </div>
     </div>
 
     <div class="wrap sysade" id="system">
-      <div class="section-head">
-        <h2 id="sysade-title">The agent says faster. <span class="dim">CodeNib checks.</span></h2>
-        <p class="sub">CodeNib times two versions of a kernel on the GPU and answers at each size, with the part of the chip that held it back and the line that changed. A size counts only when every run of one version beats every run of the other, and their medians are more than 3% apart.</p>
+      <div class="section-head is-beside">
+        <h2 id="sysade-title" tabindex="-1">The agent says faster. <span class="dim">CodeNib checks.</span></h2>
+        <p class="sub">The System ADE (agentic development environment) board draws one example's recorded runs: two versions of a kernel timed on the GPU, an answer at each size, the part of the chip that held it back and the line that changed.</p>
       </div>
       <figure class="sysade-fig" aria-labelledby="sysade-title">
         <div class="sysade-frame">
-          <iframe title="The System ADE board, on recorded runs of an H100 example" data-src="/system-ade/" tabindex="-1"></iframe>
-          <a class="sysade-still" href="/system-ade/"><img src="/assets/home/system-ade.webp" width="990" height="645" alt="The System ADE on an NVIDIA H100 PCIe: padded.cu against tiled.cu. Yes, padded.cu wins at all 17 sizes, 2.96 times faster at 1536 squared. It is held up by HBM at 79% of peak, and its shared memory bank conflicts fell by 99.8%." decoding="async"></a>
+          <a class="skip-win" href="#tour-title">Skip past the board</a>
+          <iframe title="The System ADE board, on recorded runs of the transpose example on an NVIDIA H100 PCIe" data-src="/system-ade/" tabindex="-1"></iframe>
+          <a class="sysade-still" href="/system-ade/"><picture><img src="/assets/home/system-ade.webp" width="990" height="645" alt="The System ADE board on an NVIDIA H100 PCIe: does padded.cu beat tiled.cu? Yes, padded.cu wins at all 17 sizes, 2.96 times faster at 1536 squared, from 16.66 to 5.62 microseconds. One stem per size shows how much faster it is." decoding="async"></picture></a>
+          <div class="sysade-card"><p class="sc-q">Does padded.cu beat tiled.cu?</p><p class="sc-a">Yes. padded.cu wins at all 17 sizes.</p><p class="sc-why">Changed: smem 4.0 → 4.1 KiB.</p><p class="sc-r"><b>2.96×</b> <span>16.66 → 5.62 µs at 1536² · faster</span></p><div class="sc-plot" role="img" aria-label="One stem per size, 512² to 8192²: 17 faster. Filled dots above 1× mean faster and below 1× mean slower. A dash means even. An open dot means unclear."><span class="sc-grid is-one" style="--y:16.81%"><span>1×</span></span><span class="sc-grid" style="--y:68.09%"><span>2×</span></span><span class="sc-grid" style="--y:98.09%"><span>3×</span></span><i class="sc-stem is-up" data-verdict="faster" style="--x:1.5%;--a:16.81%;--b:61.11%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:7.56%;--a:16.81%;--b:78.43%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:13.62%;--a:16.81%;--b:86.64%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:19.69%;--a:16.81%;--b:92.99%"></i><i class="sc-stem is-up is-at" data-verdict="faster" style="--x:25.75%;--a:16.81%;--b:97.1%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:31.81%;--a:16.81%;--b:96.85%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:37.88%;--a:16.81%;--b:95.33%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:43.94%;--a:16.81%;--b:66.6%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:50.0%;--a:16.81%;--b:64.3%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:56.06%;--a:16.81%;--b:48.75%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:62.12%;--a:16.81%;--b:46.31%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:68.19%;--a:16.81%;--b:45.31%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:74.25%;--a:16.81%;--b:44.81%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:80.31%;--a:16.81%;--b:43.27%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:86.38%;--a:16.81%;--b:41.7%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:92.44%;--a:16.81%;--b:41.7%"></i><i class="sc-stem is-up" data-verdict="faster" style="--x:98.5%;--a:16.81%;--b:41.17%"></i></div><p class="sc-sizes" aria-hidden="true"><span class="" style="--x:1.5%">512²</span><span class="is-at" style="--x:25.75%">1536²</span><span class="" style="--x:98.5%">8192²</span></p></div>
         </div>
-        <figcaption>The System ADE board, on the recorded runs of the <a href="https://github.com/sysevol-ai/CodeNib/tree/main/desktop/examples/transpose">transpose example</a> on an NVIDIA H100 PCIe. <span class="if-wide">Pick a version on the left, then a size or a counter.</span><span class="if-narrow">Open it on a wider screen to use it.</span></figcaption>
+        <figcaption>The System ADE board, on the recorded runs of the <a href="https://github.com/sysevol-ai/CodeNib/tree/main/desktop/examples/transpose">transpose example</a> on an NVIDIA&nbsp;H100 PCIe. In the app, from the next release, a kernel's readings stand at the end of the thread that measured them. <span class="if-wide">Pick a version on the left, then a size or a counter. Click into the board and scroll it for the counters and the line that changed.</span><span class="if-narrow">Open it on a wider screen to use it.</span></figcaption>
       </figure>
     </div>
 
     <div class="wrap">
       <div class="tour-head">
-        <h2 id="tour-title">Each task in its own worktree. <span class="dim">Nothing lands without you.</span></h2>
-        <p class="sub">Every task, a kernel or not, is a conversation with Claude Code or Codex on a branch of its own. These scenes replay a recorded run on a small Python shop.</p>
+        <h2 id="tour-title" tabindex="-1">Each task in its own worktree. <span class="dim">Nothing lands without you.</span></h2>
+        <p class="sub">Every task, a kernel or not, is a conversation with Claude Code or Codex on its own branch. These scenes replay recorded runs on a toy shopping‑cart project in Python.</p>
       </div>
       <div class="tour" id="try">
         <div class="tour-bar">
@@ -724,12 +835,11 @@ body > footer { border-top: 1px solid var(--line); }
 
         <div class="tour-say">
           <div>
-            <h2 class="say-h" id="tour-caption" tabindex="-1" data-say-title>Talk to it while it works.</h2>
+            <h3 class="say-h" id="tour-caption" tabindex="-1" data-say-title>Talk to it while it works.</h3>
             <p data-say-text>Your message reaches the agent at its next step, so you can correct it without stopping it. Reads and commands fold into one line; edits stay open, because they are what you came to see.</p>
           </div>
           <div class="tour-side">
             <p class="tour-try"><span data-say-try><b>Try it:</b> write a follow-up in the box, or pick the README task on the left.</span></p>
-            <p class="tour-from">Replayed from recorded Claude Code runs on a small project.</p>
           </div>
         </div>
 
@@ -891,7 +1001,7 @@ body > footer { border-top: 1px solid var(--line); }
     <div class="wrap why-grid">
       <div>
         <h2 id="why-title">Ask any line <span class="dim">why it is there.</span></h2>
-        <p class="sub">The faster agents write, the harder it is to keep up with what they changed. Select code and press <kbd>⌘Y</kbd>. <b>CodeNib reads git, your agents' past sessions and its code graph</b>, including sessions you ran outside the app.</p>
+        <p class="sub">The faster agents write, the harder it is to keep up with what they changed. Select code and press <kbd>⌘Y</kbd>. <b>CodeNib reads git, your agents' past sessions and a graph of your code</b>, including sessions you ran outside the app.</p>
         <ul class="why-list">
           <li><button type="button" data-lit="for"><strong>Written for</strong><span>The request that led to the line, which agent wrote it, and when.</span></button></li>
           <li><button type="button" data-lit="used"><strong>Used in</strong><span>The code that depends on it now, from the code graph.</span></button></li>
@@ -952,30 +1062,30 @@ body > footer { border-top: 1px solid var(--line); }
 
   <section class="own" aria-labelledby="own-title">
     <div class="wrap">
-      <div class="section-head">
+      <div class="section-head is-beside">
         <h2 id="own-title">Your agent, <span class="dim">your machines, your files.</span></h2>
-        <p class="sub">CodeNib has no account and no cloud of its&nbsp;own. It works with what you already have.</p>
+        <p class="sub"><span class="own-line">CodeNib has no account and no cloud of&nbsp;its&nbsp;own.</span> <span class="own-line">It works with what you already have.</span></p>
       </div>
       <!-- The app's status bar, from the recorded talk run: the agent and model,
            the task's worktree and the machine. Pointing at a fact lights its part. -->
       <div class="own-bar" aria-hidden="true">
         <div class="aw-status">
           <i class="aw-dot"></i><span class="lead">Waiting for your review</span><span class="sep lead"></span><span class="lead"><span class="add">+30</span> <span class="del">−3</span></span>
-          <span class="right"><span data-part="agent">Claude Code</span><span class="opt" data-part="agent">Auto</span><span class="opt" data-part="agent">Sonnet 5.6</span><span class="opt">Effort</span><span data-part="files"><svg class="i" aria-hidden="true"><use href="#i-folder-git-2"/></svg>task-escekz</span><span data-part="machine"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg>This Mac</span><span class="opt"><svg class="ring" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#3a3e44" stroke-width="2"/><circle cx="8" cy="8" r="6" fill="none" stroke="#b2b4b6" stroke-width="2" stroke-dasharray="1.13 37.7" transform="rotate(-90 8 8)"/></svg>3%</span></span>
+          <span class="right"><span data-part="agent"><span>Claude Code</span><span class="opt">Auto</span><span class="opt">Sonnet 5.6</span></span><span data-part="files"><svg class="i" aria-hidden="true"><use href="#i-folder-git-2"/></svg>task-escekz</span><span data-part="machine"><svg class="i" aria-hidden="true"><use href="#i-laptop"/></svg>This Mac</span></span>
         </div>
       </div>
       <div class="facts">
-        <div class="fact" data-own="agent" tabindex="0">
+        <div class="fact" data-own="agent">
           <h3>The agent you already use</h3>
           <div class="fact-part" aria-hidden="true">Claude Code · Auto · Sonnet 5.6</div>
-          <p>Claude Code or Codex, on your own sign-in and plan. When a conversation is done, hand it to the other agent: it picks up in the same files and hears what it missed.</p>
+          <p>Claude Code or Codex, on your own sign‑in and plan. When a conversation is done, hand it to the other agent: it picks up in the same files and hears what it missed.</p>
         </div>
-        <div class="fact" data-own="files" tabindex="0">
+        <div class="fact" data-own="files">
           <h3>Plain files and git</h3>
           <div class="fact-part" aria-hidden="true">task-escekz</div>
           <p>Tasks and notes are files on your own machines, each task is a branch, and merging is <code>git merge</code>. Stop using CodeNib and your code and history stay.</p>
         </div>
-        <div class="fact" data-own="machine" tabindex="0">
+        <div class="fact" data-own="machine">
           <h3>Any machine you reach over SSH</h3>
           <div class="fact-part" aria-hidden="true">This Mac</div>
           <p>Choose your Mac or a host for each conversation. A project on several machines is listed once, and agents on a host keep working while your Mac sleeps.</p>
@@ -1014,35 +1124,35 @@ body > footer { border-top: 1px solid var(--line); }
       </div>
       <div class="questions-list">
         <details>
-          <summary><span>When does a version count as faster?</span></summary>
-          <p>When the gain holds turn after turn. In a thread, the code before and the new version take turns on data neither has seen, and a gain counts when it is 3% or more and shows in nearly every turn. CodeNib builds and runs both versions itself, outside the agent's sandbox, so the agent never reports its own time. On the recorded board above, a size counts when every run of one version beats every run of the other and their medians are more than 3% apart.</p>
+          <summary><span class="q">When does a version count as faster?</span><span class="a">When it holds</span></summary>
+          <p>When the gain holds turn after turn. In a thread, the code before and the new version take turns on data neither has seen, and a gain counts when it is 3% or more and shows in nearly every turn. CodeNib builds and runs both versions itself, outside the agent's sandbox, so the agent never reports its own time. On the recorded board above, a size counts when no run of one version reaches into the runs of the other and their medians are more than 3% apart; within 3% the size is even, and where the runs spread too far to tell, it is unclear.</p>
         </details>
         <details>
-          <summary><span>What can it measure?</span></summary>
+          <summary><span class="q">What can it measure?</span><span class="a">C, C++, CUDA and Metal</span></summary>
           <p>C and C++ with a compiler, CUDA with <code>nvcc</code> and an NVIDIA GPU (it picks an idle one), and Metal on a Mac. The numbers hold for the machine the project is on, at the sizes the run names.</p>
         </details>
         <details>
-          <summary><span>Do I need an NVIDIA GPU?</span></summary>
-          <p>Only for CUDA kernels, and the GPU stays on its own machine: open the project there over SSH, and the app runs on your Mac. Metal kernels run on the Mac itself. The H100 example on this page is recorded, and opens in any browser.</p>
+          <summary><span class="q">Do I need an NVIDIA GPU?</span><span class="a">Only for CUDA</span></summary>
+          <p>Only for CUDA kernels, and the GPU stays on its own machine: open the project there over SSH, and the app runs on your Mac. Metal kernels run on the Mac itself. The transpose example's recorded H100 runs open without any GPU.</p>
         </details>
         <details>
-          <summary><span>Is the System ADE in the download?</span></summary>
+          <summary><span class="q">Is the System ADE in the download?</span><span class="a">Next release</span></summary>
           <p>Not as a board of its own: the board on this page draws the recorded runs of one example. In the app, CodeNib measures a kernel in the thread that changes it, and the readings stand at the end of that conversation: why it is slow, every version the agent tried, and where a faster one loses at another size. That is not in 0.1.0, the build you can download today; it comes with the next release. To try it now, build the app from a checkout, as <a class="text-link" href="https://github.com/sysevol-ai/CodeNib/blob/main/desktop/README.md#develop">the app's guide</a> describes.</p>
         </details>
         <details>
-          <summary><span>Does it bring its own agent?</span></summary>
+          <summary><span class="q">Does it bring its own agent?</span><span class="a">No</span></summary>
           <p>No. It drives Claude Code or Codex, installed and signed in on the machine the project is on, through their own interfaces, so each keeps getting better on its own schedule. The agent tries the ideas; CodeNib does the measuring.</p>
         </details>
         <details>
-          <summary><span>Does my code go to CodeNib?</span></summary>
+          <summary><span class="q">Does my code go to CodeNib?</span><span class="a">No</span></summary>
           <p>No. The app's services listen only on your own machine, and a project on another machine is reached over your own SSH. The agent sends what it reads to its own provider, as it does in your terminal.</p>
         </details>
         <details>
-          <summary><span>What happens to the folder I'm working in?</span></summary>
+          <summary><span class="q">What happens to the folder I'm working in?</span><span class="a">Nothing, until you merge</span></summary>
           <p>Nothing, until you merge. Each task works in a git worktree of its own, on the branch <code>codenib/task-&lt;id&gt;</code>, starting from your uncommitted edits. Merging is <code>git merge</code>, or open a pull request instead.</p>
         </details>
         <details>
-          <summary><span>What does it cost, and what does it run on?</span></summary>
+          <summary><span class="q">What does it cost, and what does it run on?</span><span class="a">Free, on Apple silicon</span></summary>
           <p>The app is free and open source, under the Apache 2.0 license, and needs an Apple silicon Mac; agents run on your own Claude Code or Codex plan. On an Intel Mac or on Linux, <code>codenib wiki</code> opens a project in your browser: <a class="text-link" href="https://docs.codenib.ai">install CodeNib from the docs</a>.</p>
         </details>
       </div>
@@ -1061,10 +1171,10 @@ body > footer { border-top: 1px solid var(--line); }
       <div>
         <p class="install-lead">Or install it from Terminal. Run the same line later to update.</p>
         <div class="install">
-          <pre><code id="install-command"><span data-no-copy>$ </span>curl -fsSL https://raw.githubusercontent.com/<wbr>sysevol-ai/<wbr>CodeNib/<wbr>main/<wbr>desktop/<wbr>scripts/<wbr><span class="keep">install.sh | bash</span></code></pre>
+          <pre><code id="install-command"><span data-no-copy>$ </span>curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>sysevol-ai/<wbr>CodeNib/<wbr>main/<wbr>desktop/<wbr>scripts/<wbr><span class="keep">install.sh | bash</span></code></pre>
           <button class="copy" type="button" data-copy="install-command">Copy</button>
         </div>
-        <p class="install-note">It puts the newest release in Applications. You need Claude Code or Codex installed and signed in.</p>
+        <p class="install-note">It puts the newest release in Applications. You need Claude Code or Codex installed and signed in. Measuring a kernel in its thread comes with the next release; until then, <a class="text-link" href="https://github.com/sysevol-ai/CodeNib/blob/main/desktop/README.md#develop">build the app from a checkout</a>.</p>
         <p class="sr-status" role="status" aria-live="polite"></p>
       </div>
     </div>
@@ -1078,7 +1188,7 @@ body > footer { border-top: 1px solid var(--line); }
       <p>A Mac app where agents make code faster and CodeNib measures it. Free and open source, Apache 2.0. © 2026 CodeNib</p>
     </div>
     <nav aria-labelledby="foot-app">
-      <h2 id="foot-app">App</h2>
+      <p class="foot-h" id="foot-app">App</p>
       <ul>
         <li><a href="https://github.com/sysevol-ai/CodeNib/releases?q=%22CodeNib+for+macOS%22">Download</a></li>
         <li><a href="https://github.com/sysevol-ai/CodeNib/blob/main/desktop/README.md">Guide</a></li>
@@ -1086,7 +1196,7 @@ body > footer { border-top: 1px solid var(--line); }
       </ul>
     </nav>
     <nav aria-labelledby="foot-read">
-      <h2 id="foot-read">Read</h2>
+      <p class="foot-h" id="foot-read">Read</p>
       <ul>
         <li><a href="/wiki/">Wiki</a></li>
         <li><a href="/blogs/">Blog</a></li>
@@ -1094,7 +1204,7 @@ body > footer { border-top: 1px solid var(--line); }
       </ul>
     </nav>
     <nav aria-labelledby="foot-code">
-      <h2 id="foot-code">Code</h2>
+      <p class="foot-h" id="foot-code">Code</p>
       <ul>
         <li><a href="https://github.com/sysevol-ai/CodeNib">GitHub</a></li>
         <li><a href="https://github.com/sysevol-ai/CodeNib/issues">Issues</a></li>

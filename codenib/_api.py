@@ -31,6 +31,10 @@ from __future__ import annotations
 #: each turn of a version took (``pairs``). 11: the board's cards (board/cards),
 #: kept with the notes, what a change may touch (``limits``), and a card done in
 #: several versions (``takes`` in the notes, board/takes).
-API_LEVEL = 11
+#: 12: a message to a thread whose change was merged carries it on
+#: (tasks/{id}/messages). An older server refuses it.
+#: 13: draft a pull request description for a change that has none
+#: (tasks/{id}/pull-request/draft).
+API_LEVEL = 13
 
 __all__ = ["API_LEVEL"]

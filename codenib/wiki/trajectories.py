@@ -464,6 +464,7 @@ def _task_thread(repo: Path, task: Any, light: bool) -> Thread:
         # picked one does not: no document is read against it.
         outcome="not picked" if task.take.get("picked") is False else task.status,
         session=str(getattr(task, "session", "") or ""),
+        title=task.title,
     )
     store = AnnotationStore(repo)
     for annotation_id in task.inputs:
@@ -526,6 +527,13 @@ def _tasks(repo: Path) -> List[Any]:
         return TaskStore(repo).list()
     except Exception:  # noqa: BLE001 - a repository without tasks lists none
         return []
+
+
+def task_names(repo: Path | str) -> Dict[str, str]:
+    """What CodeNib's threads are called now, by thread key: those with a name
+    of their own, whatever their age and also while one runs."""
+
+    return {f"codenib:{t.id}": t.title for t in _tasks(Path(repo)) if t.title}
 
 
 def is_own_prompt(title: str) -> bool:

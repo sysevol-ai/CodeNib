@@ -239,13 +239,15 @@ def test_merge_needs_the_whole_change_and_a_local_wiki(
         accept(git_repo, done.id, mode="squash")
 
 
-FAKE_GH = textwrap.dedent("""
+FAKE_GH = textwrap.dedent(
+    """
     import json, os, sys
     from pathlib import Path
     Path(os.environ["FAKE_GH_LOG"]).write_text(json.dumps(
         {"argv": sys.argv[1:], "cwd": os.getcwd()}))
     print("https://github.com/acme/calc/pull/7")
-    """)
+    """
+)
 
 
 def test_a_pull_request_pushes_the_branch_and_keeps_the_worktree(
@@ -313,7 +315,8 @@ def test_a_pull_request_says_what_the_person_confirmed(
 
     words = pull_request_words(git_repo, done.id)
 
-    assert words == {"title": "fix: add", "body": "It subtracted.", "opened": ""}
+    told = {"title": "fix: add", "body": "It subtracted.", "opened": ""}
+    assert words == {**told, "on": "", "into": ""}
     assert git(git_repo, "ls-remote", "origin") == ""  # nothing is pushed yet
     said = []
 

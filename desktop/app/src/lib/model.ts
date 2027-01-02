@@ -208,7 +208,12 @@ export interface Task {
     pages?: { id: string; title?: string; files?: string[]; builds?: string[]; doc?: boolean; sections?: string[] }[];
     /** The last follow-up changed something of its own, shown apart. */
     turn?: boolean;
+    /** The commit that merged it into the person's branch, and that branch. */
+    merged?: string;
+    merged_into?: string;
   };
+  /** The changes it had merged before the one it works on now, oldest first. */
+  landed?: { commit: string; into?: string }[];
   /** A change task's own worktree, while it has one. */
   worktree?: string;
   /** Set while that worktree is put away because the thread was idle. */
@@ -217,6 +222,8 @@ export interface Task {
   base?: string;
   /** The agent session the task continues in. */
   session?: string;
+  /** The last step its agent knows, when another one worked after it; -1 else. */
+  heard_to?: number;
   /** Set once the change was pushed and a pull request opened. */
   pull_request?: string;
   /** The subagents of its last run, in the order they were started. */
@@ -589,14 +596,26 @@ export function isAnswer(task: Task, annotations: Annotation[]): boolean {
 /** What the service records for an agent the person stopped. */
 export const STOPPED = "stopped by you";
 
+/** A change the person merged into the checkout it was asked in. Not one
+ *  that went into the change it was forked from, one applied hunk by hunk,
+ *  one with a pull request, or one asked on a branch. */
+function wasMerged(task: Task, annotations: Annotation[]): boolean {
+  if (task.status !== "done" || task.worktree || task.pull_request || !task.diff?.merged) return false;
+  return !annotations.some((a) => task.inputs.includes(a.id) && a.on.at?.startsWith("branch:"));
+}
+
 /** Whether a message carries the task on, in its agent's own session: one
- *  with a worktree, or a request that changed nothing, whose worktree is made
- *  anew (it was answered, or stopped before it touched a file). */
+ *  with a worktree, or one whose worktree is made anew. That is a request
+ *  that changed nothing (it was answered, or stopped before it touched a
+ *  file), and a change the person merged, which starts another on their
+ *  code as it is now. */
 export function takesMessages(task: Task, annotations: Annotation[]): boolean {
   if (task.kind !== "change") return false;
   // The service says to bring it back first: no new task is made of it.
   if (task.take?.picked === false) return true;
   if (task.worktree) return true;
+  // Handed to another agent since, it has no session yet and still goes on.
+  if (wasMerged(task, annotations)) return !!task.session || (task.heard_to ?? -1) >= 0;
   if (task.status === "failed" && task.error === STOPPED)
     return !!task.session && annotations.filter((a) => task.inputs.includes(a.id)).every((a) => a.kind === "request");
   return task.status === "done" && isAnswer(task, annotations);
@@ -826,6 +845,12 @@ export function ago(iso: string): string {
   if (hours < 24) return `${hours} h`;
   const days = Math.round(hours / 24);
   return days === 1 ? "Yesterday" : `${days} days`;
+}
+
+/** The same in a sentence: "12 h ago", "just now", "yesterday". */
+export function since(iso: string): string {
+  const a = ago(iso);
+  return a === "now" ? "just now" : a === "Yesterday" ? "yesterday" : a ? `${a} ago` : "";
 }
 
 /** What a merge says: where it went, and the documents that link to the code
