@@ -42,7 +42,9 @@ jobs:
     # signed ad hoc and macOS asks once before the app first opens.
     name: Build the macOS app
     runs-on: macos-15
-    timeout-minutes: 60
+    # The window check is half of it: it looks at each of its first steps in two
+    # sizes of window, and ends at the first set that has findings.
+    timeout-minutes: 90
     env:
       DEVELOPER_ID: ${{ github.event_name != 'pull_request' && secrets.APPLE_CERTIFICATE != '' }}
     outputs:

@@ -46,8 +46,6 @@ export function RenameTask({ repo, task: id, onClose }: { repo: string; task: st
         >
           <Input
             autoFocus
-            // It opens selected: keep the words readable on the app's selection tint.
-            className="selection:text-foreground"
             value={text}
             maxLength={200}
             placeholder={task ? taskWords(task, annotations) : ""}

@@ -121,15 +121,20 @@ export function Origin({
   const shown = !!answer || !!error || waiting;
   // Below the lines, or above them when there is more room there.
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const { width, height } = el.getBoundingClientRect();
-    const { left, top, bottom } = asking.box;
-    const below = window.innerHeight - bottom - 18;
-    setSpot({
-      left: Math.max(12, Math.min(left, window.innerWidth - width - 12)),
-      top: height <= below || below > top - 60 ? Math.max(48, Math.min(bottom + 6, window.innerHeight - height - 12)) : Math.max(48, top - height - 6),
-    });
+    const place = () => {
+      const el = ref.current;
+      if (!el) return;
+      const { width, height } = el.getBoundingClientRect();
+      const { left, top, bottom } = asking.box;
+      const below = window.innerHeight - bottom - 18;
+      setSpot({
+        left: Math.max(12, Math.min(left, window.innerWidth - width - 12)),
+        top: height <= below || below > top - 60 ? Math.max(48, Math.min(bottom + 6, window.innerHeight - height - 12)) : Math.max(48, top - height - 6),
+      });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
   }, [asking, answer, error, shown]);
   const here = answer !== null;
   useEffect(() => {
@@ -231,7 +236,7 @@ export function Origin({
                       <button
                         key={n}
                         type="button"
-                        className="origin-ref"
+                        className="sb-link origin-ref"
                         title={`Open #${n} on GitHub`}
                         onClick={() => void backend.openExternal(`https://github.com/${remote}/issues/${n}`)}
                       >
@@ -253,7 +258,7 @@ export function Origin({
               {uses.places.map((p) => (
                 <button key={`${p.path}:${p.line}`} type="button" className="origin-row" title={`${p.path}:${p.line}`} onClick={() => jump(p.path, p.line)}>
                   <Coloured as="code" html={highlightLines(p.text, p.path)[0] ?? ""} />
-                  <span className="origin-at">
+                  <span className="origin-at mono">
                     {tail(p.path)}:{p.line}
                   </span>
                 </button>

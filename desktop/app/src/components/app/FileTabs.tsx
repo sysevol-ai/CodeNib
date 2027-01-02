@@ -47,8 +47,28 @@ export function FileTabs({ repo, file, checkout, tools, children }: {
     fileOpened(place, file, before.current.place === place ? before.current.file : undefined);
     return () => void (before.current = { place, file });
   }, [place, file]);
+  // The open file's tab is in sight, and stays so when the strip gets narrower:
+  // the panel beside the file takes its room a moment after the file is there.
   useEffect(() => {
-    row.current?.querySelector(".is-on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const strip = row.current;
+    if (!strip) return;
+    // Where there are more, the strip fades: a name is not cut at a letter.
+    const edges = () => {
+      const [left, right] = [strip.scrollLeft > 1, strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1];
+      strip.dataset.more = left && right ? "both" : left ? "left" : right ? "right" : "no";
+    };
+    const show = () => {
+      strip.querySelector(".is-on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      edges();
+    };
+    show();
+    const sizes = new ResizeObserver(show);
+    sizes.observe(strip);
+    strip.addEventListener("scroll", edges, { passive: true });
+    return () => {
+      sizes.disconnect();
+      strip.removeEventListener("scroll", edges);
+    };
   }, [place, file, tabs.length]);
   const docs = data[repo]?.tree?.docs ?? [];
   const show = (t: string) => go(viewOf(repo, t, docs, checkout));

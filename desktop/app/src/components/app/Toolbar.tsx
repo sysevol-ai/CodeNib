@@ -62,6 +62,7 @@ export function Toolbar({
   parts,
   onCrumb,
   path,
+  within,
   onPath,
   tools,
   trail,
@@ -71,6 +72,8 @@ export function Toolbar({
   /** A file's path, shown whole in place of *parts*: the path and the symbol
    *  after it are one button, as an editor's are. */
   path?: string;
+  /** What it is read from, said before its path: a thread's name or a branch's. */
+  within?: string;
   onPath?: () => void;
   /** Where the view puts its own small tools, and what follows the path. */
   tools?: Ref<HTMLSpanElement>;
@@ -109,8 +112,16 @@ export function Toolbar({
       <div className="toolbar-path">
         {path ? (
           <button type="button" className="crumb-pick path-whole" title={path} onClick={onPath}>
+            {within && !beside && (
+              <>
+                <span className="path-within">{within}</span>
+                <span className="crumb-sep" aria-hidden="true">
+                  ›
+                </span>
+              </>
+            )}
             {/* Beside a conversation there is room for its name. */}
-            <span>{beside ? path.split("/").pop() : path}</span>
+            <span className="path-file">{beside ? path.split("/").pop() : path}</span>
             <span ref={trail} className="crumb-trail" />
             <ChevronDown className="crumb-more" aria-hidden="true" />
           </button>

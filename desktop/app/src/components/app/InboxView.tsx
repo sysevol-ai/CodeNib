@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { goesOn } from "@/hooks/use-box";
 import { backend, message } from "@/lib/backend";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -31,6 +32,7 @@ import {
 import { byRecency, needsIn, projectKey, projectsOnce } from "@/lib/machines";
 import { checkoutOf } from "@/lib/places";
 import { repoPath, threadView, useStore, type RepoData } from "@/lib/store";
+import { Markdown } from "./markdown";
 import { StepList, useTaskEvents } from "./TaskPane";
 import { tally } from "@/lib/takes";
 import { canStop, useArchive } from "@/lib/archive";
@@ -161,7 +163,7 @@ function DocRow({ repo, repoName, update }: { repo: string; repoName: string; up
           {[
             repoName,
             isFix ? "" : threadSource(update.thread.source),
-            update.status !== "needs_review" ? agentName(update.agent) : isFix ? "" : files,
+            update.status === "needs_review" ? (isFix ? "" : files) : `${isFix ? "" : "read by "}${agentName(update.agent)}`,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -587,7 +589,8 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
         )}
         {says && <p className="inbox-sub">{says}</p>}
 
-        <TabsContent value="list" className="inbox-list">
+        {/* Its rows take the keyboard: the list as a whole is no stop of its own. */}
+        <TabsContent value="list" className="inbox-list" tabIndex={-1}>
           {threadsWaiting > 0 && (
             <section className="inbox-group" aria-label="GitHub threads">
               <h2 className="inbox-group-head">
@@ -597,18 +600,24 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
                 ...waitingDrafts(inbox).map((draft) => (
                   <div key={`${repo}:draft:${draft.id}`} className="task-row thread-draft">
                     <StatusMark status="needs" />
-                    <span className="task-main">
+                    <div className="task-main">
                       <span className="task-title">
                         {draft.kind === "question" ? "A question for you on" : "A reply drafted on"} #{draft.thread}
                       </span>
                       <span className="task-where">
-                        {repoName} · {draft.kind === "question" ? "the agent needs an answer" : "not sent: nothing reaches GitHub until you send it"}
+                        <span className="task-what is-needs">
+                          {draft.kind === "question" ? "The agent needs an answer" : "Not sent: nothing reaches GitHub until you send it"}
+                        </span>
+                        {repoName}
                       </span>
-                      <span className="thread-text">{draft.text}</span>
-                    </span>
-                    <span className="thread-actions">
-                      {draftActs(repo, draft)}
-                    </span>
+                      <div className="thread-text note-md" ref={goesOn} tabIndex={0} role="region" aria-label="The draft">
+                        <Markdown text={draft.text} />
+                      </div>
+                      <div className="thread-actions">
+                        {draftActs(repo, draft)}
+                      </div>
+                    </div>
+                    <span className="task-age">{ago(draft.created)}</span>
                   </div>
                 )),
                 ...inbox.tickets
@@ -624,13 +633,14 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
                       <span className="task-main">
                         <span className="task-title">{ticket.title || ticket.thread}</span>
                         <span className="task-where">
+                          <span className="task-what is-needs">
+                            {ticket.unread} new {ticket.unread === 1 ? "post" : "posts"}
+                          </span>
                           {repoName} · {ticket.kind === "pull_request" ? "pull request" : "issue"} #{ticket.thread}
                         </span>
                       </span>
-                      <span className="task-what is-needs">
-                        {ticket.unread} new {ticket.unread === 1 ? "post" : "posts"}
-                      </span>
                       <span className="task-age">{ago(ticket.updated)}</span>
+                      <ExternalLink className="task-chev" aria-hidden="true" />
                     </button>
                   )),
               ])}
@@ -651,10 +661,10 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
                 <p className="inbox-lessons">
                   {lessons.length} {lessons.length === 1 ? "lesson" : "lessons"} written ·{" "}
                   {lessonThreads === 0
-                    ? "no thread on their code read since"
-                    : `${lessonThreads} later ${lessonThreads === 1 ? "thread" : "threads"} on their code, ${
+                    ? `no thread on ${lessons.length === 1 ? "its" : "their"} code read since`
+                    : `${lessonThreads} later ${lessonThreads === 1 ? "thread" : "threads"} on ${lessons.length === 1 ? "its" : "their"} code, ${
                         lessonsHit === 0
-                          ? "none hit one again"
+                          ? `none hit ${lessons.length === 1 ? "it" : "one"} again`
                           : `${lessonsHit} ${lessonsHit === 1 ? "lesson" : "lessons"} hit again`
                       }`}
                 </p>
@@ -715,11 +725,10 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
                           {thread.requests === 1 ? "request" : "requests"}
                         </span>
                       </span>
+                      <span className="task-age">{ago(thread.updated)}</span>
                       <Button size="sm" variant="ghost" onClick={() => void readThread(repo, thread)}>
                         Look for doc edits
                       </Button>
-                      <span className="task-age">{ago(thread.updated)}</span>
-                      <span aria-hidden="true" />
                     </div>
                   ))}
                 </details>
@@ -744,17 +753,18 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
                   <span className="task-main">
                     <span className="task-title">Improve “{revision.quote.slice(0, 70)}”</span>
                     <span className="task-where">
+                      <span className={revision.status === "needs_review" ? "task-what is-needs" : "task-what"}>
+                        {revision.status === "needs_review"
+                          ? "Review the paragraph"
+                          : revision.status === "working"
+                            ? "Writing"
+                            : "Did not finish"}
+                      </span>
                       {repoName} · {revision.page_title} · {agentName(revision.agent)}
                     </span>
                   </span>
-                  <span className={revision.status === "needs_review" ? "task-what is-needs" : "task-what"}>
-                    {revision.status === "needs_review"
-                      ? "Review the paragraph"
-                      : revision.status === "working"
-                        ? "Writing"
-                        : "Did not finish"}
-                  </span>
-                  <span className="task-age" />
+                  <span className="task-age">{ago(new Date(revision.created * 1000).toISOString())}</span>
+                  <ChevronRight className="task-chev" aria-hidden="true" />
                 </button>
               ))}
             </section>
@@ -801,7 +811,7 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
           />
         </TabsContent>
 
-        {showsAway && <div className="inbox-list">
+        {showsAway && <div className="inbox-list inbox-group">
           {archived.map((a) => (
             <div key={`${a.repo}:${a.ids[0]}`} className="task-row doc-thread">
               <StatusMark status={a.need} />
@@ -831,7 +841,7 @@ export function InboxView({ project, away: showsAway }: { project?: string; away
                 {read.kind === "question" ? "The agent needs an answer." : "Nothing reaches GitHub until you send it."}
               </DialogDescription>
             </DialogHeader>
-            <p className="draft-text">{read.text}</p>
+            <div className="draft-text note-md" ref={goesOn} tabIndex={0} role="region" aria-label="The draft"><Markdown text={read.text} /></div>
             <DialogFooter>{draftActs(reading.repo, read)}</DialogFooter>
           </DialogContent>
         </Dialog>
@@ -848,7 +858,7 @@ function TaskSteps({ row, onOpen, onPlace }: { row: Row; onOpen: () => void; onP
   return (
     <div className="task-steps">
       <StepList
-        className="inbox-steps"
+        className="ag-steps inbox-steps"
         events={events} saying={saying} doing={doing}
         missing={missing}
         running={running}

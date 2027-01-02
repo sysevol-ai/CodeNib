@@ -40,6 +40,21 @@ function Name({ name }: { name: string }) {
   );
 }
 
+/** A file in a row of its own: its name, and its folder while there is room. */
+export function FileLabel({ path }: { path: string }) {
+  const { name, folder } = splitPath(path);
+  return (
+    <>
+      <Name name={name} />
+      {folder && (
+        <span className="tv-dir">
+          <span>{folder}</span>
+        </span>
+      )}
+    </>
+  );
+}
+
 interface Rows {
   files: Changed[];
   shown?: string | null;
@@ -48,7 +63,6 @@ interface Rows {
 }
 
 function FileRow({ file, inside, shown, open, onPick }: Omit<Rows, "files"> & { file: Changed; inside?: boolean }) {
-  const { name, folder } = splitPath(file.path);
   return (
     <li>
       <button
@@ -59,8 +73,7 @@ function FileRow({ file, inside, shown, open, onPick }: Omit<Rows, "files"> & { 
         onClick={() => onPick(file.path)}
         title={`${file.path}: ${file.added} added, ${file.deleted} removed`}
       >
-        <Name name={name} />
-        {!inside && folder && <span className="tv-dir">{folder}</span>}
+        {inside ? <Name name={splitPath(file.path).name} /> : <FileLabel path={file.path} />}
         <span className="tv-count">
           {/* A side nothing happened on is not worth its room. */}
           {(file.added > 0 || !file.deleted) && <span className="is-add">+{short(file.added)}</span>}

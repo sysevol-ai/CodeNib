@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import { goesOn } from "@/hooks/use-box";
 import { splitAbout } from "@/lib/agent";
 import type { Annotation, TaskEvent } from "@/lib/model";
 import { addedName, wordsOnly } from "@/lib/pictures";
@@ -41,12 +42,14 @@ export function TalkContents({ task, first, events }: { task: string; first?: An
   );
   const here = useRef<HTMLLIElement>(null);
   useEffect(() => {
-    // Only this list scrolls, never the pane around it.
+    // Only this list scrolls, never the pane around it. The one before it or
+    // after it shows too: where the list goes on, its last row fades.
     const row = here.current;
     const list = row?.parentElement;
     if (!row || !list) return;
-    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
-    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+    const [before, after] = [row.offsetTop - row.offsetHeight, row.offsetTop + 2 * row.offsetHeight];
+    if (before < list.scrollTop) list.scrollTop = before;
+    else if (after > list.scrollTop + list.clientHeight) list.scrollTop = after - list.clientHeight;
   }, [at]);
   if (turns.length < 2) return null;
   const all = folded.size > 0;
@@ -58,7 +61,7 @@ export function TalkContents({ task, first, events }: { task: string; first?: An
           {all ? <ChevronsUpDown /> : <ChevronsDownUp />}
         </IconButton>
       </h3>
-      <ul>
+      <ul ref={goesOn}>
         {turns.map((t) => (
           <li key={t.turn} ref={t.turn === at ? here : undefined}>
             <button type="button" className={cn("tv-file", t.turn === at && "is-on")} aria-current={t.turn === at || undefined} title={wordsOnly(t.whole).slice(0, 400)} onClick={() => goToTurn(task, t.turn)}>

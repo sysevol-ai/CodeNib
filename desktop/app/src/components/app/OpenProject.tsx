@@ -124,12 +124,22 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
     const { dir } = await backend.listHostFolders(machine, "~");
     return `${machine}:${dir.replace(/\/$/, "")}${folder.slice(1)}`;
   };
+  // The one that the box waits for. Stopped, it may take minutes more to end on
+  // the machine, as an install does: the box is free again at once.
+  const waits = useRef(0);
+  const stop = () => {
+    waits.current++;
+    stopPlacing(run);
+    setBusy("");
+  };
   /** The project *name* goes there: one of GitHub's, or a new one. */
   const putThere = async (name: string, what: { slug?: string; fresh?: boolean }) => {
     if (busy) return;
+    const mine = ++waits.current;
     setAsked(name);
     setBusy(what.fresh ? `Creating ${name}…` : `Getting ${name}…`);
     const made = await placeProject(`open:${machine}:${name}`, what, { alias: machine, folder: copyAt(name) });
+    if (mine !== waits.current) return;
     setBusy("");
     if (!made) return;
     go({ kind: "start", repo: made.path });
@@ -160,7 +170,7 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
       <LoaderCircle className="status-spin" />
       <span>{placing?.state === "going" ? howFar(placing, asked, naming) : busy}</span>
       {placing?.state === "going" && (
-        <button type="button" className="sb-link" onClick={() => stopPlacing(run)}>
+        <button type="button" className="sb-link" onClick={stop}>
           Cancel
         </button>
       )}
@@ -263,6 +273,7 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
               {known.map((project) => {
                 const { repo: r, all, on } = project;
                 const missing = picked !== null && all.length > 0 && !on.includes(machine || THIS_MAC);
+                const says = missing ? `not on ${machine || THIS_MAC} yet` : all.length > 1 ? all.map((c) => c.host).join(", ") : "";
                 return (
                 <CommandItem
                   key={r.path}
@@ -272,7 +283,7 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
                   <Folder />
                   <span className="op-name">{r.name}</span>
                   <span className="op-what">
-                    <bdi>{missing ? `not on ${machine || THIS_MAC} yet` : all.length > 1 ? all.map((c) => c.host).join(", ") : home(r.path)}</bdi>
+                    <bdi className={says ? undefined : "mono"}>{says || home(r.path)}</bdi>
                   </span>
                 </CommandItem>
                 );

@@ -43,11 +43,13 @@ export function taskEnv(
   if (!task) return null;
   const own = checkouts.find((c) => c.task === task.id.toUpperCase());
   if (task.worktree || own) {
-    const branch = task.branch ?? own?.branch ?? (task.worktree ?? own?.path ?? "").split("/").pop() ?? "worktree";
+    // A record's branch is empty once its worktree is given up, a moment before
+    // the list of checkouts says so.
+    const branch = task.branch || own?.branch || (task.worktree || own?.path || "").split("/").pop() || "worktree";
     return {
       worktree: true,
       label: shortBranch(branch),
-      full: [branch, task.worktree ?? own?.path].filter(Boolean).join("\n"),
+      full: [branch, task.worktree || own?.path].filter(Boolean).join("\n"),
       host: own?.alias ?? repoAlias,
     };
   }

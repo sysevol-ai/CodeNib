@@ -1,6 +1,7 @@
 import { ArrowUp, Square, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { WriterId } from "@/lib/backend";
+import { useHeight, useHint } from "@/hooks/use-box";
 import type { Waiting } from "@/lib/followUp";
 import { cn } from "@/lib/utils";
 import { askIn } from "./AskBox";
@@ -40,7 +41,6 @@ export function Composer({
   chips,
   options,
   foot,
-  width,
   settings,
   className,
 }: {
@@ -51,7 +51,8 @@ export function Composer({
   text: string;
   setText: (text: string | ((was: string) => string)) => void;
   box: RefObject<HTMLTextAreaElement | null>;
-  placeholder: string;
+  /** What the empty box says, or the same ever shorter for a narrow one. */
+  placeholder: string | string[];
   /** Not to type in yet, as while the repository opens. */
   disabled?: boolean;
   /** Something is being sent right now. */
@@ -80,19 +81,13 @@ export function Composer({
   foot?: ReactNode;
   /** What `/model`, `/effort` and `/mode` change. */
   settings?: Settings;
-  /** The box's width when that can change, to fit its height again. */
-  width?: number;
   className?: string;
 }) {
   const pics = usePastedPictures({ repo, thread, text, setText });
   const { words, setWords } = pics;
   const menu = useComposerMenu({ repo, agent, text: words, setText: setWords, box, settings });
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, TALLEST)}px`;
-  }, [box, words, width]);
+  useHeight(box, words, TALLEST);
+  const hint = useHint(box, typeof placeholder === "string" ? [placeholder] : placeholder);
   // What is sent is what the box holds then, with the pictures that came.
   const latest = useRef({ text, canSend, onSend, onFork });
   latest.current = { text, canSend, onSend, onFork };
@@ -180,7 +175,7 @@ export function Composer({
         onPaste={pics.onPaste}
         disabled={disabled}
         aria-label="Message to the agent"
-        placeholder={placeholder}
+        placeholder={hint}
         onChange={(e) => {
           setWords(e.target.value);
           if (asks) setWriting(true);

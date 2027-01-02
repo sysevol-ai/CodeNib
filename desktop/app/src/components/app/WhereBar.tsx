@@ -44,7 +44,7 @@ export function Pick({ icon, label, title, children, box, disabled, onOpen }: { 
   );
 }
 
-export function Choice({ on, icon, label, detail, onPick, disabled }: { on: boolean; icon?: ReactNode; label: string; detail?: string; onPick: () => void; disabled?: boolean }) {
+export function Choice({ on, icon, label, detail, onPick, disabled }: { on: boolean; icon?: ReactNode; label: string; detail?: ReactNode; onPick: () => void; disabled?: boolean }) {
   return (
     <DropdownMenuItem onSelect={onPick} disabled={disabled}>
       <Check className="wb-check" data-on={on ? "yes" : "no"} />

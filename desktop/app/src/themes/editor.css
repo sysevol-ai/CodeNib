@@ -12,6 +12,9 @@
   display: flex;
   align-items: center;
   min-width: 0;
+  /* The first place's key begins 5px before its word. */
+  margin-left: -5px;
+  padding-left: 5px;
   overflow: hidden;
   font-size: 13px;
 }
@@ -33,7 +36,7 @@
 }
 
 /* A switch is seen by its fill, so its own edge keeps that distance. */
-.toolbar-tools > .seg {
+:is(.toolbar-tools, .toolbar-own) > .seg {
   margin-right: 5px;
 }
 
@@ -76,10 +79,6 @@
 
 .icon-tool {
   margin-left: 8px;
-}
-
-.crumb-sep {
-  margin: 0 2px;
 }
 
 .crumb-trail {
@@ -168,18 +167,15 @@
   min-height: 0;
 }
 
-.file-wait {
-  padding: 24px;
-  color: var(--muted-ink);
-  font-size: 13px;
-}
-
 .fe-strip {
   flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 8px 4px 16px;
+  box-sizing: border-box;
+  /* As the line that finds, which stands in the same place. */
+  min-height: var(--bar);
+  padding: 5px 8px 5px 16px;
   border-bottom: 1px solid var(--line-soft);
   font-size: 13px;
   color: var(--muted-ink);
@@ -190,8 +186,10 @@
 }
 
 .fe-strip button {
-  padding: 2px 8px;
-  border-radius: 6px;
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
   color: var(--ink);
 }
 
@@ -204,17 +202,27 @@
   display: flex;
   align-items: start;
   max-height: 40%;
-  padding: 8px 8px 8px 16px;
-  overflow: auto;
+  padding: 0 8px 0 16px;
   border-bottom: 1px solid var(--line-soft);
 }
 
-.file-drawer > .hist {
+/* The list scrolls, and the key that puts it away stays. */
+.file-past {
   flex: 1;
+  align-self: stretch;
   min-width: 0;
+  padding-block: 8px;
+  overflow: auto;
+}
+
+.file-past > .hist {
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.file-drawer > button {
+  margin-top: 8px;
 }
 
 /* ---------- the task beside a file: left of it, next to the sidebar ---------- */
@@ -250,7 +258,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 8px;
+  padding: 0 8px 0 12px;
   border-bottom: var(--frame) solid var(--line);
 }
 
@@ -264,8 +272,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 6px;
-  border-radius: 6px;
+  height: 24px;
+  /* The name is on the edge of the words under it. */
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
   font-size: 13px;
   color: var(--ink);
   text-align: left;
@@ -296,7 +307,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 0 14px;
+  /* The page's edge, as in the main column: marks from 24px, words at 48. */
+  padding: 0 14px 0 24px;
 }
 
 .ag-start {
@@ -327,11 +339,6 @@
   padding: 18px max(24px, 100% - 860px) var(--foot) 24px;
   gap: 12px;
   font-size: 14px;
-}
-
-.tv-events .tp-say {
-  font-size: 14px;
-  line-height: 22px;
 }
 
 .tp-events:focus {
@@ -369,22 +376,34 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 13px;
+  line-height: 20px;
   color: var(--muted-ink);
 }
 
-.ag-note {
-  margin-bottom: 14px;
+.ag-about:hover {
+  color: var(--ink);
 }
 
+/* Its words on the page's edge; its mark, where it has one, in the 24px
+   before them. The line of its keys, seen when it is pointed at, is most of
+   the room before the next. */
+.ag-note {
+  margin-bottom: 8px;
+  padding-left: 24px;
+}
+
+/* What waits for the person, over the line they write on: a row whose words
+   stand where the thread's do, its ground 8px out. */
 .ag-diff {
   flex: none;
   display: flex;
   justify-content: space-between;
-  margin: 0 12px 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  gap: 16px;
+  margin: 0 -8px 0 16px;
+  padding: 2px 8px;
+  border-radius: 4px;
   font-size: 13px;
+  line-height: 20px;
   color: var(--ink-2);
 }
 
@@ -454,7 +473,7 @@
 .ag-box:not(.tv-box) > .ag-row:last-child > .ag-foot {
   order: 3;
   grid-column: 2 / -1;
-  margin-left: -4px;
+  margin-left: -8px;
 }
 
 .ag-box:not(.tv-box) > textarea {
@@ -469,6 +488,7 @@
 .ag-box > .ag-row:not(:last-child) {
   order: 2;
   grid-column: 2 / -1;
+  margin-left: -8px;
 }
 
 .ag-box:focus-within::before,
@@ -495,7 +515,6 @@
 }
 
 .ag-box textarea::placeholder {
-  color: var(--muted-ink);
   /* A hint never makes the prompt taller. */
   white-space: nowrap;
   overflow: hidden;
@@ -534,7 +553,9 @@
   color: var(--muted-ink);
 }
 
-.ag-chip-quote {
+/* The words picked give way before the name of the page they are on. */
+.ag-chip > .ag-chip-quote {
+  flex: 0 1000000 auto;
   color: var(--muted-ink);
 }
 
@@ -671,11 +692,6 @@
   color: var(--muted-ink);
 }
 
-.ag-menu-label mark {
-  background: none;
-  color: var(--nib);
-}
-
 .ag-menu-item > svg[data-off] {
   visibility: hidden;
 }
@@ -733,8 +749,9 @@
 }
 
 /* ---------- the side panes: toggles ---------- */
+/* After it the name in the bar is on the page's edge, 48px in. */
 .toolbar > .pane-toggle:first-child {
-  margin-left: -6px;
+  margin-left: -4px;
 }
 
 /* A pane's toggle stays quiet while the pane is open: the pane shows it. */
@@ -769,10 +786,8 @@
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 8px;
-  row-gap: 2px;
-  padding: 6px 8px;
-  border-radius: 6px;
+  gap: 0 8px;
+  padding: 4px 8px;
   text-align: left;
   color: var(--ink-2);
 }
@@ -848,7 +863,6 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-family: var(--font-mono);
 }
 
 .tlist-env-host {
@@ -918,11 +932,12 @@
 }
 
 .nt-sent .status-spin,
+.nt-going .status-spin,
 .start-opening .status-spin {
   flex: none;
   width: 14px;
   height: 14px;
-  margin-top: 3px;
+  margin: 3px 1px 0;
 }
 
 .start-opening .opening-lines {
@@ -1022,12 +1037,7 @@
 
 .fork-pick:hover {
   color: var(--ink);
-  background: var(--line-soft);
-}
-
-.fork-pick[aria-pressed="true"] {
-  color: var(--nib);
-  background: var(--nib-soft);
+  background: var(--hover);
 }
 
 .nt-note {
@@ -1086,13 +1096,6 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-}
-
-.nt-going .status-spin {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin-top: 3px;
 }
 
 .nt-state {
