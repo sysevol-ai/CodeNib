@@ -195,6 +195,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Changed
 
+- In the Mac app the line at the top of a long thread no longer counts and lists
+  your messages while the side pane shows them under *In this thread*.
 - Claude Code, Codex and Antigravity show their logos wherever the Mac app names
   the agent to choose: under a new thread, at a thread's foot, when forking, in
   a reply on a Wiki page, and in Accounts.
