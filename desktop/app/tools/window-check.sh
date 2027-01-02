@@ -1555,7 +1555,9 @@ print(json.dumps([
                f" && {coloured('.doc-told .doc-look', '--warn')} && {coloured('.doc-edit .doc-look', '--warn')}"},
     {"name": "14wf1-skip", "click": ".doc-edit .rv-seen", "settle": 300,
      "expect": f"{keys('Write 1 of 2 to the docs', 'Discard')} && document.querySelectorAll('.doc-edit.is-skipped').length === 1"},
-    {"name": "14wf2-fix", "run": opened({"kind": "docupdate", "id": "f1"}), "wait": ".doc-edit", "timeout": 20000, "settle": 500,
+    # The old page has .doc-edit too. Wait for the broken reference in the
+    # new proposal before checking its text and actions.
+    {"name": "14wf2-fix", "run": opened({"kind": "docupdate", "id": "f1"}), "wait": ".doc-told li >> text=pricing.total_of", "timeout": 20000, "settle": 500,
      "expect": f"{edge('.review-title', '.doc-told p', '.doc-told li', '.doc-why')} && {keys('Write it to the docs', 'Discard')}"
                " && !/`/.test([...document.querySelectorAll('.doc-look')].map((e) => e.textContent).join())"},
     {"name": "14wf3-failed", "run": opened({"kind": "docupdate", "id": "p3"}), "wait": ".review-failed", "timeout": 20000, "settle": 500,
