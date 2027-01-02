@@ -730,8 +730,8 @@ def dispatch(
 
     ``limits`` are what the change may touch and has to pass (see ``limits``).
     ``take`` marks one of several tries at a card, all of which start from the
-    commit ``base`` (see ``takes``); ``compares`` one that reads the answers of
-    such tries against each other, on those same files.
+    commit ``base`` (see ``takes``); ``compares`` one that reads such tries
+    against each other, on those same files.
     """
 
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)

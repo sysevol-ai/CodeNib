@@ -271,3 +271,22 @@ def test_answers_are_compared_as_part_of_their_card(client: TestClient) -> None:
     assert none.status_code == 200, none.text
     shown = client.get(f"{URL}/annotations").json()["tasks"]
     assert next(t for t in shown if t["id"] == done["id"])["status"] == "done"
+
+
+def test_a_card_has_its_versions_compared_by_itself(client: TestClient) -> None:
+    refused = {"text": "What is in src?", "takes": [{}], "compare": {"mode": "plan"}}
+    assert client.post(f"{URL}/board/cards", json=refused).status_code == 422
+    card = _card(client, "What is in src?", takes=[{}], compare={"mode": "auto"})
+    assert _cards(client)[0]["compare"]["mode"] == "auto"
+    _done(client, card)
+
+    deadline = time.time() + STUCK_SECONDS
+    found: list = []
+    while not found and time.time() < deadline:
+        shown = client.get(f"{URL}/annotations").json()["tasks"]
+        found = [t for t in shown if t["compares"]]
+        time.sleep(0.05)
+    done = _ended(client, found[0]["id"])
+    assert (done["status"], len(done["compares"]["versions"])) == ("done", 2)
+    shown = client.get(f"{URL}/annotations").json()["tasks"]
+    assert len([t for t in shown if t["compares"]]) == 1

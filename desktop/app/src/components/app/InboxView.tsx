@@ -116,7 +116,7 @@ function rowsOf(
       place,
       placeTitle:
         place.kind === "file" ? place.file : place.kind === "page" ? (titles.get(place.page) ?? place.page) : "",
-      what: compare && !hasEnded(compare) ? "Comparing the answers" : versions.length ? tally(versions, annotations) : what(task, need, annotations),
+      what: compare && !hasEnded(compare) ? "Comparing the versions" : versions.length ? tally(versions, annotations) : what(task, need, annotations),
       versions,
       age: ago(task.finished || task.created),
       docs: (d?.docUpdates?.proposals ?? []).filter(

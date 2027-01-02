@@ -543,7 +543,7 @@ def test_answers_are_compared_by_a_thread_of_its_own(
     assert "claude" not in told.lower() and "codex" not in told.lower()
 
 
-def test_only_two_answers_can_be_compared(git_repo: Path) -> None:
+def test_only_two_versions_can_be_compared(git_repo: Path) -> None:
     alone = _answers(git_repo, 1)[0]
     with pytest.raises(AnnotationError, match="not one of several"):
         takes.compare(git_repo, alone.id)
@@ -554,9 +554,93 @@ def test_only_two_answers_can_be_compared(git_repo: Path) -> None:
     with pytest.raises(AnnotationError, match="still being made"):
         takes.compare(git_repo, one.id)
     tasks.update(three.id, status="failed")
-    tasks.update(two.id, diff={"files": []}, status="needs_review")
-    with pytest.raises(AnnotationError, match="no two answers"):
-        takes.compare(git_repo, one.id)
+    wrong = {"diff": {"files": []}, "status": "needs_review"}
+    for why in (
+        {"checks": {"status": "failed"}},
+        {"checks": {}, "limits": {"outside": ["b.py"]}},
+        {"limits": {}, "error": "stopped"},
+    ):
+        tasks.update(two.id, **wrong, **why)
+        with pytest.raises(AnnotationError, match="no two versions"):
+            takes.compare(git_repo, one.id)
     assert (
         len([a for a in AnnotationStore(git_repo).list() if a.kind == "request"]) == 4
     )
+
+
+def _pair(repo: Path, agent: object, **how: object) -> list:
+    """A card two agents changed a file for, one of them Codex."""
+
+    card = board.add(repo, "Fix add", takes=[{"agent": "codex"}], **how)
+    return [_run(repo, task, agent) for task in board.start(repo, card.id)]
+
+
+def test_changes_are_compared_by_what_they_changed(git_repo: Path, fake_agent) -> None:
+    one, two = _pair(git_repo, fake_agent)
+    TaskStore(git_repo).update(
+        two.id, checks={"status": "passed", "command": "pytest", "summary": "3 passed"}
+    )
+    made = takes.compare(git_repo, one.id, mode="auto")
+    asked = AnnotationStore(git_repo).get(made.inputs[0])
+    assert asked.text == "Compare the 2 versions"
+
+    _run(git_repo, made, fake_agent)
+    told = fake_agent.prompt_path.read_text()
+    assert "Fix add" in told and "pytest: 3 passed" in told
+    assert "nothing was run on it" in told and told.count("+++ b/calc.py") == 2
+    assert f"git diff {one.base} <commit>" in told
+    for task in (one, two):
+        commit = _git(git_repo, "rev-parse", f"refs/heads/{task.branch}").strip()
+        assert f"Commit: {commit}\n" in told
+        # It can read them from where it works.
+        assert _git(Path(one.worktree), "show", f"{commit}:calc.py")
+    assert "codex" not in told.lower()
+
+
+def test_a_long_change_is_left_to_be_read_with_git(git_repo: Path, fake_agent) -> None:
+    one, two = _pair(git_repo, fake_agent)
+    patch = TaskStore(git_repo).run_dir(two.id) / "diff.patch"
+    patch.write_text("+x\n" * takes._MOST_PATCH)
+    told = takes.to_compare(git_repo, takes.compare(git_repo, one.id))
+    assert told.count("Too long to give here") == 1
+    assert told.count("+++ b/calc.py") == 1
+
+
+def test_a_card_has_its_versions_compared_once(git_repo: Path, fake_agent) -> None:
+    how = {"agent": "codex", "model": "m", "effort": "high", "mode": ""}
+    card = board.add(git_repo, "Fix add", takes=[{}], compare=how)
+    first, second = board.start(git_repo, card.id)
+    tasks = TaskStore(git_repo)
+
+    one = _run(git_repo, first, fake_agent)
+    assert takes.compare_once(git_repo, one.id) is None  # the other still works
+    two = _run(git_repo, second, fake_agent)
+    # One that did not pass may do better at another try.
+    tasks.update(two.id, checks={"status": "failed"})
+    assert takes.compare_once(git_repo, two.id) is None
+    tasks.update(two.id, checks={"status": "passed"})
+
+    made = takes.compare_once(git_repo, two.id)
+    assert made is not None and made.compares["versions"] == [one.id, two.id]
+    assert {k: getattr(made, k) for k in how} == how
+    _run(git_repo, made, fake_agent)
+    # Neither its own end nor another turn of a version does it again.
+    assert takes.compare_once(git_repo, made.id) is None
+    assert takes.compare_once(git_repo, one.id) is None
+    assert tasks.get(one.id).take["n"] == 1
+
+
+def test_nobody_compares_what_was_picked_or_not_asked_for(
+    git_repo: Path, fake_agent, monkeypatch
+) -> None:
+    one, two = _pair(git_repo, fake_agent)
+    assert takes.compare_once(git_repo, two.id) is None
+
+    made = takes.compare(git_repo, one.id)
+    stopped = []
+    monkeypatch.setattr(
+        "codenib.annotations.runner.stop_task",
+        lambda repo, task_id, state=None: stopped.append(task_id),
+    )
+    takes.pick_none(git_repo, one.id)
+    assert stopped == [made.id]

@@ -506,6 +506,8 @@ export interface Card extends Maker {
   limits: Limits;
   /** Who else does it, for the person to pick one; absent from an older CodeNib. */
   takes?: Maker[];
+  /** Who compares the results once all are done; empty for nobody. */
+  compare?: Partial<Maker>;
   created: string;
 }
 
@@ -629,7 +631,7 @@ export interface Lane {
   task: Task;
   /** In the order of the card; empty for a task on its own. */
   versions: Task[];
-  /** The thread that compares their answers, if the person asked for one. */
+  /** The thread that compares them, if there is one. */
   compare?: Task;
 }
 
@@ -639,7 +641,7 @@ export function versionsOf(tasks: Task[], card: string | undefined): Task[] {
   return tasks.filter((t) => t.take?.card === card).sort((a, b) => (a.take?.n ?? 0) - (b.take?.n ?? 0));
 }
 
-/** The latest thread that compares the answers of a card. */
+/** The latest thread that compares the versions of a card. */
 export function comparisonOf(tasks: Task[], card: string | undefined): Task | undefined {
   if (!card) return undefined;
   return tasks.filter((t) => t.compares?.card === card && t.status !== "rejected").sort((a, b) => b.id.localeCompare(a.id))[0];
@@ -670,7 +672,7 @@ export function laneNeed({ task, versions, compare }: Lane, annotations: Annotat
   const all = compare ? [...versions, compare] : versions;
   if (all.some((v) => v.status === "running" && v.asking?.length)) return "needs";
   if (!all.every(hasEnded)) return "working";
-  // A comparison that failed takes nothing from the answers.
+  // A comparison that failed takes nothing from the versions.
   const needs = all.map((v) => taskNeed(v, annotations)).filter((n, i) => i < versions.length || n === "needs");
   return needs.includes("needs") ? "needs" : needs.includes("failed") ? "failed" : "done";
 }

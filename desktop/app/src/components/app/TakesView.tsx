@@ -4,15 +4,15 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { AGENT_IDS, backend, message, type WriterId } from "@/lib/backend";
-import { agentProblem } from "@/lib/agentProblem";
+import { backend, message, type WriterId } from "@/lib/backend";
+import { comparers, comparing } from "@/lib/compareBy";
 import { beyondLimits, notVerified, whatFailed } from "@/lib/failed";
 import { agentName, comparisonOf, hasEnded, mergedNote, taskInput, taskTitle, threadRoot, versionsOf, type Annotation, type Task } from "@/lib/model";
 import { useAgentsAt } from "@/lib/machines";
 import { mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
-import { isShown, outcomeOf, pageName, sizeOf, tally, testsChanged, tookOf, worksAlone, type Outcome } from "@/lib/takes";
-import { effortLabel, taskEffort, taskMode, taskModel } from "@/lib/taskModel";
+import { isShown, outcomeOf, pageName, sizeOf, tally, testsChanged, tookOf, type Outcome } from "@/lib/takes";
+import { effortLabel } from "@/lib/taskModel";
 import { cn } from "@/lib/utils";
 import { AgentLogo } from "./AgentLogo";
 import { Markdown } from "./markdown";
@@ -54,12 +54,8 @@ function useTakes(repo: string) {
       act(() => post(`/tasks/${task.id}/accept`, { mode: "merge" }), mergedNote(task, target(task))),
     bringBack: (task: Task) => act(() => post(`/board/takes/${task.id}/back`)),
     takeNone: (task: Task) => act(() => post(`/board/takes/${task.id}/none`)),
-    /** Have an agent read the answers against each other. */
-    compare: (task: Task, agent: WriterId) => {
-      const mode = taskMode(agent);
-      const how = { agent, model: taskModel(agent), effort: taskEffort(agent), mode: worksAlone(mode) ? mode : "auto" };
-      return act(() => post(`/board/takes/${task.id}/compare`, how));
-    },
+    /** Have an agent read them against each other. */
+    compare: (task: Task, agent: WriterId) => act(() => post(`/board/takes/${task.id}/compare`, comparing(agent))),
     /** The answers were read: nothing of them waits any more. */
     read: (tasks: Task[]) =>
       act(async () => {
@@ -97,8 +93,8 @@ export function TakesView({ repo, card, tools }: { repo: string; card: string; t
   const answers = open.filter((t) => t.outcome === "answer");
   const onlyAnswers = answers.length > 1 && answers.length === open.length;
   const compared = comparisonOf(data[repo]?.notes?.tasks ?? [], card);
-  const comparing = !!compared && !hasEnded(compared);
-  const unread = [...answers.map((t) => t.task), ...(compared && !comparing ? [compared] : [])].filter((t) => {
+  const reading = !!compared && !hasEnded(compared);
+  const unread = [...answers.map((t) => t.task), ...(compared && !reading ? [compared] : [])].filter((t) => {
     const first = taskInput(t, annotations);
     return first && threadRoot(first, annotations).status !== "resolved";
   });
@@ -163,14 +159,14 @@ export function TakesView({ repo, card, tools }: { repo: string; card: string; t
         open.length > 0 &&
         createPortal(
           <div className="tv-actions">
-            {unread.length > 0 && !works && !comparing && answers.length === shown.length && (
+            {unread.length > 0 && !works && !reading && answers.length === shown.length && (
               <Button size="sm" disabled={busy} title="You are done with these answers: the card moves to Done" onClick={() => void read(unread)}>
                 <Check />
                 Done
               </Button>
             )}
-            {answers.length > 1 && !works && !comparing && (
-              <CompareBy repo={repo} versions={answers.map((t) => t.task)} again={!!compared} disabled={busy} onPick={(agent) => void compare(every[0], agent)} />
+            {shown.length > 1 && !works && !reading && (
+              <CompareBy repo={repo} versions={shown.map((t) => t.task)} again={!!compared} disabled={busy} onPick={(agent) => void compare(every[0], agent)} />
             )}
             {/* Of answers there is none to take. */}
             {!onlyAnswers && (
@@ -205,17 +201,16 @@ export function TakesView({ repo, card, tools }: { repo: string; card: string; t
   );
 }
 
-/** Who reads the answers against each other: one that gave none of them comes
- *  first, as it has no answer of its own to favour. */
+/** Who reads the versions against each other. */
 function CompareBy({ repo, versions, again, disabled, onPick }: { repo: string; versions: Task[]; again: boolean; disabled: boolean; onPick: (agent: WriterId) => void }) {
   const agents = useAgentsAt(repo);
-  const wrote = (id: WriterId) => versions.filter((v) => v.agent === id).map((v) => v.take?.n);
-  const able = AGENT_IDS.filter((id) => !agentProblem(agents, id));
-  const ordered = [...able.filter((id) => !wrote(id).length), ...able.filter((id) => wrote(id).length)];
+  const made = (id: WriterId) => versions.filter((v) => v.agent === id).map((v) => v.take?.n);
+  const ordered = comparers(versions.map((v) => v.agent ?? ""), agents);
+  const did = versions.some((v) => v.diff?.files?.length) ? "made" : "wrote";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="sm" variant="outline" disabled={disabled || !ordered.length} title="Another agent reads the answers and checks where they differ">
+        <Button size="sm" variant="outline" disabled={disabled || !ordered.length} title="An agent reads them and checks where they differ">
           <ArrowLeftRight />
           {again ? "Compare again" : "Compare"}
           <ChevronDown />
@@ -227,7 +222,7 @@ function CompareBy({ repo, versions, again, disabled, onPick }: { repo: string; 
           <DropdownMenuItem key={id} onSelect={() => onPick(id)}>
             <AgentLogo id={id} />
             {agentName(id)}
-            <span className="wb-detail">{wrote(id).length ? `wrote version ${wrote(id).join(" and ")}` : "wrote none of them"}</span>
+            <span className="wb-detail">{made(id).length ? `${did} version ${made(id).join(" and ")}` : `${did} none of them`}</span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -235,10 +230,10 @@ function CompareBy({ repo, versions, again, disabled, onPick }: { repo: string; 
   );
 }
 
-/** What came of reading the answers against each other, above them. */
+/** What came of reading the versions against each other, above them. */
 function Compared({ repo, task, versions, annotations }: { repo: string; task: Task; versions: Task[]; annotations: Annotation[] }) {
   const { go } = useStore();
-  const found = annotations.filter((a) => a.task === task.id && a.kind === "answer").pop();
+  const found = annotations.filter((a) => a.task === task.id && (a.kind === "answer" || a.kind === "summary")).pop();
   const works = !hasEnded(task);
   const since = versions.some((v) => task.compares?.versions?.includes(v.id) && (v.finished ?? "") > task.created);
   return (
@@ -250,7 +245,7 @@ function Compared({ repo, task, versions, annotations }: { repo: string; task: T
       {works ? (
         <p className="take-said">
           <StatusMark status="working" />
-          <span>{task.progress || "Reading the answers"}</span>
+          <span>{task.progress || "Reading them"}</span>
         </p>
       ) : (
         !found && (
@@ -263,7 +258,7 @@ function Compared({ repo, task, versions, annotations }: { repo: string; task: T
           </p>
         )
       )}
-      {!works && found && since && <p className="take-size">A version answered again since. Compare again to include that.</p>}
+      {!works && found && since && <p className="take-size">A version went on since. Compare again to include that.</p>}
       {!works && found && (
         <div className="take-words note-text note-md">
           <Markdown text={found.text} />
@@ -423,8 +418,8 @@ export function TakeLink({ repo, task }: { repo: string; task: Task | undefined 
   if (compares?.card)
     return (
       <>
-        <button type="button" className="tv-parent" title="Back to the answers it compares" onClick={() => go({ kind: "versions", repo, card: compares.card! })}>
-          Compares {compares.versions?.length} answers
+        <button type="button" className="tv-parent" title="Back to what it compares" onClick={() => go({ kind: "versions", repo, card: compares.card! })}>
+          Compares {compares.versions?.length} versions
         </button>
         {" · "}
       </>

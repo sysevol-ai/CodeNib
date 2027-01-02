@@ -1711,6 +1711,25 @@ mark.anchor.is-focus {
   align-items: center;
 }
 
+.card-compare {
+  display: grid;
+  gap: 4px;
+  margin-top: -8px;
+}
+
+/* In line with the versions above. */
+.card-compare > .card-by {
+  padding-left: 24px;
+}
+
+.card-compare > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 13px;
+}
+
 .card-n {
   width: 20px;
   font-size: 13px;

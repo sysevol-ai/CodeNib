@@ -870,6 +870,12 @@ def _after_turn(space: Space, task_id: str) -> None:
     except Exception:  # noqa: BLE001 - they wait for the next turn
         log.exception("could not go on after task %s", task_id)
     try:
+        made = takes.compare_once(repo, task_id)
+        if made is not None:
+            _launch(space, made.id, _agent_of(made))
+    except Exception:  # noqa: BLE001 - the person can still ask for it
+        log.exception("could not compare the versions of task %s", task_id)
+    try:
         share_space(repo, task_id)
     except Exception:  # noqa: BLE001 - it only takes more room
         log.exception("could not share the files of task %s", task_id)
