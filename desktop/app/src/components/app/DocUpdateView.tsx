@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { message } from "@/lib/backend";
-import { agentName, ago, threadSource, type DocEdit, type LessonOutcome } from "@/lib/model";
+import { agentName, since, threadSource, type DocEdit, type LessonOutcome } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { StatusMark } from "./StatusMark";
@@ -15,6 +15,11 @@ const KIND: Record<DocEdit["kind"], string> = {
   convention: "Convention",
   "dead-end": "Dead end",
 };
+
+/** An agent's sentence, with the words it put in backticks as code. */
+function Said({ text }: { text: string }) {
+  return text.split(/(`[^`\n]+`)/).map((part, i) => (i % 2 ? <code key={i}>{part.slice(1, -1)}</code> : part));
+}
 
 /** A unified diff as rows: file headers dropped, hunk headers kept. */
 function DiffRows({ diff }: { diff: string }) {
@@ -152,12 +157,12 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
         {fix ? (
           <>
             {threadSource(update.thread.source)} · {refs.length}{" "}
-            {refs.length === 1 ? "reference" : "references"} · found {ago(update.thread.updated)} ago
+            {refs.length === 1 ? "reference" : "references"} · found {since(update.thread.updated)}
           </>
         ) : (
           <>
             {threadSource(update.thread.source)} · {update.thread.requests}{" "}
-            {update.thread.requests === 1 ? "request" : "requests"} · ended {ago(update.thread.updated)} ago
+            {update.thread.requests === 1 ? "request" : "requests"} · ended {since(update.thread.updated)}
           </>
         )}
       </div>
@@ -200,7 +205,7 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
           </div>
         </>
       )}
-      {update.summary && <p className="view-sub">{update.summary}</p>}
+      {update.summary && <p className="view-sub"><Said text={update.summary} /></p>}
       {hitAgain.length > 0 && (
         <section className="doc-hit-again" aria-label="Lessons hit again">
           <p className="add-warn">
@@ -215,9 +220,9 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
                   className="doc-lesson-link"
                   onClick={() => go({ kind: "docupdate", repo, id: l.proposal })}
                 >
-                  <code>{l.path}</code> · {l.why}
+                  <code>{l.path}</code> · <Said text={l.why} />
                 </button>
-                {quote(l.id) && <blockquote className="revision-comment doc-edit-evidence">{quote(l.id)}</blockquote>}
+                {quote(l.id) && <blockquote className="revision-comment doc-edit-evidence"><Said text={quote(l.id)!} /></blockquote>}
               </li>
             ))}
           </ul>
@@ -256,7 +261,7 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
               {edit.creates && <span className="doc-edit-new">new file</span>}
               {done && <span className="hunk-done">Applied</span>}
             </header>
-            <p className="doc-edit-why">{edit.why}</p>
+            <p className="doc-edit-why"><Said text={edit.why} /></p>
             {done && <LessonSince outcome={lessons.get(`l:${update.id}:${i}`)} repo={repo} />}
             {(edit.recurs?.length ?? 0) > 0 && (
               <div className="doc-edit-recurs">
@@ -273,11 +278,11 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
             )}
             {(edit.unverified?.length ?? 0) > 0 && (
               <p className="add-warn">
-                Not found in this checkout: {edit.unverified!.map((n) => `\`${n}\``).join(", ")}. The agent may have
+                Not found in this checkout: <Said text={edit.unverified!.map((n) => `\`${n}\``).join(", ")} />. The agent may have
                 taken {edit.unverified!.length === 1 ? "it" : "them"} from the thread without checking the code.
               </p>
             )}
-            {edit.evidence && <blockquote className="revision-comment doc-edit-evidence">{edit.evidence}</blockquote>}
+            {edit.evidence && <blockquote className="revision-comment doc-edit-evidence"><Said text={edit.evidence} /></blockquote>}
             <DiffRows diff={edit.diff} />
           </section>
         );
@@ -286,7 +291,7 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
       {fix && still.length > 0 && update.edits.length > 0 && (
         <p className="add-warn">
           Still pointing at nothing after these edits:{" "}
-          {still.map((r) => `\`${r.text}\``).join(", ")}.
+          <Said text={still.map((r) => `\`${r.text}\``).join(", ")} />.
         </p>
       )}
 
@@ -298,7 +303,7 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
           <ul>
             {update.dropped.map((d, i) => (
               <li key={i}>
-                <code>{d.path || "?"}</code>: {d.why || d.kind} <span className="muted">({d.reason})</span>
+                <code>{d.path || "?"}</code>: <Said text={d.why || d.kind} /> <span className="muted">({d.reason})</span>
               </li>
             ))}
           </ul>

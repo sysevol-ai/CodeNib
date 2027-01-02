@@ -332,6 +332,9 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- What a thread taught, and its line in the Inbox, go by the name the thread
+  has now, not by its first words. The page shows code words as code and says
+  "ended yesterday", not "ended Yesterday ago".
 - `codenib app read` shows how many lines a change removes from each file. It
   always said `-0`.
 - The Wiki no longer answers "Internal Server Error" while CodeNib updates the

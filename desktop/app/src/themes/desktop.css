@@ -5313,6 +5313,13 @@ mark.match {
   color: var(--ink);
 }
 
+.doc-edit-why code,
+.doc-edit-evidence code,
+.doc-update .add-warn code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
 .inbox-lessons {
   margin: -4px 0 8px;
   font-size: 13px;

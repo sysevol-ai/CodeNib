@@ -844,6 +844,12 @@ export function ago(iso: string): string {
   return days === 1 ? "Yesterday" : `${days} days`;
 }
 
+/** The same in a sentence: "12 h ago", "just now", "yesterday". */
+export function since(iso: string): string {
+  const a = ago(iso);
+  return a === "now" ? "just now" : a === "Yesterday" ? "yesterday" : a ? `${a} ago` : "";
+}
+
 /** What a merge says: where it went, and the documents that link to the code
  *  it changed, which may now say something wrong. */
 export function mergedNote(task: Task | undefined, branch: string | null | undefined): string {
