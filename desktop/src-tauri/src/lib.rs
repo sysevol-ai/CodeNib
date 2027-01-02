@@ -1973,7 +1973,7 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
         &[
             &item("search", "Search…", "CmdOrCtrl+K")?,
             &item("find-file", "Find a File…", "CmdOrCtrl+P")?,
-            &item("inbox", "Inbox", "CmdOrCtrl+I")?,
+            &item("inbox", "Board", "CmdOrCtrl+I")?,
             &PredefinedMenuItem::separator(app)?,
             &item("go-back", "Back", "CmdOrCtrl+[")?,
             &item("go-forward", "Forward", "CmdOrCtrl+]")?,

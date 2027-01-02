@@ -1,16 +1,22 @@
-// Check that an Inbox row's status, the place it names and the place a click
-// opens all come from the same question.
+// Check that a board row's status, the place it names and the place a click
+// opens all come from the same question, and that the versions of one card are
+// one row until the person picks.
 //
 //   node --experimental-strip-types tools/inbox-check.mts
 import {
   fileThreadRoots,
+  lanesOf,
+  needing,
+  recentThreads,
   taskNeed,
   taskPlace,
   taskTitle,
   type Anchor,
   type Annotation,
   type Task,
+  takesMessages,
 } from "../src/lib/model.ts";
+import { outcomeOf, tookOf, tally, testsChanged, worksAlone } from "../src/lib/takes.ts";
 
 let failures = 0;
 function same(label: string, got: unknown, want: unknown) {
@@ -103,6 +109,55 @@ const asked = question("T5", ["again"]);
 same("a follow-up's answer needs you", taskNeed(asked, followUp("answered")), "needs");
 same("a follow-up in a resolved thread does not", taskNeed(asked, followUp("resolved")), "done");
 same("and its thread is gone from Files", fileThreadRoots(followUp("resolved"), onTeam.path), []);
+
+// One card done three times: a row of its own only once one was picked.
+const files = (...paths: string[]) => ({ files: paths.map((path) => ({ path, added: 1, deleted: 0 })) });
+const version = (n: number, more: Partial<Task>): Task => ({
+  ...question(`V${n}`, [`v${n}`], "needs_review"),
+  kind: "change",
+  take: { card: "C", n, of: 3 },
+  diff: files("a.py"),
+  checks: { status: "passed" },
+  ...more,
+});
+const wants = [1, 2, 3].map((n) => note(`v${n}`, "request", n === 3 ? "answered" : "needs_review", {}, "", "Fix add"));
+const good = version(1, {});
+const beyond = version(2, { limits: { only: ["a.py"], outside: ["b.py"] } });
+const broken = version(3, { status: "failed", error: "usage limit reached", diff: undefined });
+const lone = question("T7", ["page-q"]);
+const three = [good, beyond, broken];
+const ids = (tasks: Task[]) => lanesOf(tasks).map((l) => [l.task.id, l.versions.length]);
+
+same("versions are one row", ids([lone, ...three]), [["T7", 0], ["V1", 3]]);
+same("in the sidebar too", recentThreads({ tasks: [...three].reverse(), annotations: wants }).map((t) => [t.id, t.need, t.versions]), [
+  ["V1", "needs", { card: "C", ids: ["V1", "V2", "V3"], ended: 3 }],
+]);
+same("and they wait for the person once", needing({ tasks: three, annotations: wants }), 1);
+same("how each came out", three.map((t) => outcomeOf(t, wants)), ["passed", "failed", "error"]);
+same("how they stand", tally(three, wants), "1 of 3 passed");
+same("while one works", tally([good, beyond, version(3, { status: "queued" })], wants), "2 of 3 done");
+same("when none passed", tally([beyond, broken], wants), "None of 2 passed");
+const unsure = version(1, { checks: { status: "none" } });
+same("one put away makes no new task", takesMessages({ ...three[0], worktree: "", take: { picked: false } }, wants), true);
+same("one stopped part way did not pass", outcomeOf({ ...three[0], error: "stopped" }, wants), "error");
+same("its time is that of its turns", [125, 59.7, 1.4, 0.2, 0].map((worked) => tookOf({ worked })), ["2 min", "1 min", "1 s", "1 s", ""]);
+same("nothing run on it is no failure", outcomeOf(unsure, wants), "unsure");
+same("and is said apart", tally([unsure, beyond, broken], wants), "1 of 3 not verified");
+same("words are an answer", outcomeOf(version(3, { status: "done", diff: undefined, checks: undefined }), wants), "answer");
+
+const merged = version(1, { status: "done", take: { card: "C", n: 1, of: 3, picked: true } });
+const put = (t: Task) => ({ ...t, status: "rejected" as const, take: { ...t.take, picked: false, was: t.status } });
+same("the one picked is the row", ids([merged, put(beyond), put(broken)]), [["V1", 0]]);
+same("one brought back has its own", ids([merged, beyond, put(broken)]), [["V1", 0], ["V2", 0]]);
+same("none picked is still found", ids(three.map(put)), [["V1", 0]]);
+same("but is over", recentThreads({ tasks: three.map(put), annotations: wants }), []);
+same("a fork stands under its version's row", recentThreads({ tasks: [...three, { ...lone, parent: "V2" }], annotations: wants }).at(-1)?.parent, "V1");
+same(
+  "tests it changed",
+  testsChanged({ diff: files("src/a.py", "test/x.py", "test_a.py", "a.test.ts", "pkg/a_test.go", "contest.py", "latest/x.py", "FooTest.java") }),
+  ["test/x.py", "test_a.py", "a.test.ts", "pkg/a_test.go", "FooTest.java"],
+);
+same("modes that ask nothing", ["", "auto", "bypassPermissions", "manual", "acceptEdits", "plan"].filter(worksAlone), ["", "auto", "bypassPermissions"]);
 
 if (failures) {
   console.error(`${failures} check(s) failed`);

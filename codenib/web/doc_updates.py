@@ -236,7 +236,13 @@ def _overview(repo: Path, watch: bool) -> Dict[str, Any]:
                 ledger = store.ledger()
         _check_docs(repo)
     proposals = _settle_interrupted(repo, store, store.list())
+    # A thread may have been renamed since it was read.
+    names = {t.key: t.title for t in threads if t.title}
+    if any(p["thread"].get("source") == "codenib" for p in proposals):
+        names.update(trajectories.task_names(repo))
     for proposal in proposals:
+        kept = proposal["thread"]
+        kept["title"] = names.get(kept.get("key"), kept.get("title"))
         # One read before CodeNib's own sessions were left out of the list.
         if trajectories.is_own_prompt(str(proposal["thread"].get("title") or "")):
             proposal["thread"]["title"] = "A CodeNib thread"

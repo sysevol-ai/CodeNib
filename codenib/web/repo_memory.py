@@ -621,19 +621,26 @@ def _credit(root: Path, commits: Dict[str, Dict[str, Any]]) -> None:
         repo = Path(common).parent if common.endswith("/.git") else root
         for task in TaskStore(repo).list():
             own = bool(task.worktree) and _real(task.worktree) == str(root)
-            merged = str(task.diff.get("merged") or "")
+            made: Dict[str, str] = {}  # each commit, and the agent it is of
+            # What it merged before it went on with another change, by the
+            # agent it had then; what it merged last; what it works on now.
+            merges = [
+                (m.get("commit"), m.get("base"), m.get("agent")) for m in task.landed
+            ]
+            merges.append(
+                (task.diff.get("merged"), task.base, task.diff.get("merged_by"))
+            )
+            for merged, base, agent in merges:
+                if merged:
+                    before = [f"{merged}^1", *([str(base)] if base else [])]
+                    for sha in _commits_of(str(root), str(merged), *before):
+                        made[sha] = str(agent or task.agent)
             if own and task.base:
-                made = _commits_of(
-                    str(root), git("rev-parse", "HEAD").strip(), task.base
-                )
-                made |= {_UNCOMMITTED}
-            elif merged:
-                before = [f"{merged}^1", *([task.base] if task.base else [])]
-                made = _commits_of(str(root), merged, *before)
-            else:
-                continue
-            for sha in made & commits.keys():
-                commits[sha]["agent"] = _AGENTS.get(task.agent, task.agent)
+                head = git("rev-parse", "HEAD").strip()
+                for sha in (*_commits_of(str(root), head, task.base), _UNCOMMITTED):
+                    made[sha] = task.agent
+            for sha in made.keys() & commits.keys():
+                commits[sha]["agent"] = _AGENTS.get(made[sha], made[sha])
                 commits[sha]["task"] = task.id
                 commits[sha]["title"] = _title(repo, task, None)
     except (OSError, ValueError, subprocess.SubprocessError):

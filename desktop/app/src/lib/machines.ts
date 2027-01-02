@@ -4,7 +4,7 @@
 
 import { useEffect, useRef } from "react";
 import { backend, hostOf, pathOf, type AgentStatus, type HostView, type RepoView, type WriterId } from "./backend";
-import { agentName, mergeThreads, recentThreads, taskTitle, type NotesState, type RecentThread, type Task } from "./model";
+import { agentName, mergeThreads, needing, recentThreads, taskTitle, type NotesState, type RecentThread, type Task } from "./model";
 import { repoPath, useStore, type RepoData } from "./store";
 import { taskEffort, taskMode, taskModel } from "./taskModel";
 
@@ -64,11 +64,14 @@ export function machinesFor(repos: RepoView[], hosts: HostView[], path: string):
   return all.sort((a, b) => place(a) - place(b));
 }
 
+/** What the copies of a project share: which project it is. */
+export const projectKey = (r: Pick<RepoView, "id" | "path">) => r.id ?? r.path;
+
 /** Each project once, whatever machines it is open on: as the one in use, else
  *  where the person last worked on it, else its first. */
 export function projectsOnce(projects: RepoView[], using: string): Once[] {
   const groups = new Map<string, RepoView[]>();
-  for (const r of projects) groups.set(r.id ?? r.path, [...(groups.get(r.id ?? r.path) ?? []), r]);
+  for (const r of projects) groups.set(projectKey(r), [...(groups.get(projectKey(r)) ?? []), r]);
   return [...groups.entries()].map(([id, all]) => {
     const last = lastUsed()[id];
     return { repo: all.find((r) => r.path === using) ?? all.find((r) => r.path === last) ?? all[0], on: [...new Set([...all.map((r) => r.host), ...all.flatMap((r) => r.clones).map((c) => hostOf(c) ?? THIS_MAC)])], all };
@@ -138,6 +141,12 @@ export function projectThreads(all: RepoView[], data: Data): ListedThread[] {
     t.parent = threads.find((o) => o.repo !== t.repo && o.task === id && machineName(o.repo.host) === machine)?.id;
   }
   return mergeThreads(lists, (t) => t.task);
+}
+
+/** How many of its threads wait for the person: of a project that is not open,
+ *  as last seen. */
+export function needsIn(d: Data[string] | undefined): number {
+  return d?.notes ? needing(d.notes) : (d?.recent ?? []).filter((t) => t.need === "needs").length;
 }
 
 /** The latest a person worked on, first; one with no thread stays in its place

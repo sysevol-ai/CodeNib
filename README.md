@@ -38,7 +38,7 @@ SPDX-License-Identifier: Apache-2.0
   <a href="https://codenib.ai/system-ade/">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/system-ade.png">
-      <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/system-ade.webp" alt="Recorded runs on an NVIDIA H100 PCIe answer three questions in turn. Does padded.cu beat tiled.cu? Yes, at all 17 sizes, 2.96 times faster at 1536 squared. Does Persistent beat Fused? No, it never wins in Graph mode. Does swizzled.cu beat padded.cu? No, it never wins. A dot per size shows the speedup; open dots are too close to call." width="830">
+      <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/system-ade.webp" alt="Recorded runs on an NVIDIA H100 PCIe answer three questions in turn. Does padded.cu beat tiled.cu? Yes, at all 17 sizes, 2.96 times faster at 1536 squared. Does Persistent beat Fused? No, it never wins in Graph mode. Does swizzled.cu beat padded.cu? No, it never wins. A dot per size shows the speedup and a bar how far its runs reach; a dash is even, within 3%, and an open dot unclear." width="830">
     </picture>
   </a>
 </p>

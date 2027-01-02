@@ -7,6 +7,7 @@ import json
 import pytest
 
 from codenib.memory.index import build_index, save_index
+from codenib.work.git import APART
 from codenib.work.hooks import run_hook
 
 PROMPT = "Our Retrier retries past the window. A failing repro is at tests/test_regression.py."
@@ -29,6 +30,26 @@ def test_first_prompt_gets_the_memory_once(capsys, memory_repo):
     assert "<codenib_memory>" in first and "an eighth trips it" in first
     again = _hook(capsys, "prompt", {"session_id": "s1", "cwd": cwd, "prompt": PROMPT})
     assert again == ""
+
+
+def test_a_session_kept_apart_is_not_told(capsys, memory_repo):
+    beside = memory_repo.repo.parent / "beside"
+    index = build_index(memory_repo.repo, extra_sessions=[memory_repo.sessions])
+    for entry in index.sessions:
+        entry.cwd = str(beside / "src")
+    save_index(index)
+    asks = {"cwd": str(memory_repo.repo), "prompt": PROMPT}
+    assert "an eighth trips it" in _hook(capsys, "prompt", {**asks, "session_id": "a"})
+    # Those of a worktree on the same task, for the person to compare the two.
+    (memory_repo.repo / ".git" / APART).write_text(f"{beside}\n")
+    assert "an eighth" not in _hook(capsys, "prompt", {**asks, "session_id": "b"})
+    read = {
+        "session_id": "c",
+        "cwd": str(memory_repo.repo),
+        "tool_name": "Bash",
+        "tool_input": {"command": "sed -n 1,40p retryx/retry.py"},
+    }
+    assert "an eighth" not in _hook(capsys, "post-tool", read)
 
 
 def test_opening_the_code_tells_what_the_prompt_did_not(capsys, memory_repo):
