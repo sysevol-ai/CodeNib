@@ -420,7 +420,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
         toast(pinned ? "Unpinned" : "Pinned to the top", { id: "pin", duration: 1500 });
       } else if (id === "archive-task") {
         if (ended(t)) archive(t);
-        else toast("A task can be archived once it ends", { id: "archive", duration: 2000 });
+        else toast(t.need === "needs" ? "It still waits for you; it can be archived once you are done with it" : "A task can be archived once it ends", { id: "archive", duration: 2000 });
       } else if (id === "tag-task") setTagging(t);
       else if (id === "rename-task") {
         // The name is kept with the task, by the repository's service.
@@ -525,7 +525,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
                   Rename…
                 </ContextMenuItem>
                 <ContextMenuItem disabled={!ended(t)} onSelect={() => archive(t)}>
-                  {ended(t) ? "Archive" : "Archive once it ends"}
+                  {ended(t) ? "Archive" : t.need === "needs" ? "Archive once you are done with it" : "Archive once it ends"}
                 </ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuSub>
