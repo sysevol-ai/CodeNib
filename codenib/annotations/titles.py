@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from ..log_utils import get_logger
+from . import takes
 from .model import AnnotationError, AnnotationStore
 from .tasks import TaskStore
 
@@ -73,8 +74,13 @@ def _asked(repo: Path, task_id: str, state: Optional[Path]) -> str:
 
 def _others(repo: Path, task_id: str, state: Optional[Path]) -> List[str]:
     lines = []
-    for task in TaskStore(repo, state).list():
-        if task.id == task_id or task.status == "rejected":
+    tasks = TaskStore(repo, state)
+    own = tasks.get(task_id)
+    for task in tasks.list():
+        # Tries at one card share its words, and its name.
+        if task.id == task_id or takes.together(own, task):
+            continue
+        if task.status == "rejected":
             continue
         try:
             lines.append(first_line(_asked(repo, task.id, state)))
@@ -138,7 +144,7 @@ def name(
 
     tasks = TaskStore(repo, state)
     task = tasks.get(task_id)
-    if task.title or task.away.get("words"):
+    if task.title or task.away.get("words") or task.take.get("n", 1) != 1:
         return ""
     asked = _asked(repo, task_id, state)
     line = first_line(asked)
@@ -156,7 +162,8 @@ def name(
     title = cleaned(ask(task.agent, prompt))
     if not title or title.casefold() == line.casefold():
         return ""
-    tasks.update(task_id, title=title, auto_title=title)
+    for each in (task, *takes.others(repo, task, state)):
+        tasks.update(each.id, title=title, auto_title=title)
     return title
 
 

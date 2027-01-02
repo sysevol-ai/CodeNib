@@ -1,4 +1,4 @@
-import { FileText, Plus, SlidersHorizontal, X } from "lucide-react";
+import { Check, FileText, Plus, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { aboutLines, anchorOf, closeAgent, pick, screenKey, screenLabel, talkTo, useAgent } from "@/lib/agent";
@@ -27,7 +27,7 @@ import { SidebarToggle } from "./Toolbar";
 import { TalkPlace } from "./Pictures";
 import { SessionBar, useSession } from "./SessionBar";
 import { TaskSwitch, taskEnv } from "./TaskList";
-import { Checks, FirstWords, StepList, clickedFile, useFindFile, useReadAnswer, useTaskEvents } from "./TaskPane";
+import { Checks, FirstWords, StepList, clickedFile, useAnswerDone, useFindFile, useTaskEvents } from "./TaskPane";
 import { FarReads, useDataPaths } from "./FarReads";
 import { Kernels, useKernels } from "./Kernels";
 import { Composer } from "./Composer";
@@ -101,7 +101,7 @@ export function AgentPanel({ repo, wide = false }: {
   const talkPlace = useMemo(() => ({ repo, task: talk ?? undefined, worktree: task?.worktree, at: talkAt }), [repo, talk, task?.worktree, talkAt]);
   const waiting = useWaiting(repo, task?.id);
   const findFile = useFindFile(repo, changedPaths(task));
-  useReadAnswer(repo, task);
+  const answerDone = useAnswerDone(repo, task);
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const first = task ? taskInput(task, annotations) : undefined;
   const annotate = useAnnotate(repo, screen?.at ?? "");
@@ -353,6 +353,11 @@ export function AgentPanel({ repo, wide = false }: {
       <header className="ag-head" data-tauri-drag-region="deep">
         <SidebarToggle />
         <TaskSwitch repo={repo} current={talk} onPick={(id) => talkTo(repo, id)} />
+        {answerDone && (
+          <IconButton label="Done with this answer" onClick={answerDone}>
+            <Check />
+          </IconButton>
+        )}
         <IconButton label="New thread" keys="⌘N" onClick={() => (talkTo(repo, null), startTask(repo))}>
           <Plus />
         </IconButton>

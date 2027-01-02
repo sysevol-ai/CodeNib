@@ -36,12 +36,15 @@ export async function followUp(
   }
   const first = taskInput(task, annotations);
   if (!first) throw new Error("This task's request is not loaded yet");
+  const root = threadRoot(first, annotations);
   const asked = await call<{ id: string }>(repo, "POST", repoPath(d, "/annotations")!, {
     kind: "request",
     text,
     on: first.on,
-    reply_to: threadRoot(first, annotations).id,
+    reply_to: root.id,
   });
+  // Asked again, it is not done with any more: the new answer waits for them.
+  if (root.status === "resolved") await call(repo, "PATCH", repoPath(d, `/annotations/${root.id}`)!, { status: "open" });
   const next = await call<Task>(repo, "POST", repoPath(d, "/tasks")!, {
     annotations: [asked.id],
     agent: task.agent,

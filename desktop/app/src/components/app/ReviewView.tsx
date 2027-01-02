@@ -31,9 +31,10 @@ import { useLineNotes } from "./LineNotes";
 import { Markdown } from "./markdown";
 import { PullRequest } from "./PullRequest";
 import { StatusMark } from "./StatusMark";
+import { TakeLink } from "./TakesView";
 import { Impact } from "./Impact";
 import { useReach, useTaskEvents } from "./TaskPane";
-import { whatFailed } from "@/lib/failed";
+import { beyondLimits, notVerified, whatFailed } from "@/lib/failed";
 import { DataPath, DataPathHead, Share, Versions } from "./Versions";
 
 export interface Hunk {
@@ -180,6 +181,8 @@ export function ReviewView({
   // The agent's own steps say whether its last command failed.
   const { events } = useTaskEvents(repo, taskId);
   const failed = useMemo(() => (task ? whatFailed(task, events) : null), [task, events]);
+  const beyond = task ? beyondLimits(task) : null;
+  const unsure = task?.status === "needs_review" ? notVerified(task) : null;
   const reach = useReach(repo, task?.kind === "change" && task.worktree && task.status === "needs_review" ? repoPath(d, `/tasks/${task.id}`) : null, 0);
   const asked = annotations.find((a) => task?.inputs.includes(a.id));
   // The summary is of the thread's first change: once that is merged and the
@@ -450,7 +453,11 @@ export function ReviewView({
       <div className="review-head">
         <div className="note-who">
           {task && <StatusMark status={taskNeed(task, annotations)} />}
-          Change · you asked {asked ? (ago(asked.created) === "now" ? "just now" : `${ago(asked.created)} ago`) : ""}
+          <span>
+            <TakeLink repo={repo} task={task} />
+            Change
+          </span>{" "}
+          · you asked {asked ? (ago(asked.created) === "now" ? "just now" : `${ago(asked.created)} ago`) : ""}
         </div>
         <h2 className="review-title">{task ? taskTitle(task, annotations) : "A change"}</h2>
         <p className="review-sub">
@@ -476,12 +483,20 @@ export function ReviewView({
             </>
           )}
         </p>
-        {failed && (
-          <p className="review-sub review-failed" role="status">
-            <AlertTriangle aria-hidden="true" />
-            <span>
-              Before you merge: {failed.words}.{failed.detail && <span className="mono"> {failed.detail}</span>}
-            </span>
+        {[failed, beyond].map(
+          (wrong) =>
+            wrong && (
+              <p key={wrong.words} className="review-sub review-failed" role="status">
+                <AlertTriangle aria-hidden="true" />
+                <span>
+                  Before you merge: {wrong.words}.{wrong.detail && <span className="mono"> {wrong.detail}</span>}
+                </span>
+              </p>
+            ),
+        )}
+        {unsure && (
+          <p className="review-sub">
+            Not verified: {unsure}.
           </p>
         )}
         {designs.length > 0 && (

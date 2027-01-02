@@ -953,18 +953,10 @@ code.md-file:hover {
   padding: 0 8px 12px 32px;
 }
 
-/* The board's first column keeps the page's edge as the list does; each
-   column after it has its own marks and words. */
+/* The first column's head and cards begin at the page's edge, and the last
+   one's end at its other: what is around a column hangs past both. */
 .inbox .board {
-  margin-inline: -32px -8px;
-}
-
-.inbox .board-col {
-  padding: 12px 8px 0 0;
-}
-
-.inbox .board-col + .board-col {
-  padding-left: 8px;
+  margin-inline: -9px;
 }
 
 /* ---------- what floats ---------- */
@@ -3392,6 +3384,11 @@ input:is([type="radio"], [type="checkbox"]) {
   gap: 4px;
   color: var(--muted-ink);
   font-variant-numeric: tabular-nums;
+}
+
+/* The side pane lists the same messages under "In this thread". */
+.window-body:has(.tv-contents) .tp-head-all {
+  display: none;
 }
 
 .tp-head-all svg {
