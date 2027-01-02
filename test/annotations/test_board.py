@@ -31,6 +31,7 @@ from codenib.annotations.hunks import all_hunks, parse_patch
 from codenib.annotations.runner import (
     accept,
     dispatch,
+    follow_up,
     reject,
     run_task,
     start_follow_up,
@@ -321,6 +322,24 @@ def test_a_version_with_a_file_of_its_own_keeps_its_folder(
         versions.keep(git_repo, two.id, "1")
     assert takes.bring_back(git_repo, two.id).worktree == str(folder)
     assert (folder / "mine.secret").read_text() == "nowhere else"
+
+
+def test_a_version_asked_more_says_something_else(
+    git_repo: Path, fake_agent, monkeypatch
+) -> None:
+    one, two, _ = _three(git_repo)
+    first = _run(git_repo, one, fake_agent)
+    assert first.said == "" and first.results
+    start_follow_up(git_repo, one.id, "Once more")
+    more = follow_up(git_repo, one.id, "Once more", agent=fake_agent)
+    assert more.said and more.results == first.results
+
+    # A thread of its own shows its conversation, and keeps no copy of it.
+    asked = AnnotationStore(git_repo).create(kind="request", text="Fix add")
+    made = dispatch(git_repo, [asked.id], wait=True)
+    alone = _run(git_repo, made, fake_agent)
+    start_follow_up(git_repo, alone.id, "Once more")
+    assert follow_up(git_repo, alone.id, "Once more", agent=fake_agent).said == ""
 
 
 def test_the_persons_own_branch_is_left_alone(git_repo: Path, fake_agent) -> None:

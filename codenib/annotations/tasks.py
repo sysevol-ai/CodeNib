@@ -121,6 +121,9 @@ class Task:
     #: once the person picked one, ``picked`` (see ``takes``); {} for a card
     #: done once.
     take: Dict[str, Any] = field(default_factory=dict)
+    #: What the agent of a take said last when it was asked more: ``results``
+    #: are of its first turn. "" until then.
+    said: str = ""
     #: How many seconds its agent worked and its checks ran, over all turns.
     worked: float = 0.0
     #: The versions it tried of code that has to be fast, and what was measured

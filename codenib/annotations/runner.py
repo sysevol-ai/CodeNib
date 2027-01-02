@@ -3063,9 +3063,11 @@ def follow_up(
         if not diff and not run.error and _only_asked(store, task):
             cleared = _clear_away(repo, tasks, task.id, worktree)
             turns = []
+        last = answer_of(run).strip() if task.take and not run.error else ""
         return tasks.update(
             task.id,
             **cleared,
+            **({"said": last} if last else {}),
             status="needs_review" if diff else "done",
             error=run.error,
             diff=diff,

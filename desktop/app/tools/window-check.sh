@@ -1960,7 +1960,7 @@ print(json.dumps([
     {"name": "20p4-two", "click": item + "2 versions", "wait": ".card-makers li >> nth=1", "settle": 200},
     {"name": "20p5-answers", "click": ".card-foot [type=submit]", "wait": ".board-col[aria-label='Review'] .board-card:has-text('for a fig') >> text=2 answers", "timeout": 60000, "settle": 300},
     {"name": "20p6-back", "drop": [".board-col[aria-label='Review'] .board-card:has-text('for a fig')", ".board-col[aria-label='In progress']"], "wait": ".again-to label >> nth=1", "settle": 200},
-    {"name": "20p7-none", "click": ".again-to label >> nth=0", "settle": 100, "expect": "document.querySelectorAll('.again-to [aria-checked=true]').length === 1"},
+    {"name": "20p7-none", "click": ".again-to label >> nth=0", "settle": 100, "expect": "document.querySelectorAll('.again-to [aria-checked=true]').length === 1 && [...document.querySelectorAll('.again-to small')].every((s) => parseFloat(getComputedStyle(s).fontSize) >= 13)"},
     {"name": "20p8-again", "click": ".card-foot [type=submit]", "wait": ".board-col[aria-label='In progress'] .board-card:has-text('for a fig') >> text=1 of 2 done", "timeout": 20000, "settle": 50,
      "expect": "!document.querySelector('.card-dialog')"},
     {"name": "20p9-there", "wait": ".board-col[aria-label='Review'] .board-card:has-text('for a fig') >> text=2 answers", "timeout": 60000, "settle": 300},
