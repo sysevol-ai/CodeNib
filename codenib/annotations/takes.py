@@ -121,10 +121,12 @@ def together(one: Task, other: Task) -> bool:
 
 
 def others(repo: Path, task: Task, state: Optional[Path] = None) -> List[Task]:
-    """The other takes of its card; of what compares them, all of them."""
+    return _takes(repo, task, state) if task.take else []
 
-    if not (task.take or task.compares):
-        return []
+
+def _takes(repo: Path, task: Task, state: Optional[Path]) -> List[Task]:
+    """The takes of its card besides itself: all, for what compares them."""
+
     every = TaskStore(repo, state).list()
     return [
         each
@@ -173,7 +175,7 @@ def keep_apart(
     from ..work.git import APART
     from . import runner
 
-    beside = others(repo, task, state)
+    beside = _takes(repo, task, state)
     if beside:
         kept = runner._git(worktree, "rev-parse", "--absolute-git-dir").strip()
         lines = [
@@ -377,7 +379,9 @@ def _changed(repo: Path, task: Task, state: Optional[Path] = None) -> str:
     ran = ": ".join(str(checks[k]) for k in ("command", "summary") if checks.get(k))
     # Of the commit, not the patch the person reviews: that one holds ignored
     # files too, such as a .env, which are not for another vendor's agent.
-    patch = runner.shown(runner._git(repo, "diff", task.base, commit))
+    patch = runner.shown(
+        runner._git(repo, "diff", task.base, commit, "--", ".", *runner._EXCLUDE)
+    )
     if len(patch) > _MOST_PATCH:
         patch = "Too long to give here: read it with git."
     outside = TaskStore(repo, state).run_dir(task.id) / runner.OUTSIDE_PATCH

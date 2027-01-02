@@ -623,7 +623,7 @@ def test_changes_are_compared_by_what_they_changed(git_repo: Path, fake_agent) -
 def test_a_long_change_is_left_to_be_read_with_git(git_repo: Path, fake_agent) -> None:
     one, two = _pair(git_repo, fake_agent)
     _written(Path(two.worktree) / "calc.py", b"x\n" * takes._MOST_PATCH)
-    _git(Path(two.worktree), "commit", "-qam", "More")
+    _git(Path(two.worktree), *WHO, "commit", "-qam", "More")
     told = takes.to_compare(git_repo, takes.compare(git_repo, one.id))
     assert told.count("Too long to give here") == 1
     assert told.count("+++ b/calc.py") == 1
@@ -649,10 +649,15 @@ def test_what_compares_them_reads_what_each_said_last(
     outside.write_bytes(made.stdout)
     folder = Path(two.worktree)
     _written(folder / "calc.py", b"# caf\xe9\n")
-    _git(folder, "commit", "-qam", "More")
+    # A note it committed is no part of what the person reviews either.
+    (folder / ".codenib").mkdir(exist_ok=True)
+    _written(folder / ".codenib" / "plan.md", b"my private plan\n")
+    _git(folder, "add", "-f", ".codenib/plan.md")
+    _git(folder, *WHO, "commit", "-qam", "More")
 
     compared = takes.compare(git_repo, one.id)
     told = takes.to_compare(git_repo, compared)
+    assert "private plan" not in told
     told.encode("utf-8")
     assert "A page cites it" not in told and store.get(one.results[0]).text in told
     assert told.count("it said last:\n\nAnd now this") == 1
@@ -665,6 +670,8 @@ def test_what_compares_them_reads_what_each_said_last(
         one.id.lower(),
         two.id.lower(),
     }
+    # It is none of them, which go by one name.
+    assert takes.others(git_repo, compared) == []
 
 
 def test_what_compares_them_says_which_it_read(git_repo: Path) -> None:
@@ -675,6 +682,10 @@ def test_what_compares_them_says_which_it_read(git_repo: Path) -> None:
     tasks.update(three.id, status="running")  # asked more since
     takes.to_compare(git_repo, made)
     assert tasks.get(made.id).compares["versions"] == [one.id, two.id]
+
+
+#: A machine that runs the tests may not say who commits.
+WHO = ("-c", "user.name=t", "-c", "user.email=t@t")
 
 
 def _written(path: Path, data: bytes) -> Path:

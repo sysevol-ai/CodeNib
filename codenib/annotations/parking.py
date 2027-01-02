@@ -284,8 +284,7 @@ def _make_again(
         runner._checked_out(worktree)
     if task.base and runner._snapshot_parent(repo, task.base):
         workspace.start_at(worktree, task.base)
-    if task.take:
-        takes.keep_apart(repo, task, worktree, state)
+    takes.keep_apart(repo, task, worktree, state)
     workspace.carry(checkout, worktree, run_dir)
 
 
